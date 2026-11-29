@@ -75,8 +75,14 @@ export const HUD_CSS = `
 #hud .mk { position:absolute; left:0; top:0; transform:translate(-50%,-100%); text-align:center; font-size:.72em; letter-spacing:.12em; white-space:nowrap; display:none; text-shadow:0 1px 2px #000; }
 #hud .mk .d { width:.9em; height:.9em; margin:.2em auto 0; border:2px solid currentColor; transform:rotate(45deg); }
 #hud .mk.ar .d { border-width:0; width:0; height:0; border-left:.55em solid transparent; border-right:.55em solid transparent; border-bottom:1em solid currentColor; transform:rotate(var(--r,0deg)); }
-#hud .mk.dig { color:var(--steel); } #hud .mk.deck { color:var(--ice); } #hud .mk.surf { color:var(--alarm); } #hud .mk.emb { color:var(--alarm); }
-#hud .msg { position:absolute; left:0; right:0; top:27%; text-align:center; font-size:1.25em; letter-spacing:.14em; text-shadow:0 1px 4px #000; }
+#hud .mk.dig { color:var(--steel); } #hud .mk.deck { color:var(--ice); } #hud .mk.surf { color:var(--alarm); } #hud .mk.emb { color:var(--alarm); } #hud .mk.o2 { opacity:.65; font-size:.62em; }
+#hud .msg { position:absolute; left:50%; top:4.3em; transform:translateX(-50%); width:40em; text-align:center; font-size:.8em; letter-spacing:.04em; text-transform:none; color:var(--ice); text-shadow:0 1px 3px #000, 0 0 2px #000; font-weight:500; }
+#hud .banner { position:absolute; left:50%; top:30%; transform:translate(-50%,-50%); text-align:center; opacity:0; display:none; pointer-events:none; }
+#hud .banner h1 { margin:0; font-size:2.6em; letter-spacing:.38em; font-weight:700; text-shadow:0 0 .35em rgba(160,200,255,.6), 0 2px 4px #000; }
+#hud .banner p { margin:.25em 0 0; font-size:.85em; letter-spacing:.24em; color:var(--dim); text-shadow:0 1px 3px #000; }
+#hud .banner .rule { height:1px; margin:.3em auto; width:80%; background:linear-gradient(90deg,transparent,var(--ice),transparent); }
+#hud .emb .nm .tg { color:var(--dim); font-size:.72em; letter-spacing:.06em; margin-left:.4em; }
+#hud .bld .chg i { background:linear-gradient(90deg,var(--steel2),var(--ice)); }
 #hud .name { position:absolute; left:50%; top:40%; transform:translate(-50%,-50%); text-align:center; opacity:0; }
 #hud .name h1 { margin:0; font-size:3.6em; letter-spacing:.42em; font-weight:700; text-shadow:0 0 .4em rgba(160,200,255,.65); }
 #hud .name p { margin:.2em 0 0; font-size:.85em; letter-spacing:.3em; color:var(--dim); }
@@ -119,6 +125,6 @@ export const HUD_CSS = `
 #hud .tow .tb i { position:absolute; top:-.2em; bottom:-.2em; width:.25em; margin-left:-.12em; background:var(--ice); box-shadow:0 0 .4em #fff; }
 #hud .tow .zl { display:flex; justify-content:space-between; font-size:.62em; color:var(--dim); margin-top:.15em; letter-spacing:.08em; }
 #hud .tow.bad .lt b { color:var(--alarm); }
-#hud .dn { position:absolute; left:0; top:0; font-weight:700; font-size:1.05em; text-shadow:0 1px 3px #000, 0 0 2px #000; display:none; will-change:transform; }
-#hud .dn.sh { font-size:.72em; opacity:.75; font-weight:600; }
+#hud .dn { position:absolute; left:0; top:0; font-weight:700; font-size:.78em; text-shadow:0 1px 2px #000, 0 0 2px #000; display:none; will-change:transform; }
+#hud .dn.sh { font-size:.6em; opacity:.7; font-weight:600; }
 `;

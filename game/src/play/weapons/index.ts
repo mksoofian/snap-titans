@@ -97,6 +97,8 @@ export interface Weapons {
   prepare(camera: THREE.Camera): void;
   reset(): void;
   dispose(): void;
+  /** horde owner: drop every wound on target id (its slot is about to be reused) */
+  clearWounds?(id: string): void;
   readonly stats: WeaponStats;
   /** every mesh the module draws (dev and budget tools) */
   readonly meshes: THREE.Object3D[];
@@ -207,7 +209,7 @@ export function createWeapons(deps: WeaponsDeps): Weapons {
   const FB = CAP.fireball;
   const fbPos = new Float32Array(FB * 3), fbVel = new Float32Array(FB * 3), fbAge = new Float32Array(FB), fbLife = new Float32Array(FB);
   const fbS0 = new Float32Array(FB), fbS1 = new Float32Array(FB), fbSeed = new Float32Array(FB), fbHeat = new Float32Array(FB);
-  let fbN = 0;
+  let fbN = 0, blastLoad = 0;
   // decals (scorch)
   const DC = 40;
   const dcPos = new Float32Array(DC * 3), dcSize = new Float32Array(DC), dcAge = new Float32Array(DC), dcRot = new Float32Array(DC), dcSeed = new Float32Array(DC);
@@ -569,6 +571,10 @@ export function createWeapons(deps: WeaponsDeps): Weapons {
     const onGround = at.y - gy < R * 0.6;
     const life = 1.7 + R * 0.12;
     // fireball lobes: a hot heart, lobes thrown up and out, they rise as they cool into black smoke
+    // horde owner (A3): several blasts at once must not white out the frame: each blast adds to a decaying load and
+    // the flash, glow and light of the next ones are scaled down by it (fireballs keep their shape, lose glare)
+    blastLoad += 1;
+    const kk = 1 / (1 + 0.8 * Math.max(0, blastLoad - 1));
     const lobes = Math.min(16, Math.round(4 + R * 0.75));
     for (let i = 0; i < lobes; i++) {
       if (fbN >= FB) recycleFireball();
@@ -579,14 +585,14 @@ export function createWeapons(deps: WeaponsDeps): Weapons {
       const sp = R * rng.range(0.5, 1.1) * (i === 0 ? 0.3 : 1);
       fbVel[j * 3] = v3.x * sp; fbVel[j * 3 + 1] = v3.y * sp + R * 0.5; fbVel[j * 3 + 2] = v3.z * sp;
       fbAge[j] = -i * 0.012; fbLife[j] = life * rng.range(0.8, 1.15);
-      fbS0[j] = R * (i === 0 ? 0.6 : rng.range(0.32, 0.5)); fbS1[j] = fbS0[j] * rng.range(2.0, 2.6);
-      fbSeed[j] = rng.next(); fbHeat[j] = i === 0 ? 1.3 : rng.range(0.75, 1.05);
+      fbS0[j] = R * (i === 0 ? 0.6 : rng.range(0.32, 0.5)) * (0.65 + 0.35 * kk); fbS1[j] = fbS0[j] * rng.range(2.0, 2.6);
+      fbSeed[j] = rng.next(); fbHeat[j] = (i === 0 ? 1.1 : rng.range(0.7, 0.95)) * (0.45 + 0.55 * kk);
     }
     // flash, glow and fire streaks
-    glint(at, R * 1.4, C.fireHot, 3, 0.12);
-    ball(at.x, at.y + R * 0.2, at.z, 0, 0, 0, R * 0.9, R * 1.6, C.fireHot, 2.2, C.fire, 0.4, 0.15, 0, 0, R * 0.6);
+    glint(at, R * 1.4, C.fireHot, 2.2 * kk, 0.12);
+    ball(at.x, at.y + R * 0.2, at.z, 0, 0, 0, R * 0.9, R * 1.6, C.fireHot, 1.6 * kk, C.fire, 0.4, 0.15, 0, 0, R * 0.6);
     sparks(at, onGround ? UP : normal, Math.round(12 + R * 2), R * 4.5, C.fireHot, C.fire, 0.3 + R * 0.03, 0.9, 1.3, 18);
-    light(v3.set(at.x, at.y + R * 0.6, at.z), 0xffa860, 60 + R * 14, R * 5, 0.32);
+    light(v3.set(at.x, at.y + R * 0.6, at.z), 0xffa860, (60 + R * 14) * kk, R * 5, 0.32);
     // ground shock ring, dust roll, dirt and debris, scorch
     if (onGround) {
       v3.set(at.x, gy, at.z);
@@ -660,6 +666,7 @@ export function createWeapons(deps: WeaponsDeps): Weapons {
 
   // ---------------------------------------------------------------------------------------------- wounds
   function addWound(target: WeaponTarget, at: THREE.Vector3, normal: THREE.Vector3, size: number, heat: number, lodged = false): number {
+    if (target.solid) return -1; // horde owner: a cold wreck is cover, it does not bleed
     const f = target.frame;
     f.updateWorldMatrix(true, false);
     m5.copy(f.matrixWorld).invert();
@@ -698,6 +705,8 @@ export function createWeapons(deps: WeaponsDeps): Weapons {
     sparks(wv1, wv2, 10, 9, C.molten, 0xff3a08, 0.22, 0.9, 0.55, 20);
     return i;
   }
+  /** horde owner: a dead Ember's slot is reused: its wounds go with it */
+  function clearWounds(id: string): void { for (let i = 0; i < WN; i++) if (wTarget[i] === id) { wFrame[i] = null; wTarget[i] = null; wLodged[i] = 0; } }
   function freeWound(i: number): void { if (i >= 0 && i < WN) wLodged[i] = 0; }
   /** world position and normal of wound i */
   function woundWorld(i: number, outP: THREE.Vector3, outN: THREE.Vector3): void {
@@ -1058,6 +1067,7 @@ export function createWeapons(deps: WeaponsDeps): Weapons {
 
   let acc = 0;
   function update(dt: number): void {
+    blastLoad *= Math.exp(-dt * 3);
     if (!(dt > 0)) return;
     acc += dt;
     let n = 0;
@@ -1290,6 +1300,7 @@ export function createWeapons(deps: WeaponsDeps): Weapons {
       return out;
     },
     update,
+    clearWounds,
     prepare,
     reset() {
       for (const p of pool) p.on = false;

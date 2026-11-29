@@ -45,8 +45,32 @@
   a dug trench line and digging take footing; at 0 it topples for 8 s (core open). Brace = stabilisers. Special = let go.
 - A dug trench segment blocks burrowing across its line: forced up there, it trips (2.6 s stagger, core open).
 
+## Horde (R15, horde owner, 29 Nov)
+- Wave 1 = the taught first kill (5600 core). Kill -> FIRST KILL banner, 15 s breather (heal 3 hp/s, downed machines
+  revived), WAVE banner. Wave 2: 1 Ridgeback (5000, speed x1.25, tells x0.85, hunts the squad). Wave 3: 2 at once (4000
+  each). Wave 4: 2 + 10 Scuttlers. Wave 5+: w-2 Ridgebacks, at most 3 up (rest queue, 6 s apart), core 4000 x (1 + 0.1 (w-4)),
+  shorter tells, more damage, Scuttlers on even waves (and 6 on odd waves from 7). Table: game/index.ts `waveSpec`.
+- Embers: `ember/index.ts createEmbers` = 3 slots sharing one body (`model.ts makeRig`: the first rig is built / the GLB
+  split once, the others are clones with their own glow materials). `ctx.ember` is the FOCUS (HUD panel, lock-on,
+  markers; Tab / D-pad right / left cycle it); `ctx.embers`, `ctx.horde`, `ctx.swarm` hold the rest. Every Ember is a
+  weapons target (`ridgeback`, `ridgeback1`, `ridgeback2`); wrecks are solid targets (`wreck0..3`, no wounds).
+- Attacks (A2): breach 40 (r 17, the breach point follows its victim while burrowed), ridge slam 30 (r 15, also while
+  hooked), tail sweep 24 (r 15, machines within 30 m behind / beside it moving under 5 m/s), slag throw 16 (a big drum
+  lobbed at a machine 34-120 m out, led by 1.6 s). Wave tuning multiplies speed, tells and damage.
+- Wrecks: a dead Ridgeback is baked into one dark mesh (cover: area damage through it x0.35; machines collide; a towed
+  Ridgeback stumbles on it like the trench). At most 3; the oldest sinks away.
+- Scuttlers (`ember/scuttlers.ts`): one InstancedMesh (+ a glow InstancedMesh sharing its matrices), 9 m/s, bite 7 every
+  0.8 s, die to any impact near them (blasts, ground hits); AI Kitsune salvoes a pack within 75 m; CHIMERA stamps them.
+- CHIMERA: LINK empties at the call and refills from damage (half rate while CHIMERA fights). Link charge lasts 80 s
+  (HUD bar); at 0, or integrity 0, it splits back into the five under a white flash (not a reverse build) at the health
+  they had at the call (+1.2 hp/s while combined; x0.6 when broken). The trench stays dug; call again when LINK is full.
+- Loss: three machines down. Card: waves cleared, kills, time, best wave (localStorage `snap-titans.bestWave`), R: again.
+- Tests: `wave=N` (starts at wave N with the trench dug; implies phase=fight), `__play.state.horde` {wave, cleared, kills,
+  alive, queue, breather, best, scuttlers, charge, splits}, `__gameInfo.wave / kills / alive / charge / splits`. Wait for
+  `__play.ctx.machines.modelsReady` first. The bot no longer presses R on the loss card.
+
 ## URL flags
-`nochimera=1` (the bot never calls CHIMERA; also `__gameInfo.noChimera = true`), `manual=1` (no rAF loop), `w`, `h`, `dpr`, `phase=<start|approach|fight|ready|build|chimera|win|lose>`, `bot=1`,
+`wave=N` (horde: start at wave N), `nochimera=1` (the bot never calls CHIMERA; also `__gameInfo.noChimera = true`), `manual=1` (no rAF loop), `w`, `h`, `dpr`, `phase=<start|approach|fight|ready|build|chimera|win|lose>`, `bot=1`,
 `seed=<text>`, `cam=wide` (one fixed three-quarter camera for the call and build), `blockout=1` (code-built machines).
 
 ## Test API (`window.__play`)

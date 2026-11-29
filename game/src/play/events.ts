@@ -39,6 +39,12 @@ export interface PlayEvents {
   'ember.tremor': { at: THREE.Vector3; heat: number };
   /** ember: a tell. kind 'breach' (ground bulge, 1.6 s) or 'slam' (spine plates up, 1.4 s) */
   'ember.tell': { kind: 'breach' | 'slam'; at: THREE.Vector3; seconds: number };
+  /** (R15 horde) ember: flings a slab of slag and wreckage at a machine (the game fires it through the weapons) */
+  'ember.throw': { from: THREE.Vector3; to: THREE.Vector3; damage: number };
+  /** (R15 horde) the wave flow: a wave starts (banner), is cleared, or the breather begins */
+  'horde.wave': { wave: number; kind: 'start' | 'clear' | 'breather'; embers: number; scuttlers: number };
+  /** (R15 horde) a Scuttler bit a machine / died */
+  'swarm.die': { at: THREE.Vector3; n: number };
   /** ember: bursts up. damage 0 in build mode. The game applies damage from this. */
   'ember.breach': { at: THREE.Vector3; radius: number; damage: number };
   /** ember: ridge slam. damage 0 in build mode (the berm). The game applies damage from this. */

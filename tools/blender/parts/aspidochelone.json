@@ -1,0 +1,287 @@
+{
+ "id": "aspidochelone",
+ "method": "seam-cut of one welded skin: box seeds + crease/colour-weighted geodesic growth, capped",
+ "source": "art/concept/mythic/models/aspidochelone/tripo/aspidochelone_lowpoly.glb",
+ "scale_whole": 16.6004,
+ "texture_px": 1024,
+ "params": {
+  "crease": 12.0,
+  "colour": 6.0,
+  "min_island": 120
+ },
+ "modules": {
+  "asp.cradle_0": {
+   "faces_cut": 1906,
+   "cap_tris": 103,
+   "fit_scale": 0.677,
+   "shift_m": [
+    0.464,
+    -0.235,
+    -0.017
+   ],
+   "size_before_m": [
+    3.4,
+    2.86,
+    10.83
+   ],
+   "box_m": [
+    2.1,
+    2.2,
+    8
+   ],
+   "overflow_main_box_m": 0.1,
+   "seeded_faces": 658,
+   "nodes": {
+    "asp.cradle_0": 2009
+   },
+   "tris": 2009,
+   "flags": [
+    "shrunk x0.68 to fit",
+    "moved 0.52 m to fit"
+   ]
+  },
+  "asp.cradle_1": {
+   "faces_cut": 1910,
+   "cap_tris": 105,
+   "fit_scale": 0.671,
+   "shift_m": [
+    -0.449,
+    -0.235,
+    -0.017
+   ],
+   "size_before_m": [
+    3.43,
+    2.86,
+    10.83
+   ],
+   "box_m": [
+    2.1,
+    2.2,
+    8
+   ],
+   "overflow_main_box_m": 0.1,
+   "seeded_faces": 661,
+   "nodes": {
+    "asp.cradle_1": 2015
+   },
+   "tris": 2015,
+   "flags": [
+    "shrunk x0.67 to fit",
+    "moved 0.51 m to fit"
+   ]
+  },
+  "asp.core_0": {
+   "faces_cut": 10172,
+   "cap_tris": 643,
+   "fit_scale": 0.44,
+   "shift_m": [
+    0.032,
+    -0.578,
+    0.057
+   ],
+   "size_before_m": [
+    7.4,
+    9.56,
+    15.05
+   ],
+   "box_m": [
+    4,
+    4,
+    12
+   ],
+   "overflow_main_box_m": 0.1,
+   "seeded_faces": 3942,
+   "nodes": {
+    "asp.core_0": 10815
+   },
+   "tris": 10815,
+   "flags": [
+    "shrunk x0.44 to fit",
+    "moved 0.58 m to fit"
+   ]
+  },
+  "asp.gun_0": {
+   "faces_cut": 1244,
+   "cap_tris": 110,
+   "fit_scale": 0.557,
+   "shift_m": [
+    -0.0,
+    -0.396,
+    0.693
+   ],
+   "size_before_m": [
+    4.67,
+    3.91,
+    3.56
+   ],
+   "box_m": [
+    2.4,
+    2.1,
+    3
+   ],
+   "overflow_main_box_m": 0.1,
+   "seeded_faces": 706,
+   "nodes": {
+    "asp.gun_0": 1354
+   },
+   "tris": 1354,
+   "flags": [
+    "shrunk x0.56 to fit",
+    "moved 0.80 m to fit"
+   ]
+  },
+  "asp.gun_1": {
+   "faces_cut": 872,
+   "cap_tris": 60,
+   "fit_scale": 0.862,
+   "shift_m": [
+    0.0,
+    -1.354,
+    0.535
+   ],
+   "size_before_m": [
+    2.51,
+    2.67,
+    3.11
+   ],
+   "box_m": [
+    2.4,
+    2.1,
+    3
+   ],
+   "overflow_main_box_m": 0.1,
+   "seeded_faces": 720,
+   "nodes": {
+    "asp.gun_1": 932
+   },
+   "tris": 932,
+   "flags": [
+    "moved 1.46 m to fit"
+   ]
+  },
+  "asp.stern_0": {
+   "faces_cut": 972,
+   "cap_tris": 128,
+   "fit_scale": 0.431,
+   "shift_m": [
+    0.238,
+    -0.53,
+    -0.73
+   ],
+   "size_before_m": [
+    2.86,
+    6.03,
+    2.89
+   ],
+   "box_m": [
+    1.8,
+    2.4,
+    3
+   ],
+   "overflow_main_box_m": 0.1,
+   "seeded_faces": 776,
+   "nodes": {
+    "asp.stern_0": 1100
+   },
+   "tris": 1100,
+   "flags": [
+    "shrunk x0.43 to fit",
+    "moved 0.93 m to fit"
+   ]
+  },
+  "asp.stern_1": {
+   "faces_cut": 1157,
+   "cap_tris": 113,
+   "fit_scale": 0.479,
+   "shift_m": [
+    -0.238,
+    -0.832,
+    -0.73
+   ],
+   "size_before_m": [
+    2.86,
+    5.43,
+    2.89
+   ],
+   "box_m": [
+    1.8,
+    2.4,
+    3
+   ],
+   "overflow_main_box_m": 0.1,
+   "seeded_faces": 796,
+   "nodes": {
+    "asp.stern_1": 1270
+   },
+   "tris": 1270,
+   "flags": [
+    "shrunk x0.48 to fit",
+    "moved 1.13 m to fit"
+   ]
+  },
+  "asp.wing_0": {
+   "faces_cut": 890,
+   "cap_tris": 65,
+   "fit_scale": 0.628,
+   "shift_m": [
+    0.385,
+    0.601,
+    -0.078
+   ],
+   "size_before_m": [
+    4.76,
+    1.27,
+    10.98
+   ],
+   "box_m": [
+    5,
+    0.6,
+    10
+   ],
+   "overflow_main_box_m": 0.1,
+   "seeded_faces": 438,
+   "nodes": {
+    "asp.wing_0": 955
+   },
+   "tris": 955,
+   "flags": [
+    "shrunk x0.63 to fit",
+    "moved 0.72 m to fit"
+   ]
+  },
+  "asp.wing_1": {
+   "faces_cut": 905,
+   "cap_tris": 64,
+   "fit_scale": 0.628,
+   "shift_m": [
+    0.391,
+    -0.601,
+    -0.078
+   ],
+   "size_before_m": [
+    4.84,
+    1.27,
+    10.98
+   ],
+   "box_m": [
+    5,
+    0.6,
+    10
+   ],
+   "overflow_main_box_m": 0.1,
+   "seeded_faces": 442,
+   "nodes": {
+    "asp.wing_1": 969
+   },
+   "tris": 969,
+   "flags": [
+    "shrunk x0.63 to fit",
+    "moved 0.72 m to fit"
+   ]
+  }
+ },
+ "tris": 21419,
+ "whole_tris": 20028,
+ "bytes": 1669860,
+ "worst_overflow_m": 0.1
+}

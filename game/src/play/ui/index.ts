@@ -29,7 +29,7 @@ export function createHud(ctx: PlayCtx): HudLike {
   <div class="mks"></div>
   <div class="squad panel"><h3>Squad</h3>${rows}</div>
   <div class="top"><div class="obj"></div><div class="hint"></div></div>
-  <div class="emb panel"><div class="nm"><span>Ridgeback</span><b class="es"></b></div><div class="bar heat"><i></i></div>
+  <div class="emb panel"><div class="nm"><span><span class="enm">Ridgeback</span><span class="tg"></span></span><b class="es"></b></div><div class="bar heat"><i></i></div>
     <div class="core"><span>Core</span><span class="cv mono"></span></div>
     <div class="lt2"><span>Core health</span><b class="chv mono"></b></div><div class="bar chb"><i></i></div>
     <div class="ftw"><div class="lt2"><span>Footing</span><b class="ftv mono"></b></div><div class="bar ftb"><i></i></div></div>
@@ -39,7 +39,8 @@ export function createHud(ctx: PlayCtx): HudLike {
   <div class="link panel"><div class="lt"><span>LINK</span><b class="lv mono"></b></div><div class="bar"><i></i><s></s></div>
     <div class="pips"><b>TRENCH</b><span></span><span></span><span></span><span></span></div></div>
   <div class="bld panel"><h3>CHIMERA forming</h3><div class="lt"><span>Integrity</span><b class="iv mono"></b></div><div class="bar integ"><i></i><s></s></div>
-    <div class="lt"><span class="bl">Build</span><b class="bv mono"></b></div><div class="bar prog"><i></i></div></div>
+    <div class="lt"><span class="bl">Build</span><b class="bv mono"></b></div><div class="bar prog"><i></i></div>
+    <div class="chw"><div class="lt"><span>Link charge</span><b class="cgv mono"></b></div><div class="bar chg"><i></i></div></div></div>
   <div class="prompt"></div>
   <div class="call"><kbd>ENTER</kbd>CALL CHIMERA</div>
   <div class="keys"></div>
@@ -47,6 +48,7 @@ export function createHud(ctx: PlayCtx): HudLike {
   <div class="tapres"></div>
   <div class="strike"><span>ENTER</span> &middot; BREAKER STRIKE</div>
   <div class="msg"></div>
+  <div class="banner"><h1></h1><div class="rule"></div><p></p></div>
   <div class="name"><h1>CHIMERA</h1><div class="rule"></div><p>five machines, one beast</p></div>
   <div class="card"></div>
   <div class="start"><div class="sheet"><h1>SNAP TITANS</h1><h2>Rubble Slope &middot; Saltmere old quarter</h2>
@@ -66,7 +68,9 @@ export function createHud(ctx: PlayCtx): HudLike {
     emb: q('.emb'), bl: q('.bl'), callK: q('.call kbd'), strikeK: q('.strike span'),
     chv: q('.chv'), chb: q('.chb'), chbi: q('.chb i'), ftw: q('.ftw'), ftv: q('.ftv'), ftb: q('.ftb'), ftbi: q('.ftb i'),
     tow: q('.tow'), tv: q('.tv'), tbi: q('.tb i'),
+    enm: q('.enm'), tg: q('.tg'), banner: q('.banner'), bh: q('.banner h1'), bp: q('.banner p'), chw: q('.chw'), cgv: q('.cgv'), cgb: q('.chg i'),
   };
+  let bannerT = 0, bannerMax = 1, msgMax = 1;
   // fixer 2: cam=wide is the pass-through check view: no ring or lock text over the forming beast
   const wideCam = ctx.flags.get('cam') === 'wide';
   /** HUD panel rectangles (px, root frame) markers keep out of; re-read when the size changes */
@@ -126,15 +130,15 @@ export function createHud(ctx: PlayCtx): HudLike {
     for (const d of dns) {
       if (!d.on) continue;
       d.age += dt;
-      if (d.age > 1.1) { d.on = false; sty(d.el, 'display', 'none'); continue; }
-      v.copy(d.at); v.y += 2 + d.age * 3;
+      if (d.age > 0.75) { d.on = false; sty(d.el, 'display', 'none'); continue; }
+      v.copy(d.at); v.y += 2 + d.age * 4;
       v.project(ctx.camera);
       if (v.z > 1) { sty(d.el, 'display', 'none'); continue; }
       const n = Math.max(1, Math.round(d.amt));
       if (n !== d.shown) { d.shown = n; d.el.textContent = String(n); }
       sty(d.el, 'display', 'block');
       sty(d.el, 'transform', `translate(${((v.x * 0.5 + 0.5) * W).toFixed(0)}px, ${((-v.y * 0.5 + 0.5) * H).toFixed(0)}px) translate(-50%, -100%)`);
-      sty(d.el, 'opacity', (d.age < 0.8 ? 1 : 1 - (d.age - 0.8) / 0.3).toFixed(2));
+      sty(d.el, 'opacity', (d.age < 0.5 ? 1 : 1 - (d.age - 0.5) / 0.25).toFixed(2));
     }
   }
 
@@ -212,8 +216,12 @@ export function createHud(ctx: PlayCtx): HudLike {
       show(el.obj, playing); show(el.hint, playing);
       txt(el.obj, INFO.objective); txt(el.hint, INFO.hint);
       // ember panel
-      show(el.emb, playing && phase !== 'win');
       const e = ctx.ember;
+      const H = s.horde, nLive = H ? H.alive : 1;
+      // horde: the panel follows the focus; hidden while no Ember is up (the breather)
+      show(el.emb, playing && phase !== 'win' && (e.spawned !== false || e.state !== 'dead' || nLive > 0));
+      txt(el.enm, nLive > 1 || (H && H.wave > 1) ? `Ridgeback ${(e.slot ?? 0) + 1}` : 'Ridgeback');
+      txt(el.tg, nLive > 1 ? `${K('tnext')}: next` : '');
       txt(el.es, STATE_TXT[e.state] ?? e.state);
       sty(el.heat, 'width', pct(e.heat / 100));
       const open = e.coreOpen > 0;
@@ -221,8 +229,9 @@ export function createHud(ctx: PlayCtx): HudLike {
       txt(el.cv, open ? `OPEN ${e.coreOpen.toFixed(1)} s` : e.state === 'dead' ? 'CRACKED' : 'SHUT');
       txt(el.tell, e.state === 'tell' ? `SURFACING ${INFO.tellLeft.toFixed(1)} s` : e.state === 'slam' ? 'RIDGE SLAM INCOMING' : (e.toppled ?? 0) > 0 ? `TOPPLED ${(e.toppled ?? 0).toFixed(1)} s` : (e.staggered ?? 0) > 0 ? 'STAGGERED' : '');
       // R8 core health; R12 footing while a hook holds; the cable tension meter
-      const cm = INFO.coreMax || 1, ch = Math.max(0, INFO.coreHp);
-      txt(el.chv, `${Math.ceil(ch)} / ${cm}`);
+      // horde owner (A1): the focus Ember's own core health and maximum
+      const cm = Math.max(1, e.coreMax ?? INFO.coreMax), ch = Math.max(0, Math.min(cm, e.coreHp ?? INFO.coreHp));
+      txt(el.chv, `${Math.ceil(ch)} / ${Math.round(cm)}`);
       sty(el.chbi, 'width', pct(ch / cm));
       cls(el.chb, 'open', open || (e.toppled ?? 0) > 0);
       const T = INFO.tow, hooked = T.on && (phase === 'fight' || phase === 'approach' || phase === 'call');
@@ -252,6 +261,9 @@ export function createHud(ctx: PlayCtx): HudLike {
         txt(el.bv, building ? `${Math.floor(s.combine.progress * 100)}%` : `Perfect ${s.combine.perfects}`);
         sty(el.bbar, 'width', building ? pct(s.combine.progress) : '100%');
         txt(el.bld.firstChild as HTMLElement, building ? 'CHIMERA forming' : 'CHIMERA');
+        // horde: the link charge drains while CHIMERA holds; at 0 it splits back into the five
+        show(el.chw, chim);
+        if (chim) { const c = H ? H.charge : 0; txt(el.cgv, `${Math.ceil(c * 100)}%`); sty(el.cgb, 'width', pct(c)); }
       }
       // keys
       let n = 0;
@@ -304,16 +316,26 @@ export function createHud(ctx: PlayCtx): HudLike {
       }
       if (phase === 'fight' || phase === 'approach') {
         const kit = units.KITSUNE;
-        if ((e.state === 'burrow' || e.state === 'tell') && !kit.disabled && kit.inVehicle) m = marker(m, 'surf', e.state === 'tell' ? 'SURFACING' : 'WILL SURFACE', e.target.x, ctx.level.groundY(e.target.x, e.target.z) + 1, e.target.z);
-        if (e.exposed) m = marker(m, 'emb', 'RIDGEBACK', e.pos.x, e.root.position.y + 17, e.pos.z);
+        // horde: one marker per live Ember (the focus first); Kitsune shows where each will surface
+        for (let k = 0; k < (ctx.embers?.length ?? 1); k++) {
+          const x = k === 0 ? e : ctx.embers![(k + (e.slot ?? 0)) % ctx.embers!.length];
+          if (k > 0 && x === e) continue;
+          if (x.spawned === false || x.state === 'dead') continue;
+          const lbl = nLive > 1 ? ` ${(x.slot ?? 0) + 1}` : '';
+          if ((x.state === 'burrow' || x.state === 'tell') && !kit.disabled && kit.inVehicle) m = marker(m, 'surf', x.state === 'tell' ? `SURFACING${lbl}` : `WILL SURFACE${lbl}`, x.target.x, ctx.level.groundY(x.target.x, x.target.z) + 1, x.target.z);
+          if (x.exposed) m = marker(m, x === e ? 'emb' : 'emb o2', x === e && nLive > 1 ? `TARGET${lbl}` : `RIDGEBACK${lbl}`, x.pos.x, x.root.position.y + 17, x.pos.z);
+        }
         // integrator: no dig markers on the approach (four labels stacked on the deck marker read as clutter)
         if (phase === 'fight' && ctx.level.trenchDone < 4) for (const t of ctx.level.trench) if (!t.done) m = marker(m, 'dig', `DIG ${t.side} ${Math.floor(t.progress * 100)}%`, t.pos.x, t.pos.y + 3, t.pos.z);
         if (callReady || phase === 'approach') m = marker(m, 'deck', 'DECK', 0, 2, 0);
       } else if (building && e.state !== 'dead') {
         if (e.exposed || e.state === 'tell') m = marker(m, 'emb', e.state === 'tell' ? 'ATTACK' : 'RIDGEBACK', e.exposed ? e.pos.x : e.target.x, (e.exposed ? e.root.position.y + 17 : 2), e.exposed ? e.pos.z : e.target.z);
       } else if (phase === 'chimera') {
-        if (e.exposed) m = marker(m, 'emb', e.coreOpen > 0 ? 'CORE OPEN' : 'RIDGEBACK', e.pos.x, e.root.position.y + 17, e.pos.z);
-        else if (e.state === 'tell' || e.state === 'burrow') m = marker(m, 'surf', 'BELOW', e.target.x, 1, e.target.z);
+        for (const x of ctx.embers ?? [e]) {
+          if (x.spawned === false || x.state === 'dead') continue;
+          if (x.exposed) m = marker(m, 'emb', x.coreOpen > 0 ? 'CORE OPEN' : 'RIDGEBACK', x.pos.x, x.root.position.y + 17, x.pos.z);
+          else if (x.state === 'tell' || x.state === 'burrow') m = marker(m, 'surf', 'BELOW', x.target.x, 1, x.target.z);
+        }
       }
       for (let i = m; i < MK; i++) sty(marks[i], 'display', 'none');
       // damage vignette
@@ -321,8 +343,13 @@ export function createHud(ctx: PlayCtx): HudLike {
       const lowHp = vehicles && units[s.active].hp < 30 && !units[s.active].disabled ? 0.25 : 0;
       sty(el.vig, 'opacity', Math.max(h, lowHp).toFixed(2));
       // message and name card
+      // A3: one teaching line at a time, small under the objective line, fading out over its last second
       msgT -= dt;
       if (msgT <= 0) txt(el.msg, '');
+      sty(el.msg, 'opacity', msgT > 0 ? Math.min(1, msgT / Math.min(1, msgMax * 0.4), (msgMax - msgT) / 0.15 + 0.2).toFixed(2) : '0');
+      bannerT = Math.max(0, bannerT - dt);
+      const ba = bannerT > 0 ? Math.min(1, (bannerMax - bannerT) / 0.25, bannerT / 0.6) : 0;
+      show(el.banner, ba > 0); sty(el.banner, 'opacity', ba.toFixed(2));
       nameT = Math.max(0, nameT - dt);
       const na = nameT > 0 ? Math.min(1, (RULES.nameCard - nameT) / 0.25, nameT / 0.5) : 0;
       sty(el.name, 'opacity', na.toFixed(2));
@@ -332,7 +359,8 @@ export function createHud(ctx: PlayCtx): HudLike {
     },
     damageNumber,
     late(dt: number) { sights.draw(dt); },
-    message(text, seconds = 2) { txt(el.msg, text); msgT = seconds; },
+    message(text, seconds = 2) { txt(el.msg, text); msgT = Math.min(seconds, 4); msgMax = msgT; },
+    banner(title, sub, seconds) { txt(el.bh, title); txt(el.bp, sub); bannerT = seconds; bannerMax = seconds; },
     card(title, lines = []) {
       if (!title) { el.card.style.display = 'none'; el.card.textContent = ''; return; }
       cardBad = title === 'The line broke';
@@ -342,7 +370,7 @@ export function createHud(ctx: PlayCtx): HudLike {
       const h = document.createElement('h1'); h.textContent = title; el.card.appendChild(h);
       for (const l of lines) { const p = document.createElement('p'); p.textContent = l; el.card.appendChild(p); }
     },
-    reset() { txt(el.msg, ''); msgT = 0; nameT = 0; el.card.style.display = 'none'; },
+    reset() { txt(el.msg, ''); msgT = 0; nameT = 0; bannerT = 0; el.card.style.display = 'none'; },
   };
 }
 

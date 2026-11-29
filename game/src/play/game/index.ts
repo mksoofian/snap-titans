@@ -13,9 +13,9 @@
  * createGame(ctx): GameLike. main.ts calls game.update(dt) once per fixed step.
  */
 import * as THREE from 'three';
-import { LEVEL, UNIT_ORDER, type WeaponKind, type GameLike, type GotoName, type LevelSolid, type MachineId, type MachineUnit, type Phase, type PlayCtx, type PlayState, type Site } from '../types';
+import { LEVEL, UNIT_ORDER, type EmberLike, type EmberTune, type WeaponKind, type GameLike, type GotoName, type LevelSolid, type MachineId, type MachineUnit, type Phase, type PlayCtx, type PlayState, type Site } from '../types';
 import { ARMS, CHIMERA_ARMS, DRUM, FIGHT, GRAVITY, HANDLING, HOP_COOLDOWN, KEY_NAMES, RULES, SLOTS, SPECIAL, SPEED, WEAPON } from './rules';
-import { createWeapons, emberTarget, WEAPON_SPECS, type FireOpts, type HookInfo, type WeaponHit } from '../weapons';
+import { createBoxTarget, createWeapons, emberTarget, WEAPON_SPECS, type FireOpts, type HookInfo, type WeaponHit, type WeaponTarget } from '../weapons';
 import { botTick } from './bot';
 import { bodySeg, fitBodies, rectDepth, segSeg } from './bodies';
 import { INFO } from './info';
@@ -51,7 +51,13 @@ const CALL_FAR = 120;
 const GUARD_PAD = -0.04;
 
 export function createGame(ctx: PlayCtx): GameLike {
-  const { input, events, machines, level, ember, chimera, combine, hud, fxcam } = ctx;
+  const { input, events, machines, level, chimera, combine, hud, fxcam } = ctx;
+  // horde owner (R15): several Embers. `ember` is the Ember the code below is working on right now: the player's focus
+  // by default, rebound per AI unit (its target), per weapon hit (the one hit), for the cable (the hooked one) and for
+  // CHIMERA's bite / strike. update() puts it back on the focus every tick.
+  const horde = ctx.horde!, embers = horde.list, swarm = horde.swarm;
+  let ember: EmberLike = ctx.ember;
+  const live = (e: EmberLike): boolean => e.spawned !== false && e.state !== 'dead';
   /** round 2 (R6, R11): the unified action state and the aim (main.ts sets both before the factories) */
   const controls = ctx.controls!, aim = ctx.aim!;
   let chimeraWeapon = 0;
@@ -111,9 +117,19 @@ export function createGame(ctx: PlayCtx): GameLike {
   // Every shot of the vehicle phase, the build's covering fire and CHIMERA's guns go through src/play/weapons: real
   // muzzle, the player's sight (ctx.aim) or the AI's own aim with lead and misses. Damage, LINK, heat, core and footing
   // come from its hit results (what was hit: core, plate, body, ground).
-  const emberT = emberTarget(ember);
+  const emberTs = embers.map((e) => emberTarget(e, e.targetId ?? 'ridgeback'));
+  const byTarget: Record<string, EmberLike> = {};
+  embers.forEach((e, i) => { byTarget[emberTs[i].id] = e; });
+  const tgtOf = (e: EmberLike): WeaponTarget => emberTs[e.slot ?? 0];
+  // wrecks are solid cover: they stop shots (no wounds) and the game ignores hits on them
+  const wreckFrames = horde.wrecks.map(() => new THREE.Object3D());
+  const wreckTs = horde.wrecks.map((w, i) => {
+    const t = createBoxTarget({ id: `wreck${i}`, frame: wreckFrames[i], size: [12, 9, 34], plateAbove: 99, alive: () => w.on });
+    return Object.assign(t, { solid: true }) as WeaponTarget;
+  });
+  const allTargets: WeaponTarget[] = [...emberTs, ...wreckTs];
   const weapons = createWeapons({
-    scene: ctx.scene, groundY: (x, z) => level.groundY(x, z), targets: [emberT], fx: ctx.fx, events, listener: ctx.camera,
+    scene: ctx.scene, groundY: (x, z) => level.groundY(x, z), targets: allTargets, fx: ctx.fx, events, listener: ctx.camera,
     seed: `weapons:${ctx.flags.get('seed') ?? 'rubble-slope'}`, onHit: (h) => onWeaponHit(h),
   });
   (ctx as unknown as { weapons: typeof weapons }).weapons = weapons;
@@ -134,14 +150,17 @@ export function createGame(ctx: PlayCtx): GameLike {
   let aspCannonCd = 0, drumCd = 0;
   const chimCd: Record<string, number> = { gunpod: 0, mortar: 0, salvo: 0, lance: 0 };
   let chimGun = 0, strikeCd = 0, heldT = 0;
+  /** horde: the Ember CHIMERA has in its jaw, and the one the strike is going into; CHIMERA's link charge lasts this long (s) */
+  let heldE: EmberLike | null = null, strikeE: EmberLike | null = null;
+  const CHARGE_S = 80;
   const POD_KEYS = ['asp.gun#0', 'asp.gun#1'], MORTAR_KEYS = ['beh.mortar#0', 'beh.mortar#1'];
   /** R12: the hook and the tow (one cable: Ladon's) */
-  const tow = { on: false, id: 0, L0: 0, tension: 0, footing: 1, over: 0, braced: false, stretch: 0, flying: 0 };
+  const tow = { on: false, id: 0, L0: 0, tension: 0, footing: 1, over: 0, braced: false, stretch: 0, flying: 0, ember: null as EmberLike | null };
   const hookOut: HookInfo = { state: 'flying', point: new THREE.Vector3(), anchor: new THREE.Vector3(), length: 0, target: null, what: 'nothing' };
   const prevEmberPos = new THREE.Vector3();
   /** teach each move once per run, with one short line that says WHY (R8) */
   const taught: Record<string, boolean> = {};
-  function teach(key: string, text: string, sec = 3.4): void { if (taught[key]) return; taught[key] = true; hud.message(text, sec); }
+  function teach(key: string, text: string, sec = 3.4): void { if (taught[key]) return; taught[key] = true; if (H.wave <= 1) hud.message(text, sec); }
   function anchorOf(u: MachineUnit, name: string, out: THREE.Vector3): THREE.Vector3 {
     if (!(machines.anchor && machines.anchor(u.id, name, out))) u.muzzle(out);
     return out;
@@ -157,6 +176,7 @@ export function createGame(ctx: PlayCtx): GameLike {
     ember: { state: ember.state, heat: 0, coreOpen: 0, mode: 'hunt', pos: [0, 0, 0] },
     chimera: { integrity: chimera.integrity, active: false }, combine: { progress: 0, perfects: 0 },
     prompt: '', result: 'none', stats: { time: 0, perfects: 0, damageTaken: 0 }, bot: false, paused: false,
+    horde: { wave: 1, cleared: 0, kills: 0, alive: 1, queue: 0, breather: 0, best: 0, scuttlers: 0, charge: 0, splits: 0 },
   };
 
   function setPhase(p: Phase): void {
@@ -190,7 +210,8 @@ export function createGame(ctx: PlayCtx): GameLike {
         const u = units[id];
         if (flying(id)) continue;
         const d = Math.hypot(u.root.position.x - at.x, u.root.position.z - at.z);
-        if (d <= radius) damageUnit(u, amount, at);
+        // horde owner: a wreck between the blast and the machine is cover
+        if (d <= radius) damageUnit(u, behindWreck(at, u.root.position) ? amount * 0.35 : amount, at);
       }
     } else if (phase === 'chimera' && chimera.active) {
       const d = Math.hypot(chimera.pos.x - at.x, chimera.pos.z - at.z);
@@ -202,6 +223,16 @@ export function createGame(ctx: PlayCtx): GameLike {
         events.emit('damage', { to: 'CHIMERA', at, amount: a, hp: chimera.integrity });
       }
     }
+  }
+  /** a wreck lies across the line from a to b (cover) */
+  function behindWreck(a: THREE.Vector3, b: THREE.Vector3): boolean {
+    for (const w of horde.wrecks) {
+      if (!w.on) continue;
+      const fx = Math.sin(w.yaw), fz = Math.cos(w.yaw);
+      const d = segSeg(a.x, a.z, b.x, b.z, w.x - fx * 15, w.z - fz * 15, w.x + fx * 15, w.z + fz * 15, o1, o2);
+      if (d < 5.5 && Math.hypot(b.x - o1.x, b.z - o1.z) > 2) return true;
+    }
+    return false;
   }
   /** R3 c: a Ridgeback attack on the build site takes up to 25 from CHIMERA's starting integrity (never below 200) */
   function buildAttack(at: THREE.Vector3): void {
@@ -229,7 +260,7 @@ export function createGame(ctx: PlayCtx): GameLike {
 
   // ------------------------------------------------------------------ weapons
   /** R8: the core takes damage only while it is open (breach, slam, a taut hook, a stagger or trip, toppled) */
-  const towHeld = (): boolean => tow.on && tow.tension >= FIGHT.slackAt;
+  const towHeld = (): boolean => tow.on && tow.ember === ember && tow.tension >= FIGHT.slackAt;
   function coreOpenNow(): boolean { return ember.coreOpen > 0 || (ember.toppled ?? 0) > 0 || (ember.staggered ?? 0) > 0 || towHeld(); }
   function dealToEmber(from: MachineId | 'CHIMERA', amount: number, at: THREE.Vector3, what: string = 'body', kind = ''): void {
     if (ember.state === 'dead' || amount <= 0) return;
@@ -237,6 +268,8 @@ export function createGame(ctx: PlayCtx): GameLike {
     ember.hit(amount, at, from);
     events.emit('hit', { from, at, amount, core: open && what === 'core' });
     const fightPh = phase === 'approach' || phase === 'fight' || phase === 'call';
+    // horde: LINK empties at the call and fills again from damage, also while CHIMERA fights (at half rate)
+    if (phase === 'chimera') link = Math.min(1, link + (amount / RULES.linkDamage) * 0.5);
     if (fightPh) {
       link = Math.min(1, link + (amount / RULES.linkDamage) * (open ? 2 : 1));
       if (link >= 1 && !linkFull) {
@@ -254,7 +287,7 @@ export function createGame(ctx: PlayCtx): GameLike {
       damageCore(coreDmg);
     }
     hud.damageNumber?.(at, coreDmg > 0 ? coreDmg : amount, coreDmg > 0 ? from : `${from === 'CHIMERA' ? 'CHIMERA' : from}:shut`);
-    if (tow.on) tow.footing -= amount * FIGHT.footFire + (kind === 'ram' ? FIGHT.footRam : 0);
+    if (tow.on && tow.ember === ember) tow.footing -= amount * FIGHT.footFire + (kind === 'ram' ? FIGHT.footRam : 0);
     // R14: heavy hits make it flinch toward the hit side
     if (amount >= 12 && ember.flinch) {
       const c = Math.cos(ember.yaw), sn = Math.sin(ember.yaw);
@@ -265,27 +298,33 @@ export function createGame(ctx: PlayCtx): GameLike {
   function damageCore(d: number): void {
     if (d <= 0 || ember.state === 'dead') return;
     ember.coreHp = Math.max(0, (ember.coreHp ?? FIGHT.coreMax) - d);
-    INFO.coreHp = ember.coreHp; INFO.coreMax = ember.coreMax ?? FIGHT.coreMax;
     if (ember.coreHp <= 0) emberDown();
   }
-  /** the core is empty: it dies, whatever killed it (R8) */
+  /** the core is empty: it dies, whatever killed it (R8). Horde: a kill, not the end */
   function emberDown(): void {
     if (ember.state === 'dead') return;
-    if (tow.on) { weapons.release(tow.id); tow.on = false; }
+    if (tow.on && tow.ember === ember) { weapons.release(tow.id); tow.on = false; }
     if (phase === 'strike') return; // the strike's own beat kills it
     ember.kill();
-    if (phase === 'approach' || phase === 'fight' || phase === 'call' || phase === 'chimera') win();
+    onKill(ember);
   }
   function onWeaponHit(h: WeaponHit): void {
+    // horde owner: the Ridgeback's thrown slag lands on the squad; every other impact kills Scuttlers near it
+    if (h.owner === 'EMBER') { if (h.what !== 'body' && h.what !== 'core' && h.what !== 'plate') areaDamage(h.at, Math.max(10, h.radius), h.damage); return; }
+    // (a shot that struck an Ember's body only kills a crawler with its blast)
+    if (swarm.alive > 0 && (h.explosive || !h.target)) swarm.blast(h.at, Math.max(1.2, h.radius * 0.9));
     const cu = COVER_UNIT[h.owner];
-    if (cu) { coverHit(h, cu); return; }
-    if (h.target !== emberT.id || h.damage <= 0) return;
+    const hitE = h.target ? byTarget[h.target] : undefined;
+    if (cu) { ember = hitE ?? focusE(); coverHit(h, cu); return; }
+    if (!hitE || h.damage <= 0) return;
+    ember = hitE;
     dealToEmber(h.owner as MachineId | 'CHIMERA', h.damage, h.at, h.what, h.kind);
+    ember = focusE();
   }
   /** covering fire (R3 a): counts as in the fight at 60 % (doubled for 2 s after a Perfect tap), adds heat; shells
    *  that land on the bulge of a tell count toward the stagger */
   function coverHit(h: WeaponHit, unit: MachineId): void {
-    const onBody = h.target === emberT.id && h.damage > 0;
+    const onBody = !!h.target && byTarget[h.target] === ember && h.damage > 0;
     const nearTell = ember.state === 'tell' && (h.what === 'ground' || h.what === 'nothing') && Math.hypot(h.at.x - ember.target.x, h.at.z - ember.target.z) < 10 + h.radius;
     if (!onBody && !nearTell) return;
     const dmg = onBody ? h.damage : WEAPON_SPECS[h.kind].damage * 0.5;
@@ -351,7 +390,10 @@ export function createGame(ctx: PlayCtx): GameLike {
     return out;
   }
   function tryFire(u: MachineUnit): void {
-    if (u.disabled || fireCd[u.id] > 0 || !ember.exposed || !u.inVehicle || ember.state === 'dead') return;
+    if (u.disabled || fireCd[u.id] > 0 || !u.inVehicle) return;
+    // horde owner: a Scuttler close by is shot first (they die to any hit)
+    if (swarm.alive > 0 && u.id !== 'LADON' && swarm.nearest(u.root.position, 40, aimPt)) { pull(u, aimPt, undefined); return; }
+    if (!ember.exposed || ember.state === 'dead') return;
     const A = ARMS[u.id];
     if (Math.hypot(u.root.position.x - ember.pos.x, u.root.position.z - ember.pos.z) > A.aiRange + 18) return;
     // a steady, visible rhythm: rapid guns fire 1.2 s bursts with 0.6 s pauses
@@ -382,12 +424,21 @@ export function createGame(ctx: PlayCtx): GameLike {
     switch (u.id) {
       case 'KITSUNE': {
         // R11: a salvo locked by the lock box curves onto the Ridgeback; without a lock the nine fly straight
-        if (!mine && (!ember.exposed || p.distanceTo(ember.pos) > SPECIAL.salvoRange)) return;
+        // horde owner: the AI clears a Scuttler pack near the squad first (one salvo, nine blasts)
+        const pack = !mine && swarm.alive > 0 && swarm.nearest(p, 75, v2);
+        if (!mine && !pack && (!ember.exposed || p.distanceTo(ember.pos) > SPECIAL.salvoRange)) return;
         u.specialCd = u.specialMax;
         anchorOf(u, 'salvo', m0);
         const o = fo0(); o.damage = SPECIAL.salvoDamage / SPECIAL.salvoCount; o.up = UPV;
-        if (mine) { aimPt.copy(aim.point); o.lock = aim.lock.count >= 3 && ember.exposed ? emberT : null; aim.lock.count = 0; aim.lock.t = 0; }
-        else { aiAim(u, 120, aimPt); o.lock = emberT; }
+        if (mine) {
+          aimPt.copy(aim.point);
+          const se = (aim.emberSlot ?? -1) >= 0 ? embers[aim.emberSlot!] : ember;
+          o.lock = aim.lock.count >= 3 && se.exposed ? tgtOf(se) : null;
+          // nothing locked but the sight is on the ground: the nine fly to that spot (clears a pack under the sight)
+          if (!o.lock && aim.hit === 'ground') { m1.copy(aim.point); o.lock = m1; }
+          aim.lock.count = 0; aim.lock.t = 0;
+        } else if (pack) { aimPt.copy(v2); m1.copy(v2); o.lock = m1; }
+        else { aiAim(u, 120, aimPt); o.lock = tgtOf(ember); }
         aimIn.point = aimPt; aimIn.dir = null;
         weapons.fire('salvo', m0, aimIn, u.id, o);
         lastFire[u.id] = time;
@@ -456,8 +507,9 @@ export function createGame(ctx: PlayCtx): GameLike {
     if (e.owner !== 'LADON') return;
     if (e.state === 'lodged') {
       tow.flying = 0;
-      if (e.target === emberT.id && ember.exposed) {
-        tow.on = true; tow.id = e.id; tow.over = 0; tow.tension = 0.4;
+      const he = e.target ? byTarget[e.target] : undefined;
+      if (he && he.exposed && live(he)) {
+        tow.on = true; tow.id = e.id; tow.over = 0; tow.tension = 0.4; tow.ember = he;
         tow.L0 = Math.max(6, hookAnchorFn().distanceTo(e.at) - 1);
         INFO.squadFlash.LADON = 0.4;
         teach('hook', active === 'LADON' ? 'HOOKED: back away to pull it. Drag it sideways or across the trench to topple it. Too hard snaps the cable'
@@ -472,7 +524,7 @@ export function createGame(ctx: PlayCtx): GameLike {
     }
   });
   events.on('ember.topple', () => {
-    hud.message('TOPPLED! Belly up: its core is open for a long time. Everyone fire', 3);
+    if (H.wave <= 1) hud.message('TOPPLED! Belly up: its core is open for a long time. Everyone fire', 3);
     taught.topple = true;
   });
   /** a dug trench segment's line within r metres of (x, z) */
@@ -487,9 +539,20 @@ export function createGame(ctx: PlayCtx): GameLike {
     }
     return false;
   }
+  /** a wreck's body line within r metres of (x, z) */
+  function nearWreck(x: number, z: number, r: number): boolean {
+    for (const w of horde.wrecks) {
+      if (!w.on) continue;
+      const fx = Math.sin(w.yaw), fz = Math.cos(w.yaw), dx = x - w.x, dz = z - w.z;
+      const along = Math.max(-15, Math.min(15, dx * fx + dz * fz));
+      if (Math.hypot(dx - fx * along, dz - fz * along) < r) return true;
+    }
+    return false;
+  }
   function towTick(dt: number): void {
     tow.flying = Math.max(0, tow.flying - dt);
     const L = units.LADON;
+    if (tow.on && tow.ember) ember = tow.ember;
     INFO.tow.on = tow.on;
     if (!tow.on) {
       tow.footing = Math.min(1, tow.footing + FIGHT.footRegain * dt);
@@ -535,6 +598,8 @@ export function createGame(ctx: PlayCtx): GameLike {
       L.root.position.x -= ux * 6 * dt; L.root.position.z -= uz * 6 * dt;
     }
     if (nearDugTrench(ember.pos.x, ember.pos.z, 6)) tow.footing -= FIGHT.footTrench * dt * Math.max(0.3, Math.min(1, tow.tension));
+    // horde owner (R15): dragged against a wreck it stumbles over it, like the trench
+    if (nearWreck(ember.pos.x, ember.pos.z, 13)) tow.footing -= FIGHT.footTrench * 0.8 * dt * Math.max(0.3, Math.min(1, tow.tension));
     // the squad's digging near it counts too
     if (digT.BEHEMOTH > 0 && units.BEHEMOTH.root.position.distanceTo(ember.pos) < 45) tow.footing -= FIGHT.footDig * dt;
     if (tow.footing <= 0 && ember.topple && ember.exposed) {
@@ -645,9 +710,13 @@ export function createGame(ctx: PlayCtx): GameLike {
       const room = b.r + ob.r + 6;
       if (d < room && d > 1e-4) avoidAdd(out, (o1.x - o2.x) / d, (o1.z - o2.z) / d, (room - d) / 6, gx, gz);
     }
-    if (ember.exposed) {
-      const s = Math.sin(ember.yaw), c = Math.cos(ember.yaw);
-      const d = segSeg(a1.x, a1.z, b1.x, b1.z, ember.pos.x - s * 11, ember.pos.z - c * 11, ember.pos.x + s * 11, ember.pos.z + c * 11, o1, o2);
+    // every surfaced Ember and every wreck (horde owner)
+    for (let k = 0; k < embers.length + horde.wrecks.length; k++) {
+      let ex: number, ez: number, ey: number, hl: number;
+      if (k < embers.length) { const e = embers[k]; if (!e.exposed || !live(e)) continue; ex = e.pos.x; ez = e.pos.z; ey = e.yaw; hl = 11; }
+      else { const w = horde.wrecks[k - embers.length]; if (!w.on) continue; ex = w.x; ez = w.z; ey = w.yaw; hl = 13; }
+      const s = Math.sin(ey), c = Math.cos(ey);
+      const d = segSeg(a1.x, a1.z, b1.x, b1.z, ex - s * hl, ez - c * hl, ex + s * hl, ez + c * hl, o1, o2);
       const room = b.r + 7 + 10;
       if (d < room && d > 1e-4) avoidAdd(out, (o1.x - o2.x) / d, (o1.z - o2.z) / d, 1.5 * (room - d) / 10, gx, gz);
     }
@@ -690,10 +759,13 @@ export function createGame(ctx: PlayCtx): GameLike {
           uj.root.position.x -= nx * ov * (1 - wi); uj.root.position.z -= nz * ov * (1 - wi);
         }
         // the Ridgeback's body (only while it is up), smooth push (a breach under a machine throws it, see damage)
-        if (ember.exposed && ember.state !== 'dead') {
-          const s = Math.sin(ember.yaw), c = Math.cos(ember.yaw);
+        for (let k = 0; k < embers.length + horde.wrecks.length; k++) {
+          let ex: number, ez: number, ey: number, hl: number;
+          if (k < embers.length) { const e = embers[k]; if (!e.exposed || !live(e)) continue; ex = e.pos.x; ez = e.pos.z; ey = e.yaw; hl = 11; }
+          else { const w = horde.wrecks[k - embers.length]; if (!w.on) continue; ex = w.x; ez = w.z; ey = w.yaw; hl = 13; }
+          const s = Math.sin(ey), c = Math.cos(ey);
           bodySeg(bi, ui.root.position.x, ui.root.position.z, ui.yaw, a1, b1);
-          const d = segSeg(a1.x, a1.z, b1.x, b1.z, ember.pos.x - s * 11, ember.pos.z - c * 11, ember.pos.x + s * 11, ember.pos.z + c * 11, o1, o2);
+          const d = segSeg(a1.x, a1.z, b1.x, b1.z, ex - s * hl, ez - c * hl, ex + s * hl, ez + c * hl, o1, o2);
           const over = bi.r + 6.5 - d;
           if (over > 0) {
             const nx = (o1.x - o2.x) / Math.max(1e-4, d), nz = (o1.z - o2.z) / Math.max(1e-4, d);
@@ -737,10 +809,28 @@ export function createGame(ctx: PlayCtx): GameLike {
   }
   /** push a goal out of the Ridgeback's reach (standoff while it is up, flee a tell) */
   function safeGoal(out: THREE.Vector3, standoff: number = RULES.standoff): THREE.Vector3 {
-    if (ember.exposed) pushOut(out, ember.pos, ember.state === 'slam' ? RULES.slamFlee : standoff);
-    if (ember.state === 'tell') pushOut(out, ember.target, RULES.tellFlee);
+    // horde owner: away from every live Ember (its own target gets the given standoff, the others the usual one)
+    for (const e of embers) {
+      if (!live(e)) continue;
+      if (e.exposed) pushOut(out, e.pos, e.state === 'slam' ? RULES.slamFlee : e === ember ? standoff : RULES.standoff);
+      if (e.state === 'tell') pushOut(out, e.target, RULES.tellFlee);
+    }
     return out;
   }
+  /** the AI's target: an open-core Ember near it, else the nearest surfaced one, else the nearest live one */
+  function aiTarget(u: MachineUnit): EmberLike {
+    let best: EmberLike | null = null, bd = Infinity;
+    const p = u.root.position;
+    for (const e of embers) {
+      if (!live(e)) continue;
+      let d = Math.hypot(e.pos.x - p.x, e.pos.z - p.z);
+      if (!e.exposed) d += 400;
+      else if (e.coreOpen > 0 || (e.toppled ?? 0) > 0) d -= 60;
+      if (d < bd) { bd = d; best = e; }
+    }
+    return best ?? focusE();
+  }
+  function focusE(): EmberLike { return ctx.ember; }
   function pushOut(out: THREE.Vector3, c: THREE.Vector3, r: number): void {
     const dx = out.x - c.x, dz = out.z - c.z, d = Math.hypot(dx, dz);
     if (d >= r) return;
@@ -755,6 +845,7 @@ export function createGame(ctx: PlayCtx): GameLike {
   }
   function aiUnit(u: MachineUnit, slot: number, dt: number): void {
     if (u.disabled) { u.speed *= Math.exp(-dt * 4); return; }
+    ember = aiTarget(u);
     slotOf(slot, goal);
     let standoff: number = RULES.standoff;
     if (INFO.prepos && !(ember.exposed && Math.hypot(ember.pos.x, ember.pos.z) < 75)) {
@@ -870,8 +961,13 @@ export function createGame(ctx: PlayCtx): GameLike {
     }
   }
   function resetAll(): void {
-    level.reset(); machines.reset(); ember.reset(); chimera.reset(); combine.reset(); hud.reset(); fxcam.reset(); weapons.reset();
-    ember.coreMax = FIGHT.coreMax; ember.coreHp = FIGHT.coreMax; INFO.coreHp = FIGHT.coreMax; INFO.coreMax = FIGHT.coreMax;
+    level.reset(); machines.reset(); horde.reset(); chimera.reset(); combine.reset(); hud.reset(); fxcam.reset(); weapons.reset();
+    ember = focusE();
+    embers[0].coreMax = FIGHT.coreMax; embers[0].coreHp = FIGHT.coreMax; INFO.coreHp = FIGHT.coreMax; INFO.coreMax = FIGHT.coreMax;
+    // horde: wave 1, the taught first kill
+    H.wave = 1; H.cleared = 0; H.kills = 0; H.queue = 0; H.cap = 1; H.inWave = true; H.breather = 0; H.firstKill = 0; H.spawnT = 0;
+    H.pendingSwarm = 0; H.charge = 0; H.splits = 0; H.spawnIdx = 0; H.endTime = 0; H.best = readBest(); heldE = null; strikeE = null;
+    INFO.wave = 1; INFO.kills = 0; INFO.alive = 1; INFO.splits = 0;
     tow.on = false; tow.id = 0; tow.tension = 0; tow.footing = 1; tow.over = 0; tow.flying = 0; INFO.tow.on = false;
     aspCannonCd = 0; drumCd = 0; strikeCd = 0; heldT = 0; chimGun = 0; for (const k in chimCd) chimCd[k] = 0;
     for (const k in taught) delete taught[k];
@@ -897,6 +993,9 @@ export function createGame(ctx: PlayCtx): GameLike {
   function enterCall(): void {
     setPhase('call');
     callStartT = time;
+    // horde (R15): LINK empties at the call and fills again from damage; the machines' health is kept for the split
+    link = 0; linkFull = false;
+    for (const id of UNIT_ORDER) H.hpAt[id] = units[id].disabled ? 35 : units[id].hp;
     INFO.callDrive = -1; INFO.enterToChimera = -1;
     for (const k in INFO.parkAt) delete INFO.parkAt[k];
     events.emit('combine.call', { site: site.pos });
@@ -1134,7 +1233,7 @@ export function createGame(ctx: PlayCtx): GameLike {
     INFO.guardT = 0; INFO.guardCd = 0; INFO.perfectT = 0; INFO.buildIntegrity = 300; INFO.tellHits = 0; tellCancelled = false;
     skipArmed = false; INFO.skipHold = 0;
     combine.start(site);
-    ember.setMode('build', site.pos);
+    for (const e of embers) if (live(e)) e.setMode('build', site.pos);
     fxcam.playCombine(site, combine.duration || ctx.planInfo.duration);
   }
   /** R3: the live build. J covering fire from every gun module, K shell guard, Space taps, hold Enter skips */
@@ -1177,7 +1276,7 @@ export function createGame(ctx: PlayCtx): GameLike {
       o1.set(v1.x + rng.gauss() * 1.2, v1.y + rng.gauss() * 0.8, v1.z + rng.gauss() * 1.2);
       const unit = ownerOf(key), kind = COVER_KIND[fam] ?? 'gunpod';
       aimIn.point = o1; aimIn.dir = null;
-      const o = fo0(); o.damage = spec.damage * mult; o.lock = kind === 'rocket' && up ? emberT : null;
+      const o = fo0(); o.damage = spec.damage * mult; o.lock = kind === 'rocket' && up ? tgtOf(ember) : null;
       weapons.fire(kind, v2, aimIn, COVER_OWNER[unit], o);
       events.emit('combine.cover', { key, from: v2, to: o1, hit: true, amount: spec.damage * mult, perfect: INFO.perfectT > 0 });
     }
@@ -1200,7 +1299,8 @@ export function createGame(ctx: PlayCtx): GameLike {
     INFO.guardT = 0; setGuard(false);
     chimera.begin(site);
     chimera.integrity = INFO.buildIntegrity;
-    ember.setMode('chimera', site.pos);
+    for (const e of embers) if (live(e)) e.setMode('chimera', site.pos);
+    H.charge = 1;
     fxcam.chase(chimera.root, 'chimera');
     biteDone = false;
   }
@@ -1209,7 +1309,12 @@ export function createGame(ctx: PlayCtx): GameLike {
     hud.message('', 0); // fixer 2: no stale 'X DISABLED' line behind the card
     setPhase('lose');
     events.emit('lose', { reason });
-    hud.card('The line broke', [reason, phase === 'lose' && checkpoint === 'chimera' ? 'R: retry as CHIMERA' : 'R: retry (LINK and trench kept)']);
+    // horde (R15): the score. The best wave reached is kept in this browser
+    H.endTime = time;
+    H.best = Math.max(readBest(), H.wave);
+    writeBest(H.best);
+    const m = Math.floor(time / 60), sc = Math.floor(time % 60);
+    hud.card('The line broke', [reason, `Waves cleared ${H.cleared}   |   Kills ${H.kills}   |   Time ${m}:${String(sc).padStart(2, '0')}`, `Best wave ${H.best}`, 'R: again']);
   }
   function win(): void {
     result = 'win'; winTime = time;
@@ -1221,6 +1326,122 @@ export function createGame(ctx: PlayCtx): GameLike {
     winLines[2] = `Damage taken ${damageTaken.toFixed(0)}`; winLines[3] = 'R: play again';
     winCard = true;
     fxcam.playWin(ember.corePos(v1));
+  }
+
+  // ------------------------------------------------------------------ horde (R15, horde owner 29 Nov)
+  // Wave 1 is the taught first kill; then a 15 s breather, a wave banner and the next wave, without end. Never more
+  // than MAX_ON Ridgebacks on the field (the rest queue); Scuttlers from wave 4 on alternate waves. Deterministic.
+  const BEST_KEY = 'snap-titans.bestWave', BREATHER = 15, MAX_ON = 3, SPAWN_GAP = 6;
+  const H = {
+    wave: 1, cleared: 0, kills: 0, queue: 0, cap: 1, core: FIGHT.coreMax as number, inWave: true, breather: 0, firstKill: 0,
+    spawnT: 0, pendingSwarm: 0, best: 0, charge: 0, splits: 0, spawnIdx: 0, endTime: 0, startWave: 1,
+    tune: { speed: 1, tells: 1, damage: 1, heat: 0, hunt: false } as EmberTune,
+    hpAt: { KITSUNE: 100, BEHEMOTH: 100, LADON: 100, PHOENIX: 100, ASPIDOCHELONE: 100 } as Record<MachineId, number>,
+  };
+  /** breach spots for new Embers: soft ground round the deck, away from the trench ring */
+  const SPAWNS: [number, number][] = [[105, 95], [-120, 75], [135, -35], [-135, -40], [55, 140], [-50, -130], [125, 40], [-95, 125]];
+  const spawnV = new THREE.Vector3();
+  function readBest(): number { try { return Number(localStorage.getItem(BEST_KEY) ?? 0) || 0; } catch { return 0; } }
+  function writeBest(v: number): void { try { localStorage.setItem(BEST_KEY, String(v)); } catch { /* private window: no score kept */ } }
+  /** the wave table: total Ridgebacks, how many at once, core health each, tuning, Scuttlers */
+  function waveSpec(w: number, out: typeof H): number {
+    const t = out.tune;
+    t.hunt = w >= 2;
+    if (w <= 1) { out.queue = 1; out.cap = 1; out.core = FIGHT.coreMax; t.speed = 1; t.tells = 1; t.damage = 0.6; t.heat = 0; return 0; }
+    if (w === 2) { out.queue = 1; out.cap = 1; out.core = 5000; t.speed = 1.25; t.tells = 0.85; t.damage = 0.8; t.heat = 55; return 0; }
+    if (w === 3) { out.queue = 2; out.cap = 2; out.core = 4000; t.speed = 1.15; t.tells = 0.85; t.damage = 0.8; t.heat = 30; return 0; }
+    if (w === 4) { out.queue = 2; out.cap = 2; out.core = 4000; t.speed = 1.15; t.tells = 0.82; t.damage = 0.85; t.heat = 30; return 10; }
+    const k = w - 4;
+    out.queue = w - 2; out.cap = Math.min(MAX_ON, 2 + Math.floor((w - 5) / 2));
+    out.core = Math.round(4000 * (1 + 0.1 * k));
+    t.speed = Math.min(1.6, 1.15 + 0.05 * k); t.tells = Math.max(0.55, 0.82 - 0.04 * k); t.damage = 0.85 + 0.06 * k; t.heat = Math.min(80, 30 + 6 * k);
+    return w % 2 === 0 ? Math.min(12, 8 + k) : (w >= 7 ? 6 : 0);
+  }
+  function startWave(w: number): void {
+    H.wave = w; H.inWave = true;
+    H.pendingSwarm = waveSpec(w, H);
+    H.spawnT = SPAWN_GAP;
+    const sub = H.queue === 1 ? (w === 2 ? 'one Ridgeback, hotter and faster' : 'one Ridgeback') : `${H.queue} Ridgebacks${H.cap < H.queue ? `, ${H.cap} at a time` : ' at once'}`;
+    hud.banner?.(`WAVE ${w}`, H.pendingSwarm ? `${sub} + a Scuttler swarm` : sub, 2.8);
+    events.emit('horde.wave', { wave: w, kind: 'start', embers: H.queue, scuttlers: H.pendingSwarm });
+    INFO.wave = w;
+  }
+  /** bring the next queued Ridgeback up in a free slot, at a spawn spot away from the player's machine */
+  function spawnNext(): boolean {
+    let e: EmberLike | null = null;
+    for (const x of embers) if (x.spawned === false) { e = x; break; }
+    if (!e || !e.spawn || H.queue <= 0) return false;
+    const pp = units[active].root.position;
+    for (let k = 0; k < SPAWNS.length; k++) {
+      const sp = SPAWNS[(H.spawnIdx + k) % SPAWNS.length];
+      let ok = Math.hypot(sp[0] - pp.x, sp[1] - pp.z) > 70;
+      for (const o of embers) if (live(o) && Math.hypot(o.pos.x - sp[0], o.pos.z - sp[1]) < 50) ok = false;
+      if (ok || k === SPAWNS.length - 1) { spawnV.set(sp[0], 0, sp[1]); H.spawnIdx = (H.spawnIdx + k + 1) % SPAWNS.length; break; }
+    }
+    weapons.clearWounds?.(e.targetId ?? '');
+    e.spawn(spawnV, H.core, H.tune);
+    if (phase === 'chimera' || phase === 'strike') e.setMode('chimera', site.pos);
+    H.queue--; H.spawnT = 0;
+    return true;
+  }
+  function onKill(e: EmberLike): void {
+    H.kills++; INFO.kills = H.kills;
+    if (H.wave <= 1 && H.kills === 1) { H.firstKill = 3; hud.banner?.('FIRST KILL', 'more are coming', 3); }
+    if (tow.on && tow.ember === e) { weapons.release(tow.id); tow.on = false; }
+  }
+  events.on('ember.breach', (e) => { if (H.pendingSwarm > 0 && phase !== 'build') { swarm.spawn(H.pendingSwarm, e.at); H.pendingSwarm = 0; } });
+  swarm.onBite = (id, dmg, at) => { if (phase === 'fight' || phase === 'approach' || phase === 'call') damageUnit(units[id], dmg, at); };
+  events.on('ember.throw', (e) => {
+    // a slab of slag and wreckage on a high arc (the drum's tumbling barrel, scaled up); lands with a blast
+    aimIn.point = e.to; aimIn.dir = null;
+    const o = fo0(); o.damage = e.damage; o.scale = 2.4;
+    weapons.fire('drum', e.from, aimIn, 'EMBER', o);
+  });
+  function hordeTick(dt: number): void {
+    H.firstKill = Math.max(0, H.firstKill - dt);
+    H.spawnT += dt;
+    const busy = phase === 'call' || phase === 'build' || phase === 'strike';
+    const n = horde.alive();
+    INFO.alive = n;
+    if (H.inWave) {
+      if (H.queue > 0 && n < H.cap && H.spawnT >= SPAWN_GAP && !busy) spawnNext();
+      if (n === 0 && H.queue === 0 && (phase === 'fight' || phase === 'chimera')) {
+        H.inWave = false; H.cleared = H.wave; H.breather = BREATHER;
+        events.emit('horde.wave', { wave: H.wave, kind: 'clear', embers: 0, scuttlers: swarm.alive });
+        if (H.wave > 1) hud.banner?.(`WAVE ${H.wave} CLEARED`, `${BREATHER} s to re-form`, 2.4);
+        // Phoenix's drones bring the downed machines back for the next wave
+        for (const id of UNIT_ORDER) {
+          const u = units[id];
+          if (u.disabled && u.inVehicle) { u.disabled = false; u.hp = SPECIAL.droneRevive * 0.7; events.emit('repair', { from: 'PHOENIX', to: id, at: u.root.position, revived: true }); }
+        }
+      }
+    } else if (!busy) {
+      H.breather -= dt;
+      // the breather: Phoenix repairs, the squad re-forms
+      for (const id of UNIT_ORDER) { const u = units[id]; if (!u.disabled && u.inVehicle) u.hp = Math.min(u.maxHp, u.hp + 3 * dt); }
+      if (H.breather <= 0) startWave(H.wave + 1);
+    }
+  }
+  /** CHIMERA (horde): lasts while its integrity and the link charge hold, then splits back into the five machines at
+   *  the health they had at the call (half of it when it was broken). A white-flash cut, not a reverse of the build. */
+  function split(broken: boolean): void {
+    ctx.fx.post.flash(1, 0xffffff, 2.5);
+    v1.copy(chimera.pos); const cy = chimera.yaw, cs = Math.cos(cy), sn = Math.sin(cy);
+    chimera.end(); combine.reset(); machines.returnAll();
+    for (const id of UNIT_ORDER) {
+      const u = units[id], c = call[id];
+      const ox = (c.to.x - site.pos.x) * 0.8, oz = (c.to.z - site.pos.z) * 0.8;
+      u.root.position.set(v1.x + ox * cs + oz * sn, 0, v1.z - ox * sn + oz * cs);
+      u.yaw = wrap(c.toYaw + cy); u.speed = 0; INFO.hop[id] = 0; hopV[id] = 0; rideAt[id] = NaN;
+      u.hp = broken ? Math.max(30, H.hpAt[id] * 0.6) : Math.max(20, H.hpAt[id]); u.disabled = false;
+      place(u);
+    }
+    resolveContacts(); for (const id of UNIT_ORDER) place(units[id]);
+    for (const e of embers) if (live(e)) e.setMode('hunt');
+    H.splits++; H.charge = 0; INFO.splits = H.splits;
+    setPhase('fight');
+    fxcam.chase(units[active].root, 'vehicle');
+    hud.message(broken ? 'CHIMERA broke apart: the machines are hurt' : 'Link spent: CHIMERA splits back into the five', 2.4);
   }
 
   /** R7: one live word per machine for the squad rows, and a flash when it lands a hit */
@@ -1249,9 +1470,11 @@ export function createGame(ctx: PlayCtx): GameLike {
       const u = units[id];
       fireCd[id] = Math.max(0, fireCd[id] - dt);
       u.specialCd = Math.max(0, u.specialCd - dt);
+      ember = focusE();
       if (id === active) playerUnit(u, dt); else aiUnit(u, ai++, dt);
       hopTick(u, dt);
     }
+    ember = focusE();
     aspCannonCd = Math.max(0, aspCannonCd - dt); drumCd = Math.max(0, drumCd - dt);
     towTick(dt);
     squadWords(dt);
@@ -1290,7 +1513,7 @@ export function createGame(ctx: PlayCtx): GameLike {
     if (!(key && combine.gunMuzzle && combine.gunMuzzle(key, m0, m1))) { m0.copy(head); m0.y += 1.5; }
     aimIn.point = aim.point; aimIn.dir = null;
     const o = fo0(); o.damage = C.damage; o.spread = Math.max(S.spread0, aim.spread);
-    if (kind === 'salvo') { o.lock = aim.lock.count >= 3 && ember.exposed ? emberT : null; o.up = UPV; aim.lock.count = 0; aim.lock.t = 0; }
+    if (kind === 'salvo') { o.lock = aim.lock.count >= 3 && ember.exposed ? tgtOf((aim.emberSlot ?? -1) >= 0 ? embers[aim.emberSlot!] : ember) : null; o.up = UPV; aim.lock.count = 0; aim.lock.t = 0; }
     if (kind === 'lance') m1.subVectors(aim.point, m0).normalize();
     weapons.fire(kind, m0, kind === 'lance' ? m1 : aimIn, 'CHIMERA', o);
     aim.spread = Math.min(S.spreadMax, aim.spread + S.spreadMax * 0.15);
@@ -1317,7 +1540,13 @@ export function createGame(ctx: PlayCtx): GameLike {
     strikeCd = Math.max(0, strikeCd - dt); heldT = Math.max(0, heldT - dt);
     if (controls.down('fire')) chimeraShoot(head);
     if ((controls.hit('special') || controls.hit('grab')) && chimera.charge()) biteDone = false;
-    if (chimera.charging && !biteDone && ember.exposed && Math.hypot(ember.pos.x - head.x, ember.pos.z - head.z) <= RULES.biteRange) {
+    // horde: it stamps Scuttlers flat; the bite takes the nearest surfaced Ember to the jaw
+    if (swarm.alive > 0) swarm.blast(chimera.pos, 9);
+    let biteE: EmberLike | null = null, biteD: number = RULES.biteRange;
+    for (const e of embers) { if (!live(e) || !e.exposed) continue; const d = Math.hypot(e.pos.x - head.x, e.pos.z - head.z); if (d <= biteD) { biteD = d; biteE = e; } }
+    if (heldT > 0 && heldE && live(heldE)) ember = heldE;
+    if (chimera.charging && !biteDone && biteE) {
+      ember = biteE; heldE = biteE;
       biteDone = true;
       ember.pin(3); ember.forceOpen(4); heldT = 3;
       dealToEmber('CHIMERA', RULES.biteDamage, head, 'body', 'ram');
@@ -1332,6 +1561,7 @@ export function createGame(ctx: PlayCtx): GameLike {
       const why = !ember.exposed ? 'It is underground' : !open ? 'Core is shut: bite it open first' : !held ? 'Pin it first: charge in and bite' : strikeCd > 0 ? `Strike recharging ${strikeCd.toFixed(0)} s` : head.distanceTo(v2) > reach ? 'Too far: get the head on it' : '';
       if (!why) {
         setPhase('strike');
+        strikeE = ember;
         strikeAt = chimera.strike(v2);
         struck = false; pulses = 0;
         fxcam.playStrike(v2);
@@ -1342,9 +1572,19 @@ export function createGame(ctx: PlayCtx): GameLike {
         INFO.strikeWhy = why; INFO.strikeWhyT = 1.4;
       }
     }
-    if (chimera.integrity <= 0) lose('CHIMERA has fallen.');
+    // horde: the link charge drains while CHIMERA holds together; at 0 (or integrity 0) it splits
+    H.charge = Math.max(0, H.charge - dt / CHARGE_S);
+    // the five rest inside the beast: their own armour is patched while CHIMERA fights (they split at this health)
+    for (const id of UNIT_ORDER) H.hpAt[id] = Math.min(100, H.hpAt[id] + 1.2 * dt);
+    if (chimera.integrity <= 0) split(true);
+    else if (H.charge <= 0) split(false);
+    ember = focusE();
   }
 
+  function again(): void {
+    const w = Number(ctx.flags.get('wave') ?? 1);
+    api.goto(w > 1 ? 'fight' : 'approach');
+  }
   function retry(): void {
     if (checkpoint === 'chimera') { api.goto('chimera'); return; }
     const keep = { link: ck.link, trench: ck.trench.slice() };
@@ -1365,19 +1605,29 @@ export function createGame(ctx: PlayCtx): GameLike {
     resolveAim(ctx, aim, dt, w1, w2, controls.down('fire'));
   }
   function update(dt: number): void {
+    ember = focusE();
     if (botOn) botTick(ctx, api, dt);
     controls.sample(dt);
+    // horde: the HUD panel, lock-on and markers follow the focus; Tab / D-pad cycle it; a dead focus moves on
+    horde.refocus(units[active].root.position);
+    const tstep = (controls.hit('tnext') ? 1 : 0) - (controls.hit('tprev') ? 1 : 0);
+    if (tstep !== 0 && phase !== 'start') {
+      if (horde.cycle(tstep, units[active].root.position)) { events.emit('ui', { kind: 'select' }); hud.message(`Target: Ridgeback ${(ctx.ember.slot ?? 0) + 1}`, 0.9); }
+      else events.emit('ui', { kind: 'buzz' });
+    }
+    ember = focusE();
     if (input.hit('m')) { muted = !muted; ctx.audio.setMuted(muted); }
     if (input.hit('c')) fxcam.cycle();
     if (controls.hit('lock')) { aim.lockOn = !aim.lockOn; hud.message(aim.lockOn ? 'Camera locked on the Ridgeback' : 'Lock-on off', 0.9); }
-    if (ember.state === 'dead') aim.lockOn = false;
+    if (!live(ember)) aim.lockOn = false;
     updateAim(dt);
     if (controls.hit('pause') && phase !== 'start') {
       paused = !paused;
       events.emit('ui', { kind: 'pause' });
     }
     if (input.hit('r') && phase !== 'start') {
-      if (phase === 'lose') retry(); else api.goto('approach');
+      // horde: R on the loss card starts the run again (from wave 1, or from the wave=N test flag)
+      if (phase === 'lose') again(); else api.goto('approach');
       return;
     }
     INFO.hurtAge += dt; INFO.tapAge += dt; INFO.tellLeft = Math.max(0, INFO.tellLeft - dt); INFO.strikeWhyT = Math.max(0, INFO.strikeWhyT - dt);
@@ -1437,6 +1687,7 @@ export function createGame(ctx: PlayCtx): GameLike {
         chimeraPlay(dt);
         break;
       case 'strike':
+        ember = strikeE ?? focusE();
         chimera.update(dt, { move: 0, turn: 0 });
         while (!struck && pulses < 5 && phaseTime >= strikeAt - 0.4 + pulses * 0.08) {
           events.emit('strike.pulse', { index: pulses, at: chimera.headPos(v1) });
@@ -1448,10 +1699,10 @@ export function createGame(ctx: PlayCtx): GameLike {
           // R8: a finisher, not the win: it tears out a share of the core; the kill comes when the core is empty
           damageCore(FIGHT.strikeShare * (ember.coreMax ?? FIGHT.coreMax));
           strikeCd = FIGHT.strikeCd;
-          if ((ember.coreHp ?? 1) <= 0) { if (tow.on) { weapons.release(tow.id); tow.on = false; } ember.kill(); }
+          if ((ember.coreHp ?? 1) <= 0) { if (tow.on) { weapons.release(tow.id); tow.on = false; } ember.kill(); onKill(ember); }
           else hud.message(`BREAKER STRIKE: core ${Math.ceil(100 * (ember.coreHp ?? 0) / (ember.coreMax ?? FIGHT.coreMax))}% left`, 2);
         }
-        if (struck && ember.state === 'dead' && phaseTime >= strikeAt + RULES.winHold) win();
+        if (struck && ember.state === 'dead' && phaseTime >= strikeAt + RULES.winHold) { setPhase('chimera'); fxcam.chase(chimera.root, 'chimera'); }
         else if (struck && ember.state !== 'dead' && phaseTime >= strikeAt + 0.8) { setPhase('chimera'); fxcam.chase(chimera.root, 'chimera'); }
         break;
       case 'win':
@@ -1460,13 +1711,22 @@ export function createGame(ctx: PlayCtx): GameLike {
       case 'lose':
         break;
     }
+    if (phase === 'fight' || phase === 'approach' || phase === 'chimera' || phase === 'strike' || phase === 'call' || phase === 'build') hordeTick(dt);
+    // the wreck targets follow the wreck meshes (they sink)
+    for (let i = 0; i < horde.wrecks.length; i++) {
+      const w = horde.wrecks[i], f = wreckFrames[i];
+      if (!w.on) continue;
+      f.position.set(w.x, level.groundY(w.x, w.z) - w.sink * 2.4, w.z); f.rotation.set(0, w.yaw, 0); f.updateMatrixWorld();
+    }
     weapons.update(dt);
     machines.update(dt, time);
-    if (phase !== 'start') ember.update(dt, time);
+    if (phase !== 'start') horde.update(dt, time);
+    ember = focusE();
     syncState();
   }
 
   function syncState(): void {
+    if ((phase === 'chimera' || phase === 'strike') && heldT > 0 && heldE && live(heldE)) ember = heldE;
     st.phase = phase; st.time = time; st.phaseTime = phaseTime; st.active = active; st.link = link;
     st.disabled.length = 0;
     for (const id of UNIT_ORDER) { st.hp[id] = units[id].hp; if (units[id].disabled) st.disabled.push(id); }
@@ -1479,7 +1739,15 @@ export function createGame(ctx: PlayCtx): GameLike {
     st.stats.time = result === 'win' ? winTime : time; st.stats.perfects = combine.perfects; st.stats.damageTaken = damageTaken;
     st.prompt = promptText();
     objective();
+    const hs = st.horde!;
+    hs.wave = H.wave; hs.cleared = H.cleared; hs.kills = H.kills; hs.alive = horde.alive(); hs.queue = H.queue;
+    hs.breather = H.inWave ? 0 : Math.max(0, H.breather); hs.best = Math.max(H.best, readBestCached); hs.scuttlers = swarm.alive;
+    hs.charge = H.charge; hs.splits = H.splits;
+    INFO.coreHp = ember.coreHp ?? 0; INFO.coreMax = ember.coreMax ?? FIGHT.coreMax;
+    INFO.charge = H.charge; INFO.breather = hs.breather; INFO.queue = H.queue; INFO.banner = H.firstKill;
+    ember = focusE();
   }
+  const readBestCached = readBest();
   function promptText(): string {
     switch (phase) {
       case 'start': return 'Enter: start';
@@ -1517,9 +1785,12 @@ export function createGame(ctx: PlayCtx): GameLike {
       case 'start': o = 'Briefing'; h = 'Press Enter to deploy'; break;
       case 'approach': o = 'Reach the rail yard deck'; h = 'Drive north with W. The squad follows you'; break;
       case 'fight': {
-        if (link >= 1 && level.trenchDone >= 4 && !INFO.noChimera && !(ember.exposed && coreOpenNow())) { o = 'CALL CHIMERA (or finish it with the squad)'; h = callFar() ? `Too far out: bring ${active} back within ${CALL_FAR} m of the deck` : `Press ${controls.device === 'pad' ? 'and hold Y' : 'Enter'}: the five machines combine on the deck`; break; }
-        o = `Kill the Ridgeback  |  LINK ${Math.floor(link * 100)}%  |  Trench ${level.trenchDone}/4`;
-        if (u.disabled) h = `Your machine is down: switch with ${K('switch')} (Phoenix repairs with ${K('special')})`;
+        if (link >= 1 && level.trenchDone >= 4 && !INFO.noChimera && !(ember.exposed && coreOpenNow()) && H.wave <= 1 && H.kills === 0) { o = 'CALL CHIMERA (or finish it with the squad)'; h = callFar() ? `Too far out: bring ${active} back within ${CALL_FAR} m of the deck` : `Press ${controls.device === 'pad' ? 'and hold Y' : 'Enter'}: the five machines combine on the deck`; break; }
+        o = H.wave <= 1 && H.kills === 0 ? `Kill the Ridgeback  |  LINK ${Math.floor(link * 100)}%  |  Trench ${level.trenchDone}/4`
+          : !H.inWave ? `WAVE ${H.wave} CLEARED  |  next wave in ${Math.ceil(Math.max(0, H.breather))} s  |  Kills ${H.kills}  |  LINK ${Math.floor(link * 100)}%`
+          : `WAVE ${H.wave}  |  Ridgebacks ${horde.alive()}${H.queue ? ` (+${H.queue})` : ''}${swarm.alive ? `  |  Scuttlers ${swarm.alive}` : ''}  |  Kills ${H.kills}  |  LINK ${Math.floor(link * 100)}%`;
+        if (!H.inWave) h = 'Breather: Phoenix repairs the squad. Re-form and get ready';
+        else if (u.disabled) h = `Your machine is down: switch with ${K('switch')} (Phoenix repairs with ${K('special')})`;
         else if (ember.state === 'tell' && Math.hypot(ember.target.x - u.root.position.x, ember.target.z - u.root.position.z) < RULES.tellFlee + 6) h = `The ground is bulging under you: drive away or hop (${K('hop')})`;
         else if (ember.state === 'slam' && Math.hypot(ember.pos.x - u.root.position.x, ember.pos.z - u.root.position.z) < RULES.slamFlee) h = `Spine plates up: back off or hop (${K('hop')})`;
         else if (active === 'LADON' && tow.on) h = tow.braced ? 'Stabilisers down: grip, no steering. Release brace to tow' : `Back away to pull, sideways or across the trench to topple. ${K('brace')} stabilisers, ${K('special')} let go`;
@@ -1538,7 +1809,7 @@ export function createGame(ctx: PlayCtx): GameLike {
         else h = `Hold ${K('fire')}: every gun fires at the Ridgeback`;
         break;
       }
-      case 'chimera': o = `Crack the core  |  ${Math.ceil(100 * (ember.coreHp ?? 0) / (ember.coreMax ?? FIGHT.coreMax))}%`; h = ember.coreOpen > 0 ? (heldT > 0 ? `Pinned with the core open: ${K('call')} breaker strike` : `Core open: bite to pin it (${K('special')}), then ${K('call')}`) : ember.exposed ? `Charge it with ${K('special')}: the bite opens the core` : ember.state === 'tell' ? `It is coming up: brace (${K('brace')}) or move` : `It is burrowing: brace with ${K('brace')} when the ground bulges`; break;
+      case 'chimera': o = H.wave <= 1 && H.kills === 0 ? `Crack the core  |  ${Math.ceil(100 * (ember.coreHp ?? 0) / (ember.coreMax ?? FIGHT.coreMax))}%` : !H.inWave ? `WAVE ${H.wave} CLEARED  |  next wave in ${Math.ceil(Math.max(0, H.breather))} s` : `WAVE ${H.wave}  |  Ridgebacks ${horde.alive()}${H.queue ? ` (+${H.queue})` : ''}  |  Kills ${H.kills}  |  Link charge ${Math.ceil(H.charge * 100)}%`; h = ember.coreOpen > 0 ? (heldT > 0 ? `Pinned with the core open: ${K('call')} breaker strike` : `Core open: bite to pin it (${K('special')}), then ${K('call')}`) : ember.exposed ? `Charge it with ${K('special')}: the bite opens the core` : ember.state === 'tell' ? `It is coming up: brace (${K('brace')}) or move` : `It is burrowing: brace with ${K('brace')} when the ground bulges`; break;
       case 'strike': o = 'BREAKER STRIKE'; h = ''; break;
       case 'win': o = 'Ridgeback destroyed'; h = winCard ? 'R: play again' : ''; break;
       case 'lose': o = 'The line broke'; h = ''; break;
@@ -1568,7 +1839,17 @@ export function createGame(ctx: PlayCtx): GameLike {
       fxcam.chase(units[active].root, 'vehicle');
       checkpoint = 'fight';
       setPhase('fight');
-      if (name === 'fight') { syncState(); return; }
+      if (name === 'fight') {
+        // horde test flag wave=N: start at wave N (trench dug, no first Ridgeback, the wave comes in 2 s)
+        const w = Number(ctx.flags.get('wave') ?? 1);
+        if (w > 1) {
+          for (const sg of level.trench) level.dig(sg.side, 999);
+          embers[0].despawn?.();
+          H.wave = w - 1; H.cleared = w - 1; H.inWave = false; H.breather = 2;
+          for (const k of ['core', 'hookTip', 'trench', 'link', 'hook', 'topple', 'bite']) taught[k] = true;
+        }
+        syncState(); return;
+      }
       link = 1; linkFull = true;
       for (const s of level.trench) level.dig(s.side, 999);
       // as after R1 b: the AI machines wait near their start poses, the player's machine south of the deck

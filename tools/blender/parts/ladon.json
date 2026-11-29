@@ -1,0 +1,171 @@
+{
+ "id": "ladon",
+ "method": "seam-cut of one welded skin: box seeds + crease/colour-weighted geodesic growth, capped",
+ "source": "art/concept/mythic/models/ladon/tripo/ladon_lowpoly.glb",
+ "scale_whole": 9.7952,
+ "texture_px": 1024,
+ "params": {
+  "crease": 12.0,
+  "colour": 6.0,
+  "min_island": 120
+ },
+ "modules": {
+  "lad.carriage_0": {
+   "faces_cut": 3728,
+   "cap_tris": 278,
+   "fit_scale": 0.625,
+   "shift_m": [
+    0.087,
+    -0.279,
+    -0.048
+   ],
+   "size_before_m": [
+    5.12,
+    1.94,
+    7.64
+   ],
+   "box_m": [
+    3,
+    1.2,
+    8
+   ],
+   "overflow_main_box_m": 0.1,
+   "seeded_faces": 2815,
+   "nodes": {
+    "lad.carriage_0": 4006
+   },
+   "tris": 4006,
+   "flags": [
+    "shrunk x0.63 to fit"
+   ]
+  },
+  "lad.core_0": {
+   "faces_cut": 9050,
+   "cap_tris": 594,
+   "fit_scale": 0.609,
+   "shift_m": [
+    0.039,
+    0.321,
+    -1.22
+   ],
+   "size_before_m": [
+    5.25,
+    4.06,
+    9.72
+   ],
+   "box_m": [
+    3,
+    3,
+    7
+   ],
+   "overflow_main_box_m": 0.1,
+   "seeded_faces": 5100,
+   "nodes": {
+    "lad.core_0": 9644
+   },
+   "tris": 9644,
+   "flags": [
+    "shrunk x0.61 to fit",
+    "moved 1.26 m to fit"
+   ]
+  },
+  "lad.stab_0": {
+   "faces_cut": 6,
+   "cap_tris": 3,
+   "fit_scale": 0.65,
+   "shift_m": [
+    0.572,
+    -0.559,
+    -0.152
+   ],
+   "size_before_m": [
+    1.23,
+    0.62,
+    3.18
+   ],
+   "box_m": [
+    0.6,
+    0.6,
+    3.5
+   ],
+   "overflow_main_box_m": 0.1,
+   "seeded_faces": 8,
+   "nodes": {
+    "lad.stab_0": 9
+   },
+   "tris": 9,
+   "flags": [
+    "shrunk x0.65 to fit",
+    "moved 0.81 m to fit"
+   ]
+  },
+  "lad.stab_1": {
+   "faces": 0,
+   "note": "no geometry reached this module"
+  },
+  "lad.boom_0": {
+   "faces_cut": 4774,
+   "cap_tris": 156,
+   "fit_scale": 0.357,
+   "shift_m": [
+    -0.65,
+    1.723,
+    0.288
+   ],
+   "size_before_m": [
+    5.6,
+    3.51,
+    8.67
+   ],
+   "box_m": [
+    1.8,
+    1.8,
+    9
+   ],
+   "overflow_main_box_m": 0.1,
+   "seeded_faces": 1827,
+   "nodes": {
+    "lad.boom_0": 4930
+   },
+   "tris": 4930,
+   "flags": [
+    "shrunk x0.36 to fit",
+    "moved 1.86 m to fit"
+   ]
+  },
+  "lad.grab_0": {
+   "faces_cut": 3036,
+   "cap_tris": 233,
+   "fit_scale": 0.433,
+   "shift_m": [
+    0.074,
+    0.971,
+    -0.265
+   ],
+   "size_before_m": [
+    3.69,
+    2.64,
+    8.97
+   ],
+   "box_m": [
+    1.4,
+    1.6,
+    6
+   ],
+   "overflow_main_box_m": 0.1,
+   "seeded_faces": 1713,
+   "nodes": {
+    "lad.grab_0": 3269
+   },
+   "tris": 3269,
+   "flags": [
+    "shrunk x0.43 to fit",
+    "moved 1.01 m to fit"
+   ]
+  }
+ },
+ "tris": 21858,
+ "whole_tris": 20594,
+ "bytes": 1778088,
+ "worst_overflow_m": 0.1
+}

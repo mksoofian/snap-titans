@@ -1,0 +1,287 @@
+{
+ "id": "behemoth",
+ "method": "seam-cut of one welded skin: box seeds + crease/colour-weighted geodesic growth, capped",
+ "source": "art/concept/mythic/models/behemoth/tripo/behemoth_lowpoly.glb",
+ "scale_whole": 11.3339,
+ "texture_px": 1024,
+ "params": {
+  "crease": 12.0,
+  "colour": 6.0,
+  "min_island": 120
+ },
+ "modules": {
+  "beh.track_0": {
+   "faces_cut": 6319,
+   "cap_tris": 212,
+   "fit_scale": 0.685,
+   "shift_m": [
+    -1.758,
+    -0.651,
+    -0.18
+   ],
+   "size_before_m": [
+    3.21,
+    3.86,
+    11.02
+   ],
+   "box_m": [
+    2,
+    2.5,
+    9
+   ],
+   "overflow_main_box_m": 0.1,
+   "seeded_faces": 4249,
+   "nodes": {
+    "beh.track_0_a": 2973,
+    "beh.track_0_b": 4162
+   },
+   "tris": 7135,
+   "flags": [
+    "shrunk x0.68 to fit",
+    "moved 1.88 m to fit"
+   ]
+  },
+  "beh.track_1": {
+   "faces_cut": 6246,
+   "cap_tris": 238,
+   "fit_scale": 0.659,
+   "shift_m": [
+    1.717,
+    -0.798,
+    -0.039
+   ],
+   "size_before_m": [
+    3.21,
+    4.1,
+    11.02
+   ],
+   "box_m": [
+    2,
+    2.5,
+    9
+   ],
+   "overflow_main_box_m": 0.1,
+   "seeded_faces": 4227,
+   "nodes": {
+    "beh.track_1_a": 2936,
+    "beh.track_1_b": 4217
+   },
+   "tris": 7153,
+   "flags": [
+    "shrunk x0.66 to fit",
+    "moved 1.89 m to fit"
+   ]
+  },
+  "beh.core_0": {
+   "faces_cut": 6588,
+   "cap_tris": 448,
+   "fit_scale": 0.56,
+   "shift_m": [
+    0.0,
+    -1.009,
+    -0.612
+   ],
+   "size_before_m": [
+    5.67,
+    5.71,
+    9.16
+   ],
+   "box_m": [
+    6,
+    3,
+    5
+   ],
+   "overflow_main_box_m": 0.1,
+   "seeded_faces": 2515,
+   "nodes": {
+    "beh.core_0": 7036
+   },
+   "tris": 7036,
+   "flags": [
+    "shrunk x0.56 to fit",
+    "moved 1.18 m to fit"
+   ]
+  },
+  "beh.blade_0": {
+   "faces_cut": 490,
+   "cap_tris": 103,
+   "fit_scale": 0.345,
+   "shift_m": [
+    -0.236,
+    -0.271,
+    -0.043
+   ],
+   "size_before_m": [
+    5.73,
+    2.78,
+    2.03
+   ],
+   "box_m": [
+    3,
+    1.5,
+    0.5
+   ],
+   "overflow_main_box_m": 0.1,
+   "seeded_faces": 94,
+   "nodes": {
+    "beh.blade_0": 593
+   },
+   "tris": 593,
+   "flags": [
+    "shrunk x0.35 to fit"
+   ]
+  },
+  "beh.blade_1": {
+   "faces_cut": 491,
+   "cap_tris": 103,
+   "fit_scale": 0.345,
+   "shift_m": [
+    0.526,
+    -0.271,
+    -0.043
+   ],
+   "size_before_m": [
+    3.79,
+    2.78,
+    2.03
+   ],
+   "box_m": [
+    3,
+    1.5,
+    0.5
+   ],
+   "overflow_main_box_m": 0.1,
+   "seeded_faces": 94,
+   "nodes": {
+    "beh.blade_1": 594
+   },
+   "tris": 594,
+   "flags": [
+    "shrunk x0.35 to fit",
+    "moved 0.59 m to fit"
+   ]
+  },
+  "beh.horn_0": {
+   "faces_cut": 373,
+   "cap_tris": 71,
+   "fit_scale": 0.397,
+   "shift_m": [
+    -0.336,
+    -0.586,
+    -0.199
+   ],
+   "size_before_m": [
+    1.64,
+    2.02,
+    1.44
+   ],
+   "box_m": [
+    0.6,
+    0.6,
+    2.8
+   ],
+   "overflow_main_box_m": 0.1,
+   "seeded_faces": 55,
+   "nodes": {
+    "beh.horn_0": 444
+   },
+   "tris": 444,
+   "flags": [
+    "shrunk x0.40 to fit",
+    "moved 0.70 m to fit"
+   ]
+  },
+  "beh.horn_1": {
+   "faces_cut": 368,
+   "cap_tris": 74,
+   "fit_scale": 0.351,
+   "shift_m": [
+    0.326,
+    -0.455,
+    -0.207
+   ],
+   "size_before_m": [
+    1.64,
+    2.28,
+    1.44
+   ],
+   "box_m": [
+    0.6,
+    0.6,
+    2.8
+   ],
+   "overflow_main_box_m": 0.1,
+   "seeded_faces": 54,
+   "nodes": {
+    "beh.horn_1": 442
+   },
+   "tris": 442,
+   "flags": [
+    "shrunk x0.35 to fit",
+    "moved 0.60 m to fit"
+   ]
+  },
+  "beh.mortar_0": {
+   "faces_cut": 484,
+   "cap_tris": 81,
+   "fit_scale": 0.875,
+   "shift_m": [
+    -0.397,
+    -0.862,
+    -0.537
+   ],
+   "size_before_m": [
+    1.08,
+    2.28,
+    1.49
+   ],
+   "box_m": [
+    1.2,
+    1.8,
+    1.2
+   ],
+   "overflow_main_box_m": 0.1,
+   "seeded_faces": 64,
+   "nodes": {
+    "beh.mortar_0": 565
+   },
+   "tris": 565,
+   "flags": [
+    "moved 1.09 m to fit"
+   ]
+  },
+  "beh.mortar_1": {
+   "faces_cut": 519,
+   "cap_tris": 83,
+   "fit_scale": 0.875,
+   "shift_m": [
+    0.387,
+    -0.862,
+    -0.496
+   ],
+   "size_before_m": [
+    1.14,
+    2.28,
+    1.44
+   ],
+   "box_m": [
+    1.2,
+    1.8,
+    1.2
+   ],
+   "overflow_main_box_m": 0.1,
+   "seeded_faces": 65,
+   "nodes": {
+    "beh.mortar_1": 602
+   },
+   "tris": 602,
+   "flags": [
+    "moved 1.07 m to fit"
+   ]
+  }
+ },
+ "tris": 24564,
+ "whole_tris": 21878,
+ "bytes": 1879484,
+ "worst_overflow_m": 0.1
+}

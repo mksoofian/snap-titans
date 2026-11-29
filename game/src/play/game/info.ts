@@ -45,4 +45,8 @@ export const INFO = {
   noChimera: false,
   /** last breaker strike refusal and how long it shows (s) */
   strikeWhy: '', strikeWhyT: 0,
+  // ---- horde owner 29 Nov (R15) ----
+  /** wave number, kills this run, live Ridgebacks, queued ones, breather seconds left, CHIMERA's link charge 0..1,
+   *  CHIMERA splits so far, FIRST KILL banner seconds */
+  wave: 1, kills: 0, alive: 1, queue: 0, breather: 0, charge: 0, splits: 0, banner: 0,
 };

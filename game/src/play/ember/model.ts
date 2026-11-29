@@ -448,3 +448,84 @@ function splitGlb(src: THREE.BufferGeometry, mat: THREE.Material, P: Parts, core
     parts[i].add(m);
   });
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Horde (29 Nov, R15): several Ridgebacks share ONE body. The first rig is built (and the GLB split) once; every
+// further rig is a clone of its scene graph (geometry and the hide material shared) with its own glow materials, so
+// each one can heat, open and die on its own. Dead ones are baked into one merged wreck mesh (bakeWreck).
+// ---------------------------------------------------------------------------------------------------------------
+let BASE_RIG: RidgebackRig | null = null;
+export function makeRig(): RidgebackRig {
+  if (!BASE_RIG) { BASE_RIG = buildRidgeback(); return BASE_RIG; }
+  return cloneRig(BASE_RIG);
+}
+function cloneRig(b: RidgebackRig): RidgebackRig {
+  const pose = b.pose.clone(true) as THREE.Group;
+  const crackMat = b.crackMat.clone(), slitMat = b.slitMat.clone(), coreMat = b.coreMat.clone(), shaftMat = b.shaftMat.clone();
+  const hideMat = b.usesGlb ? (b.hideMat.clone() as THREE.MeshToonMaterial) : b.hideMat;
+  const find = (name: string, mesh = false): THREE.Object3D => {
+    let f: THREE.Object3D | null = null;
+    pose.traverse((o) => { if (!f && o.name === name && ((o as THREE.Mesh).isMesh === true) === mesh) f = o; });
+    return f!;
+  };
+  let light: THREE.PointLight | null = null;
+  pose.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if ((o as THREE.PointLight).isPointLight) light = o as THREE.PointLight;
+    if (!m.isMesh) return;
+    if (m.material === b.crackMat) m.material = crackMat;
+    else if (m.material === b.slitMat) m.material = slitMat;
+    else if (m.material === b.coreMat) m.material = coreMat;
+    else if (m.material === b.shaftMat) m.material = shaftMat;
+    else if (m.material === b.hideMat) m.material = hideMat;
+  });
+  return {
+    pose, body: find('body') as THREE.Group, head: find('head') as THREE.Group, tail: find('tail') as THREE.Group,
+    legs: [0, 1, 2, 3].map((i) => find(`leg${i}`) as THREE.Group), ridge: [0, 1, 2].map((i) => find(`ridge${i}`) as THREE.Group),
+    core: find('core') as THREE.Group, coreMesh: find('core', true) as THREE.Mesh, petals: [0, 1, 2, 3].map((i) => find(`petal${i}`) as THREE.Group),
+    shaft: find('core-shaft', true) as THREE.Mesh, light: light!, coreLocal: b.coreLocal.clone(), crackMat, slitMat, coreMat, shaftMat, hideMat,
+    glbEmissive: b.usesGlb ? hideMat.emissive : null, usesGlb: b.usesGlb, chunkSeeds: b.chunkSeeds, tris: b.tris,
+  };
+}
+
+let wreckMat: THREE.MeshToonMaterial | null = null;
+/** the shared dark, cooled material of every wreck */
+export function wreckMaterial(): THREE.MeshToonMaterial {
+  if (wreckMat) return wreckMat;
+  wreckMat = GLB
+    ? new THREE.MeshToonMaterial({ color: 0x4a4642, map: GLB.map, gradientMap: rampTexture(), side: THREE.DoubleSide })
+    : new THREE.MeshToonMaterial({ color: 0x7a746e, vertexColors: true, gradientMap: rampTexture() });
+  return wreckMat;
+}
+const _wm = new THREE.Matrix4(), _wn = new THREE.Matrix3(), _wv = new THREE.Vector3();
+/** bake the rig's hide (body, ridge, head, tail, legs; no glow, no core) in its current pose into one geometry in
+ *  the frame of `root` (called once at a death, not per frame) */
+export function bakeWreck(rig: RidgebackRig, root: THREE.Object3D): THREE.BufferGeometry {
+  root.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  const P: number[] = [], N: number[] = [], C: number[] = [], U: number[] = [];
+  const uvs = rig.usesGlb;
+  rig.pose.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || m.material !== rig.hideMat || !m.visible) return;
+    let g = m.geometry as THREE.BufferGeometry;
+    if (g.index) g = g.toNonIndexed();
+    _wm.multiplyMatrices(inv, m.matrixWorld);
+    _wn.getNormalMatrix(_wm);
+    const pa = g.attributes.position, na = g.attributes.normal, ca = g.attributes.color, ua = g.attributes.uv;
+    for (let i = 0; i < pa.count; i++) {
+      _wv.set(pa.getX(i), pa.getY(i), pa.getZ(i)).applyMatrix4(_wm); P.push(_wv.x, _wv.y, _wv.z);
+      if (na) { _wv.set(na.getX(i), na.getY(i), na.getZ(i)).applyMatrix3(_wn).normalize(); N.push(_wv.x, _wv.y, _wv.z); } else N.push(0, 1, 0);
+      if (uvs) { if (ua) U.push(ua.getX(i), ua.getY(i)); else U.push(0, 0); }
+      else if (ca) C.push(ca.getX(i), ca.getY(i), ca.getZ(i)); else C.push(0.12, 0.11, 0.1);
+    }
+    if (g !== m.geometry) g.dispose();
+  });
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  out.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+  if (uvs) out.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
+  else out.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
+  out.computeBoundingSphere();
+  return out;
+}

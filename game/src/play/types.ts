@@ -438,6 +438,8 @@ export interface PlayState {
   prompt: string;
   result: 'none' | 'win' | 'lose';
   stats: { time: number; perfects: number; damageTaken: number };
+  /** (horde owner, R15) wave, kills, live Embers, queued Embers, breather seconds left, best wave, CHIMERA charge */
+  horde?: { wave: number; cleared: number; kills: number; alive: number; queue: number; breather: number; best: number; scuttlers: number; charge: number; splits: number };
   bot: boolean;
   paused: boolean;
 }
@@ -515,7 +517,9 @@ export type WeaponHitWhat = 'core' | 'plate' | 'body' | 'ground' | 'prop' | 'not
 export type InputDevice = 'keys' | 'pad';
 /** one button-like action of the unified action state (keyboard, mouse, gamepad, bot and __play.keys all feed it) */
 export type ControlAction =
-  | 'fire' | 'special' | 'grab' | 'brace' | 'hop' | 'call' | 'next' | 'prev' | 'form' | 'lock' | 'pause';
+  | 'fire' | 'special' | 'grab' | 'brace' | 'hop' | 'call' | 'next' | 'prev' | 'form' | 'lock' | 'pause'
+  // (29 Nov, horde owner) next / previous target Ember: Tab, D-pad right / left
+  | 'tnext' | 'tprev';
 /** the unified action state (ctx.controls). Sampled once per tick by the game (after the bot), read anywhere. */
 export interface ControlsLike {
   /** move vector, camera relative: x right, y forward, length 0..1 (dead zone applied) */
@@ -600,15 +604,85 @@ export interface AimState {
   holds: boolean;
   /** camera lock-on on the Ridgeback (R3 / middle mouse / T) */
   lockOn: boolean;
+  /** (horde owner) slot of the Ember under the sight this tick, -1 for none */
+  emberSlot?: number;
 }
 /** (29 Nov, controls owner) the HUD's late pass: main.ts calls it AFTER fxcam.update (sights project with the live camera) */
 export interface HudLike {
   late?(dt: number): void;
   /** (29 Nov, fight integrator, R7) a damage number on the Ridgeback in the dealing machine's colour */
   damageNumber?(at: THREE.Vector3, amount: number, from: string): void;
+  /** (29 Nov, horde owner) a big centred banner for `seconds` (WAVE 3, FIRST KILL) */
+  banner?(title: string, sub: string, seconds: number): void;
 }
 /** (29 Nov, controls owner) optional members on the context, set by main.ts before any factory runs */
 export interface PlayCtx {
   controls?: ControlsLike;
   aim?: AimState;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// (29 Nov, horde owner, R15) several Embers at once. All optional / additive.
+// ---------------------------------------------------------------------------------------------------------------
+/** per-Ember tuning for a wave (multipliers on the Ridgeback's base numbers) */
+export interface EmberTune {
+  /** burrow speed and surface walk x */
+  speed: number;
+  /** tell and slam wind-up x (smaller = shorter tells) */
+  tells: number;
+  /** attack damage x */
+  damage: number;
+  /** extra heat at spawn (0..100) */
+  heat: number;
+  /** hunts the squad (wave 2+) instead of feeding at the rail yard first */
+  hunt?: boolean;
+}
+export interface EmberLike {
+  /** slot index in the horde (0..2) */
+  readonly slot?: number;
+  /** false while the slot is free (never spawned, or dead and turned into a wreck) */
+  readonly spawned?: boolean;
+  /** bring this slot up as a new Ridgeback: burrowed at `at`, with `coreMax` core health and the wave's tuning */
+  spawn?(at: THREE.Vector3, coreMax: number, tune: EmberTune): void;
+  /** the weapons target id for this Ember */
+  readonly targetId?: string;
+  /** free the slot at once (no wreck, no death): tests and the wave=N flag */
+  despawn?(): void;
+}
+/** the horde: the live Ember slots, the player's focus, wrecks and the Scuttler swarm */
+export interface HordeLike {
+  readonly list: EmberLike[];
+  /** the Ember the HUD panel, lock-on and markers follow (always an object; may be dead) */
+  readonly focus: EmberLike;
+  /** focus another live Ember (+1 / -1); returns true when it changed */
+  cycle(step: number, from: THREE.Vector3): boolean;
+  /** re-pick the focus when it is dead (nearest live one to `from`) */
+  refocus(from: THREE.Vector3): void;
+  /** live (spawned, not dead) Embers */
+  alive(): number;
+  /** wrecks on the field: centre, yaw, half length (m) */
+  readonly wrecks: { x: number; z: number; yaw: number; on: boolean; sink: number }[];
+  readonly swarm: SwarmLike;
+  update(dt: number, t: number): void;
+  reset(): void;
+}
+/** (R15) the Scuttler swarm: car-sized slag crawlers, one instanced mesh, die to any hit */
+export interface SwarmLike {
+  readonly alive: number;
+  spawn(n: number, at: THREE.Vector3): void;
+  /** kill every crawler within r of at; returns how many died */
+  blast(at: THREE.Vector3, r: number): number;
+  /** centre of the live crawlers; false when none */
+  centroid(out: THREE.Vector3): boolean;
+  /** nearest live crawler to p within r (writes it); false when none */
+  nearest(p: THREE.Vector3, r: number, out: THREE.Vector3): boolean;
+  /** set by the game: a crawler bites machine id */
+  onBite?: (id: MachineId, dmg: number, at: THREE.Vector3) => void;
+  update(dt: number): void;
+  reset(): void;
+}
+export interface PlayCtx {
+  embers?: EmberLike[];
+  horde?: HordeLike;
+  swarm?: SwarmLike;
 }

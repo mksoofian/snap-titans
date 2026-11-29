@@ -18,15 +18,20 @@
  * Deterministic (ctx.rng fork, noise1 of sim time); no allocations in update().
  */
 import * as THREE from 'three';
-import { LEVEL, UNIT_ORDER, type EmberLike, type EmberMode, type EmberState, type MachineId, type PlayCtx } from '../types';
+import { LEVEL, UNIT_ORDER, type EmberLike, type EmberMode, type EmberState, type EmberTune, type HordeLike, type MachineId, type PlayCtx } from '../types';
 import { PartBuilder } from '../../gfx/build';
 import { rampTexture } from '../../gfx/materials';
 import { noise1 } from '../../core/rng';
-import { buildRidgeback, GLOW, PIV } from './model';
+import { bakeWreck, GLOW, makeRig, PIV, wreckMaterial } from './model';
+import { createSwarm } from './scuttlers';
 
 export const RIDGEBACK = {
-  burrowSpeed: 12, tell: 1.6, breachRadius: 15, breachDamage: 42, coreOpen: 4,
-  surfaceMin: 8, surfaceMax: 14, slamRange: 24, slamWindup: 1.4, slamDamage: 40, slamRadius: 10, slamGap: 3,
+  burrowSpeed: 12, tell: 1.6, breachRadius: 17, breachDamage: 40, coreOpen: 4,
+  surfaceMin: 8, surfaceMax: 14, slamRange: 32, slamWindup: 1.4, slamDamage: 30, slamRadius: 15, slamGap: 3,
+  /** horde owner 29 Nov (A2): the tail sweep (machines sitting still near its flanks or tail) and the slag throw (a
+   *  slab of slag and wreckage flung at a machine standing off at range) */
+  sweepRange: 30, sweepWind: 0.9, sweepRadius: 15, sweepDamage: 24, sweepGap: 6, sweepStill: 5,
+  throwMin: 34, throwMax: 120, throwGap: 6, throwDamage: 16, throwWind: 0.8,
   dive: 2, fastDive: 0.7, cool: 2, burrowCold: 8, burrowHot: 4, under: -18,
   walk: 2, turn: 0.4,
   /** body half length + margin: the body centre keeps this far beyond the site ring (R2) */
@@ -44,17 +49,22 @@ const N_CRACK = 72, N_SPOKE = 14, N_DEBRIS = 200;
 export const CORE_MAX = 5600;
 const DEAD_DRAIN = 1.6, DEAD_CRUMBLE = 1.9;
 
-export function createEmber(ctx: PlayCtx): EmberLike {
-  const rng = ctx.rng.fork('ember');
-  const root = new THREE.Group();
-  root.name = 'ember:ridgeback';
-  ctx.scene.add(root);
-  const rig = buildRidgeback();
-  root.add(rig.pose);
-  rig.pose.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && m.material !== rig.shaftMat) { m.castShadow = true; } });
-  const coreLocal = rig.coreLocal;
+/** horde (R15): at most this many Ridgebacks up at once (the rest queue in the game), and wrecks kept */
+export const MAX_EMBERS = 3, MAX_WRECKS = 3;
+/** wave 1 is the lesson: its attacks hit at this share */
+const WAVE1_DAMAGE = 0.6;
+interface Shared {
+  groundMat: THREE.MeshToonMaterial; domeGeo: THREE.BufferGeometry; crackGeo: THREE.BufferGeometry; crackMat: THREE.MeshBasicMaterial;
+  debrisGeo: THREE.BufferGeometry; debrisMat: THREE.MeshToonMaterial;
+  /** a dead Ridgeback becomes a wreck (geometry baked in the root frame, placed at the root's pose) */
+  addWreck(geo: THREE.BufferGeometry, root: THREE.Object3D): void;
+  /** other live Embers (separation) */
+  list: EmberLike[];
+}
+const DEFAULT_TUNE: EmberTune = { speed: 1, tells: 1, damage: 1, heat: 0, hunt: false };
 
-  // ---- ground pieces ------------------------------------------------------------------------------------------
+/** the horde (R15): MAX_EMBERS Ridgeback slots sharing one body, the wrecks, the Scuttler swarm, the player's focus */
+export function createEmbers(ctx: PlayCtx): HordeLike {
   const groundMat = new THREE.MeshToonMaterial({ color: 0xffffff, vertexColors: true, gradientMap: rampTexture() });
   const domeGeo = ((): THREE.BufferGeometry => {
     const b = new PartBuilder(0x2a2622);
@@ -66,14 +76,147 @@ export function createEmber(ctx: PlayCtx): EmberLike {
     for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2 + 0.4; b.box([2.2, 0.8, 1.8], { at: [Math.sin(a) * 1.1, 1.6, Math.cos(a) * 1.1], rot: [-30, (a * 180) / Math.PI, 0], c: cols[(i + 1) % 4], bevel: 0.15 }); }
     return b.geometry();
   })();
+  const crackGeo = new THREE.PlaneGeometry(0.42, 2.0).rotateX(-Math.PI / 2);
+  const crackMat = new THREE.MeshBasicMaterial({ color: GLOW.crack.clone(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, toneMapped: false });
+  const debrisGeo = new THREE.IcosahedronGeometry(0.5, 1);
+  {
+    const p = debrisGeo.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < p.count; i++) { const k = 0.75 + 0.5 * (((i * 7919) % 13) / 13); p.setXYZ(i, p.getX(i) * k * 1.25, p.getY(i) * k * 0.7, p.getZ(i) * k); }
+    debrisGeo.computeVertexNormals();
+  }
+  const debrisMat = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: rampTexture() });
+  // ---- wrecks: one merged mesh each, dark and cold; solid cover; the oldest sinks away past MAX_WRECKS
+  const wrecks: HordeLike['wrecks'] = [];
+  const wreckMeshes: (THREE.Mesh | null)[] = [];
+  for (let i = 0; i < MAX_WRECKS + 1; i++) { wrecks.push({ x: 0, z: 0, yaw: 0, on: false, sink: 0 }); wreckMeshes.push(null); }
+  let wreckSeq = 0;
+  const wreckBorn = new Float64Array(MAX_WRECKS + 1);
+  const list: EmberLike[] = [];
+  const shared: Shared = {
+    groundMat, domeGeo, crackGeo, crackMat, debrisGeo, debrisMat, list,
+    addWreck(geo, root) {
+      // a free slot, else the oldest standing one starts to sink (the free +1 slot carries it while it sinks)
+      let slot = -1;
+      for (let i = 0; i < wrecks.length; i++) if (!wrecks[i].on && !wreckMeshes[i]) { slot = i; break; }
+      let standing = 0, oldest = -1;
+      for (let i = 0; i < wrecks.length; i++) if (wrecks[i].on && wrecks[i].sink <= 0) { standing++; if (oldest < 0 || wreckBorn[i] < wreckBorn[oldest]) oldest = i; }
+      if (standing >= MAX_WRECKS && oldest >= 0) wrecks[oldest].sink = 0.0001;
+      if (slot < 0) { // every slot busy: drop the deepest sinking one now
+        let deep = 0;
+        for (let i = 0; i < wrecks.length; i++) if (wrecks[i].sink > wrecks[deep].sink) deep = i;
+        dropWreck(deep); slot = deep;
+      }
+      const m = new THREE.Mesh(geo, wreckMaterial());
+      m.name = `ember:wreck${slot}`; m.receiveShadow = true; m.castShadow = false; // budget: wrecks cast no shadow
+      m.position.copy(root.position); m.quaternion.copy(root.quaternion);
+      ctx.scene.add(m);
+      wreckMeshes[slot] = m;
+      const w = wrecks[slot];
+      w.x = root.position.x; w.z = root.position.z; w.yaw = root.rotation.y; w.on = true; w.sink = 0;
+      wreckBorn[slot] = ++wreckSeq;
+    },
+  };
+  function dropWreck(i: number): void {
+    const m = wreckMeshes[i];
+    if (m) { ctx.scene.remove(m); m.geometry.dispose(); }
+    wreckMeshes[i] = null; wrecks[i].on = false; wrecks[i].sink = 0;
+  }
+  for (let i = 0; i < MAX_EMBERS; i++) list.push(createRidgeback(ctx, i, shared));
+  const swarm = createSwarm(ctx);
+  let focusI = 0;
+  const live = (e: EmberLike): boolean => !!e.spawned && e.state !== 'dead';
+  const horde: HordeLike = {
+    list, wrecks, swarm,
+    get focus() { return list[focusI]; },
+    alive() { let n = 0; for (const e of list) if (live(e)) n++; return n; },
+    cycle(step, from) {
+      // step through the live ones in order of distance from the player
+      const n = list.length;
+      for (let k = 1; k < n; k++) {
+        const j = (focusI + step * k + n * 4) % n;
+        if (live(list[j])) { focusI = j; return true; }
+      }
+      void from;
+      return false;
+    },
+    refocus(from) {
+      if (live(list[focusI])) return;
+      let best = -1, bd = Infinity;
+      for (let i = 0; i < list.length; i++) {
+        const e = list[i];
+        if (!live(e)) continue;
+        const d = Math.hypot(e.pos.x - from.x, e.pos.z - from.z);
+        if (d < bd) { bd = d; best = i; }
+      }
+      if (best >= 0) focusI = best;
+    },
+    update(dt, t) {
+      for (const e of list) e.update(dt, t);
+      separate(dt);
+      // wrecks sink away (the oldest past MAX_WRECKS)
+      for (let i = 0; i < wrecks.length; i++) {
+        const w = wrecks[i], m = wreckMeshes[i];
+        if (!w.on || !m || w.sink <= 0) continue;
+        w.sink += dt;
+        m.position.y -= dt * 2.4;
+        if (w.sink > 1.2) w.on = false; // no longer cover once it is half sunk
+        if (w.sink > 9) dropWreck(i);
+      }
+      swarm.update(dt);
+    },
+    reset() {
+      for (const e of list) e.reset();
+      for (let i = 0; i < wrecks.length; i++) dropWreck(i);
+      swarm.reset();
+      focusI = 0;
+    },
+  };
+  /** surfaced Ridgebacks never stand inside each other: a soft push apart (bodies about 35 m long) */
+  function separate(dt: number): void {
+    for (let i = 0; i < list.length; i++) {
+      const a = list[i];
+      if (!live(a)) continue;
+      for (let j = i + 1; j < list.length; j++) {
+        const b = list[j];
+        if (!live(b) || !(a.exposed && b.exposed)) continue;
+        const dx = b.pos.x - a.pos.x, dz = b.pos.z - a.pos.z, d = Math.hypot(dx, dz) || 0.01, min = 22;
+        if (d >= min) continue;
+        const f = Math.min(1, dt * 3) * (min - d) * 0.5, ux = dx / d, uz = dz / d;
+        if (!ctx.level.isHard(a.pos.x - ux * f, a.pos.z - uz * f)) { a.pos.x -= ux * f; a.pos.z -= uz * f; }
+        if (!ctx.level.isHard(b.pos.x + ux * f, b.pos.z + uz * f)) { b.pos.x += ux * f; b.pos.z += uz * f; }
+      }
+    }
+  }
+  return horde;
+}
+
+/** one Ridgeback (dev pages): the horde's first slot */
+export function createEmber(ctx: PlayCtx): EmberLike {
+  const h = createEmbers(ctx);
+  ctx.horde = h; ctx.embers = h.list; ctx.swarm = h.swarm;
+  return h.list[0];
+}
+
+function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike {
+  const rng = ctx.rng.fork(slot === 0 ? 'ember' : `ember${slot}`);
+  const root = new THREE.Group();
+  root.name = `ember:ridgeback${slot}`;
+  ctx.scene.add(root);
+  const rig = makeRig();
+  root.add(rig.pose);
+  rig.pose.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && m.material !== rig.shaftMat) { m.castShadow = true; } });
+  const coreLocal = rig.coreLocal;
+  const tune: EmberTune = { ...DEFAULT_TUNE };
+  let spawned = slot === 0;
+
+  // ---- ground pieces ------------------------------------------------------------------------------------------
+  const { groundMat, domeGeo, crackGeo, crackMat, debrisGeo, debrisMat } = shared;
   const mound = new THREE.Mesh(domeGeo, groundMat); mound.name = 'ember:mound'; mound.visible = false; mound.receiveShadow = true;
   ctx.scene.add(mound);
   const bulge = new THREE.Mesh(domeGeo, groundMat); bulge.name = 'ember:bulge'; bulge.visible = false; bulge.castShadow = true;
   ctx.scene.add(bulge);
 
   // crack line (the burrow trail) + radial spokes (the tell): one additive instanced mesh, faded by instance colour
-  const crackGeo = new THREE.PlaneGeometry(0.42, 2.0).rotateX(-Math.PI / 2);
-  const crackMat = new THREE.MeshBasicMaterial({ color: GLOW.crack.clone(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, toneMapped: false });
   const cracks = new THREE.InstancedMesh(crackGeo, crackMat, N_CRACK + N_SPOKE);
   cracks.name = 'ember:cracks'; cracks.frustumCulled = false; cracks.renderOrder = 3;
   cracks.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -84,13 +227,6 @@ export function createEmber(ctx: PlayCtx): EmberLike {
   let crackNext = 0, crackDist = 0, crackSeq = 0;
 
   // debris: breach / dive rubble (sinks away) and death slag chunks (stay as dead rock and scrap)
-  const debrisGeo = new THREE.IcosahedronGeometry(0.5, 1);
-  {
-    const p = debrisGeo.attributes.position as THREE.BufferAttribute;
-    for (let i = 0; i < p.count; i++) { const k = 0.75 + 0.5 * (((i * 7919) % 13) / 13); p.setXYZ(i, p.getX(i) * k * 1.25, p.getY(i) * k * 0.7, p.getZ(i) * k); }
-    debrisGeo.computeVertexNormals();
-  }
-  const debrisMat = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: rampTexture() });
   const debris = new THREE.InstancedMesh(debrisGeo, debrisMat, N_DEBRIS);
   debris.name = 'ember:debris'; debris.frustumCulled = false; debris.castShadow = true; debris.receiveShadow = true;
   debris.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -114,6 +250,10 @@ export function createEmber(ctx: PlayCtx): EmberLike {
   let core = 0, coreAnim = 0, pinT = 0, surfaceDur = 10, surfClock = 0, slamCd = 0, burrowDur = 8, tremorT = 0, heatBand = 0, modeClock = 0;
   let diveDur: number = RIDGEBACK.dive, firstChimera = true, buildStep = 0, cancelled = false, tellHits = 0, staggerT = 0, slamSide = 1, slamAfter = 99;
   let walkPhase = 0, walkAmt = 0, feedAmt = 0, deadT = 0, crumbled = false, clock = 0, heatVis = 0, lastSlamDmg = 0;
+  /** horde (R15): this Ember's tell and wind-up lengths (the wave's tuning), tail sweep and slag throw */
+  let tellS: number = RIDGEBACK.tell, windS: number = RIDGEBACK.slamWindup;
+  let sweepT = 0, sweepCd = 3, sweepSide = 1, sweepAnim = 0, throwT = 0, throwCd = 4;
+  const sweepAt = new THREE.Vector3(), throwTo = new THREE.Vector3(), throwFrom = new THREE.Vector3();
   /** fight integrator 29 Nov (R8, R12, R14): cable hold, topple, flinch spring, trench trip */
   let holdT = 0, toppleT = 0, toppleSide = 1, toppleAnim = 0, flinchRoll = 0, flinchYaw = 0, tripNext = false, tripped = false;
   const pos = new THREE.Vector3(), target = new THREE.Vector3(), slamAt = new THREE.Vector3(), site = new THREE.Vector3();
@@ -164,12 +304,32 @@ export function createEmber(ctx: PlayCtx): EmberLike {
     return true;
   };
 
+  /** horde (R15): a breach point never lands inside a wreck or on another Ember (offset sideways out of them) */
+  const spreadTarget = (p: THREE.Vector3): void => {
+    const H = ctx.horde;
+    if (H) for (const w of H.wrecks) {
+      if (!w.on) continue;
+      const fx = Math.sin(w.yaw), fz = Math.cos(w.yaw), dx = p.x - w.x, dz = p.z - w.z;
+      const along = Math.max(-16, Math.min(16, dx * fx + dz * fz)), cx = w.x + fx * along, cz = w.z + fz * along;
+      const ox = p.x - cx, oz = p.z - cz, d = Math.hypot(ox, oz);
+      if (d < 16) { const ux = d > 0.1 ? ox / d : fz, uz = d > 0.1 ? oz / d : -fx; p.x = cx + ux * 16; p.z = cz + uz * 16; }
+    }
+    for (const o of shared.list) {
+      if (o === api || !o.spawned || o.state === 'dead') continue;
+      const q = o.exposed ? o.pos : o.state === 'tell' ? o.target : null;
+      if (!q) continue;
+      const dx = p.x - q.x, dz = p.z - q.z, d = Math.hypot(dx, dz);
+      if (d < 26) { const ux = d > 0.1 ? dx / d : (slot % 2 ? 1 : -1), uz = d > 0.1 ? dz / d : 0; p.x = q.x + ux * 26; p.z = q.z + uz * 26; }
+    }
+  };
+  /** A2: the machine the burrow is going for: the breach point follows it until the tell (no free escape) */
+  let victim: MachineId | null = null;
   const chooseTarget = (): void => {
     const heatK = api.heat / 100;
     burrowDur = RIDGEBACK.burrowCold + (RIDGEBACK.burrowHot - RIDGEBACK.burrowCold) * heatK;
     if (mode === 'chimera') {
       target.copy(ctx.chimera.pos);
-      if (firstChimera) { burrowDur = rng.range(8, 12) - RIDGEBACK.tell; firstChimera = false; }
+      if (firstChimera) { burrowDur = rng.range(8, 12) - tellS; firstChimera = false; }
     } else {
       let best: MachineId | null = null, bestV = 25;
       for (const id of UNIT_ORDER) {
@@ -177,16 +337,47 @@ export function createEmber(ctx: PlayCtx): EmberLike {
         const v = hurt[id] ?? 0;
         if (!u.disabled && u.inVehicle && v > bestV && !ctx.level.isHard(u.root.position.x, u.root.position.z)) { best = id; bestV = v; }
       }
+      // horde (R15): from wave 2 it hunts the nearest machine on soft ground when nobody has hurt it yet
+      if (!best && tune.hunt) {
+        let bd = Infinity;
+        for (const id of UNIT_ORDER) {
+          const u = ctx.machines.units[id], q = u.root.position;
+          if (u.disabled || !u.inVehicle || ctx.level.isHard(q.x, q.z)) continue;
+          const d = Math.hypot(q.x - pos.x, q.z - pos.z);
+          if (d < bd) { bd = d; best = id; }
+        }
+      }
+      victim = best;
       if (best) target.copy(ctx.machines.units[best].root.position);
-      else target.set(LEVEL.railYard[0] - 14, 0, LEVEL.railYard[2]);
+      else target.set(LEVEL.railYard[0] - 14 + slot * 9, 0, LEVEL.railYard[2] - slot * 12);
     }
     target.y = 0;
+    spreadTarget(target);
     ctx.level.clampToArena(outOfHard(target));
     if (guardOn()) outOfSite(target);
   };
 
   const api: EmberLike = {
     root,
+    slot, targetId: slot === 0 ? 'ridgeback' : `ridgeback${slot}`,
+    get spawned() { return spawned; },
+    despawn() {
+      api.reset();
+      spawned = false; state = 'dead'; crumbled = true; rig.pose.visible = false; rig.light.intensity = 0; root.visible = false;
+    },
+    spawn(at, coreMax, t) {
+      api.reset();
+      spawned = true; state = 'burrow'; st = 0; crumbled = false; deadT = 0; rig.pose.visible = true;
+      tune.speed = t.speed; tune.tells = t.tells; tune.damage = t.damage; tune.heat = t.heat; tune.hunt = !!t.hunt;
+      tellS = RIDGEBACK.tell * t.tells; windS = RIDGEBACK.slamWindup * t.tells;
+      api.coreMax = coreMax; api.coreHp = coreMax; api.heat = t.heat;
+      pos.set(at.x, 0, at.z); ctx.level.clampToArena(outOfHard(pos));
+      api.yaw = Math.atan2(-pos.x, -pos.z);
+      chooseTarget();
+      burrowDur = 3 + slot * 1.3;
+      root.position.set(pos.x, RIDGEBACK.under, pos.z);
+      root.visible = false;
+    },
     get state() { return state; },
     get stateTime() { return st; },
     get mode() { return mode; },
@@ -277,7 +468,7 @@ export function createEmber(ctx: PlayCtx): EmberLike {
       staggerT = Math.max(0, staggerT - dt);
       updateDebris(dt);
       updateCracks(dt);
-      if (state === 'dead') { deadUpdate(dt); return; }
+      if (state === 'dead') { if (spawned || !crumbled) deadUpdate(dt); return; }
       api.heat = Math.max(0, api.heat - RIDGEBACK.cool * dt);
       const band = api.heat > 66 ? 2 : api.heat > 33 ? 1 : 0;
       if (band !== heatBand) { heatBand = band; ctx.events.emit('ember.heat', { heat: api.heat, band }); }
@@ -300,6 +491,9 @@ export function createEmber(ctx: PlayCtx): EmberLike {
     reset() {
       holdT = 0; toppleT = 0; toppleAnim = 0; flinchRoll = 0; flinchYaw = 0; tripNext = false; tripped = false; api.coreHp = api.coreMax ?? CORE_MAX;
       state = 'burrow'; st = 0; mode = 'hunt'; core = 0; coreAnim = 0; pinT = 0; slamCd = 0; api.heat = 0; heatBand = 0; firstChimera = true;
+      sweepT = 0; sweepCd = 3; sweepAnim = 0; throwT = 0; throwCd = 4;
+      tellS = RIDGEBACK.tell; windS = RIDGEBACK.slamWindup; tune.speed = 1; tune.tells = 1; tune.damage = WAVE1_DAMAGE; tune.heat = 0; tune.hunt = false;
+      rig.hideMat.color.setHex(rig.usesGlb ? 0xa8a4a0 : 0xffffff);
       cancelled = false; staggerT = 0; slamAfter = 99; deadT = 0; crumbled = false; heatVis = 0; diveDur = RIDGEBACK.dive; walkAmt = 0; feedAmt = 0;
       for (const k in hurt) delete hurt[k];
       pos.set(LEVEL.railYard[0] + 30, 0, LEVEL.railYard[2] + 30);
@@ -315,6 +509,9 @@ export function createEmber(ctx: PlayCtx): EmberLike {
       for (let i = 0; i < N_CRACK + N_SPOKE; i++) cracks.setMatrixAt(i, zeroM);
       cracks.instanceMatrix.needsUpdate = true;
       mound.visible = false; bulge.visible = false;
+      // horde: only slot 0 is up at the start (wave 1); the others wait free until the game spawns them
+      spawned = slot === 0;
+      if (!spawned) { state = 'dead'; crumbled = true; rig.pose.visible = false; rig.light.intensity = 0; }
     },
   };
 
@@ -336,13 +533,17 @@ export function createEmber(ctx: PlayCtx): EmberLike {
     switch (state) {
       case 'burrow': {
         if (mode === 'chimera') { target.copy(ctx.chimera.pos); target.y = 0; ctx.level.clampToArena(outOfHard(target)); }
+        else if (mode === 'hunt' && victim && !guardOn()) {
+          const u = ctx.machines.units[victim];
+          if (!u.disabled && u.inVehicle && !ctx.level.isHard(u.root.position.x, u.root.position.z)) { target.set(u.root.position.x, 0, u.root.position.z); spreadTarget(target); ctx.level.clampToArena(outOfHard(target)); }
+        }
         if (guardOn()) outOfSite(target);
-        const arrived = burrowMove(target, RIDGEBACK.burrowSpeed * dt);
+        const arrived = burrowMove(target, RIDGEBACK.burrowSpeed * tune.speed * dt);
         if ((arrived && st >= burrowDur) || forcedUp) { forcedUp = false; tripNext = trenchBlocked; trenchBlocked = false; target.set(pos.x, 0, pos.z); startTell(); }
         break;
       }
       case 'tell':
-        if (st >= RIDGEBACK.tell) breach(cancelled ? 0 : mode === 'build' ? 0 : RIDGEBACK.breachDamage);
+        if (st >= tellS) breach(cancelled ? 0 : mode === 'build' ? 0 : RIDGEBACK.breachDamage * tune.damage);
         break;
       case 'breach':
         if (st >= 1) { setState('surface'); surfaceDur = rng.range(RIDGEBACK.surfaceMin, RIDGEBACK.surfaceMax) + pinT; surfClock = 0; }
@@ -350,9 +551,16 @@ export function createEmber(ctx: PlayCtx): EmberLike {
       case 'surface': {
         surfClock += dt;
         walkAmt = 0; feedAmt = Math.max(0, feedAmt - dt);
-        if (staggerT > 0 || toppleT > 0) break;
-        if (slamCd <= 0 && pinT <= 0 && holdT <= 0 && nearestVictim(slamAt)) startSlam();
+        sweepCd = Math.max(0, sweepCd - dt); throwCd = Math.max(0, throwCd - dt);
+        if (staggerT > 0 || toppleT > 0) { sweepT = 0; throwT = 0; break; }
+        // A2: a tail sweep in progress, then the slag throw wind-up
+        if (sweepT > 0) { sweepT -= dt; if (sweepT <= 0) doSweep(); break; }
+        if (throwT > 0) { throwT -= dt; turnToward(throwTo, dt * RIDGEBACK.turn * 2); if (throwT <= 0) doThrow(); break; }
+        if (sweepCd <= 0 && pinT <= 0 && stillNearFlank(sweepAt)) { startSweep(); break; }
+        // A2: held on a cable it still slams (it only cannot dive); pinned in CHIMERA's jaw it cannot
+        if (slamCd <= 0 && pinT <= 0 && nearestVictim(slamAt)) startSlam();
         else if (surfClock >= surfaceDur && pinT <= 0 && holdT <= 0) { diveDur = RIDGEBACK.dive; setState('dive'); }
+        else if (mode === 'hunt' && throwCd <= 0 && pinT <= 0 && toppleT <= 0 && rangedVictim(throwTo)) { throwT = RIDGEBACK.throwWind * tune.tells; ctx.events.emit('ember.tell', { kind: 'slam', at: throwTo, seconds: throwT }); }
         else if (pinT <= 0 && holdT <= 0) {
           if (nearestVictim(tmp, 60)) turnToward(tmp, dt * RIDGEBACK.turn);
           else if (mode === 'hunt' && nearestWagon(tmp, 40)) feedOn(tmp, dt);
@@ -361,8 +569,8 @@ export function createEmber(ctx: PlayCtx): EmberLike {
       }
       case 'slam':
         surfClock += dt;
-        if (st >= RIDGEBACK.slamWindup) {
-          lastSlamDmg = RIDGEBACK.slamDamage;
+        if (st >= windS) {
+          lastSlamDmg = RIDGEBACK.slamDamage * tune.damage;
           ctx.events.emit('ember.slam', { at: slamAt, radius: RIDGEBACK.slamRadius, damage: lastSlamDmg, berm: false });
           openCore(RIDGEBACK.coreOpen);
           slamCd = RIDGEBACK.slamGap; slamAfter = 0;
@@ -391,7 +599,7 @@ export function createEmber(ctx: PlayCtx): EmberLike {
   }
   function startTell(): void {
     setState('tell');
-    ctx.events.emit('ember.tell', { kind: 'breach', at: target, seconds: RIDGEBACK.tell });
+    ctx.events.emit('ember.tell', { kind: 'breach', at: target, seconds: tellS });
   }
   function startSlam(): void {
     // roll toward the side the victim is on
@@ -399,7 +607,7 @@ export function createEmber(ctx: PlayCtx): EmberLike {
     const lx = (slamAt.x - pos.x) * c - (slamAt.z - pos.z) * s;
     slamSide = lx >= 0 ? 1 : -1;
     setState('slam');
-    ctx.events.emit('ember.tell', { kind: 'slam', at: slamAt, seconds: RIDGEBACK.slamWindup });
+    ctx.events.emit('ember.tell', { kind: 'slam', at: slamAt, seconds: windS });
   }
   /** move underground; stops and forces a surfacing where the next step would be hard ground (deck, trench ring) */
   function burrowMove(p: THREE.Vector3, step: number): boolean {
@@ -470,6 +678,61 @@ export function createEmber(ctx: PlayCtx): EmberLike {
     }
     return found;
   }
+  // ---- A2: tail sweep and slag throw --------------------------------------------------------------------------
+  /** a machine sitting (almost) still within reach of the flanks or the tail: the sweep's victim point */
+  function stillNearFlank(out: THREE.Vector3): boolean {
+    const fx = Math.sin(api.yaw), fz = Math.cos(api.yaw);
+    for (const id of UNIT_ORDER) {
+      const u = ctx.machines.units[id];
+      if (u.disabled || !u.inVehicle || Math.abs(u.speed) > RIDGEBACK.sweepStill || id === 'PHOENIX') continue;
+      const q = u.root.position, dx = q.x - pos.x, dz = q.z - pos.z;
+      const along = dx * fx + dz * fz; // + ahead, - behind
+      if (along > 6) continue; // the head and slam cover the front
+      if (Math.hypot(dx, dz) > RIDGEBACK.sweepRange) continue;
+      out.set(q.x, 0, q.z);
+      return true;
+    }
+    return false;
+  }
+  function startSweep(): void {
+    sweepT = RIDGEBACK.sweepWind * tune.tells;
+    const c = Math.cos(api.yaw), sn = Math.sin(api.yaw);
+    sweepSide = (sweepAt.x - pos.x) * c - (sweepAt.z - pos.z) * sn >= 0 ? 1 : -1;
+    ctx.events.emit('ember.tell', { kind: 'slam', at: sweepAt, seconds: sweepT });
+  }
+  function doSweep(): void {
+    sweepAnim = 1;
+    ctx.events.emit('ember.slam', { at: sweepAt, radius: RIDGEBACK.sweepRadius, damage: RIDGEBACK.sweepDamage * tune.damage, berm: false });
+    sweepCd = RIDGEBACK.sweepGap;
+    slamCd = Math.max(slamCd, 1.2);
+  }
+  /** a machine standing off at range (the squad's gunline): the throw's target */
+  let throwWho: MachineId | null = null;
+  function rangedVictim(out: THREE.Vector3): boolean {
+    let best = -1, bd = Infinity;
+    for (let i = 0; i < UNIT_ORDER.length; i++) {
+      const u = ctx.machines.units[UNIT_ORDER[i]];
+      if (u.disabled || !u.inVehicle) continue;
+      const q = u.root.position, d = Math.hypot(q.x - pos.x, q.z - pos.z);
+      if (d < RIDGEBACK.throwMin || d > RIDGEBACK.throwMax) continue;
+      // the one that hurt it most, else the nearest
+      const score = d - (hurt[UNIT_ORDER[i]] ?? 0) * 0.2;
+      if (score < bd) { bd = score; best = i; }
+    }
+    if (best < 0) return false;
+    throwWho = UNIT_ORDER[best];
+    out.copy(ctx.machines.units[throwWho].root.position);
+    return true;
+  }
+  function doThrow(): void {
+    // lead a moving machine by the flight time (about 2.2 s on the high arc)
+    if (throwWho) { const u = ctx.machines.units[throwWho]; throwTo.x += Math.sin(u.yaw) * u.speed * 1.6; throwTo.z += Math.cos(u.yaw) * u.speed * 1.6; }
+    root.updateMatrixWorld();
+    throwFrom.set(0, 17, 9).applyMatrix4(root.matrixWorld);
+    ctx.events.emit('ember.throw', { from: throwFrom, to: throwTo, damage: RIDGEBACK.throwDamage * tune.damage });
+    throwCd = RIDGEBACK.throwGap * (0.8 + 0.4 * rng.next());
+    slamCd = Math.max(slamCd, 1);
+  }
   function breach(damage: number): void {
     pos.x = target.x; pos.z = target.z;
     setState('breach');
@@ -502,7 +765,7 @@ export function createEmber(ctx: PlayCtx): EmberLike {
   function buildScript(dt: number): void {
     const c = ctx.combine;
     const D = c && c.running && c.duration > 0 ? c.duration : ctx.planInfo.duration, bt = buildTime();
-    const breachAt = 0.5 * D, tellAt = Math.max(0, breachAt - RIDGEBACK.tell);
+    const breachAt = 0.5 * D, tellAt = Math.max(0, breachAt - tellS);
     switch (state) {
       case 'dive':
         if (st >= diveDur) setState('burrow');
@@ -527,7 +790,7 @@ export function createEmber(ctx: PlayCtx): EmberLike {
         break;
       }
       case 'tell':
-        if (st >= RIDGEBACK.tell) breach(0);
+        if (st >= tellS) breach(0);
         break;
       case 'breach':
         if (st >= 1) { setState('surface'); surfClock = 0; slamCd = 0; }
@@ -535,7 +798,7 @@ export function createEmber(ctx: PlayCtx): EmberLike {
       case 'surface':
         surfClock += dt;
         if (staggerT > 0) break;
-        if (slamCd <= 0 && bt + RIDGEBACK.slamWindup < D + 0.6) {
+        if (slamCd <= 0 && bt + windS < D + 0.6) {
           // ridge slam toward the site: the shock wave reaches in, the body stays outside the ring
           const dx = site.x - pos.x, dz = site.z - pos.z, d = Math.hypot(dx, dz) || 1;
           slamAt.set(pos.x + (dx / d) * 12, 0, pos.z + (dz / d) * 12);
@@ -543,7 +806,7 @@ export function createEmber(ctx: PlayCtx): EmberLike {
         }
         break;
       case 'slam':
-        if (st >= RIDGEBACK.slamWindup) {
+        if (st >= windS) {
           const r = Math.hypot(site.x - slamAt.x, site.z - slamAt.z) + 8;
           lastSlamDmg = RIDGEBACK.buildHit;
           ctx.events.emit('ember.slam', { at: slamAt, radius: r, damage: lastSlamDmg, berm: true });
@@ -617,7 +880,7 @@ export function createEmber(ctx: PlayCtx): EmberLike {
     for (let k = 0; k < N_SPOKE; k++) {
       const i = N_CRACK + k;
       if (!tellOn) { cracks.setMatrixAt(i, zeroM); continue; }
-      const u = Math.min(1, st / RIDGEBACK.tell);
+      const u = Math.min(1, st / tellS);
       const a = (k / N_SPOKE) * Math.PI * 2 + noise1(k * 3.1, 2) * 0.25;
       const len = (2 + 3.2 * u) * (0.7 + 0.3 * noise1(k * 1.7, 4)), r = 2.2 + len * 0.5;
       const x = target.x + Math.sin(a) * r, z = target.z + Math.cos(a) * r;
@@ -700,21 +963,24 @@ export function createEmber(ctx: PlayCtx): EmberLike {
     }
     for (let i = 0; i < N_SPOKE; i++) cracks.setMatrixAt(N_CRACK + i, zeroM);
   }
+  /** horde (R15): the dead body stays as a dark cooled wreck (one merged mesh, solid cover); a few chunks fall off */
   function crumble(): void {
     crumbled = true;
     root.updateMatrixWorld(true);
     const mw = rig.pose.matrixWorld;
-    for (let i = 0; i < rig.chunkSeeds.length; i++) {
+    for (let i = 0; i < rig.chunkSeeds.length; i += 4) {
       tmp.copy(rig.chunkSeeds[i]).applyMatrix4(mw);
       tmp2.set(tmp.x - pos.x, 0, tmp.z - pos.z);
       const L = tmp2.length() || 1;
-      const out = rng.range(0.1, 1.2) / L;
+      const out = rng.range(1, 4) / L;
       const steel = i % 9 === 4;
-      spawnDebris(2, tmp.x, tmp.y, tmp.z, tmp2.x * out, rng.range(-1, 4), tmp2.z * out,
-        steel ? rng.range(1.0, 1.8) : rng.range(2.0, 3.6), steel ? STEELC[i % 3] : SLAGC[i % 5]);
+      spawnDebris(1, tmp.x, tmp.y, tmp.z, tmp2.x * out, rng.range(0, 5), tmp2.z * out,
+        steel ? rng.range(0.8, 1.4) : rng.range(1.4, 2.6), steel ? STEELC[i % 3] : SLAGC[i % 5]);
     }
+    shared.addWreck(bakeWreck(rig, root), root);
     rig.pose.visible = false;
     rig.light.intensity = 0;
+    spawned = false;
   }
 
   // ---- pose: every visual of the body per tick --------------------------------------------------------------------
@@ -750,7 +1016,7 @@ export function createEmber(ctx: PlayCtx): EmberLike {
     // ridge slam: lift the plates and rattle (tell), lean away, then roll and slam toward the target side
     let ridgeUp = 0, rattle = 0;
     if (state === 'slam') {
-      const u = Math.min(1, st / RIDGEBACK.slamWindup);
+      const u = Math.min(1, st / windS);
       ridgeUp = Math.min(1, u * 1.6);
       rattle = 0.5 + 0.5 * u;
       roll = slamSide * 0.16 * Math.sin(Math.min(1, u * 1.25) * Math.PI * 0.5);
@@ -800,7 +1066,12 @@ export function createEmber(ctx: PlayCtx): EmberLike {
     }
     // head: dips to feed, rises in the breach, digs in the dive; tail sways
     rig.head.rotation.set(feedAmt * (0.22 + 0.1 * Math.sin(clock * 2.6)) + (state === 'dive' ? 0.2 : 0) + (pinned ? 0.1 * Math.sin(clock * 7) : 0), 0.04 * Math.sin(clock * 0.7), 0);
-    rig.tail.rotation.set(0.04 * Math.sin(clock * 0.8), 0.1 * Math.sin(clock * 0.55) + (pinned ? 0.3 * Math.sin(clock * 6) : 0), 0);
+    // A2 tail sweep: cocks away from the victim in the wind-up, then lashes through toward it
+    sweepAnim = Math.max(0, sweepAnim - dt * 1.6);
+    const cock = sweepT > 0 ? -sweepSide * 0.5 * Math.min(1, 1 - sweepT / (RIDGEBACK.sweepWind * tune.tells) + 0.2) : 0;
+    const lash = sweepAnim > 0 ? sweepSide * 1.0 * Math.sin(sweepAnim * Math.PI) : 0;
+    rig.tail.rotation.set(0.04 * Math.sin(clock * 0.8), 0.1 * Math.sin(clock * 0.55) + (pinned ? 0.3 * Math.sin(clock * 6) : 0) + cock + lash, 0);
+    if (throwT > 0) rig.head.rotation.x -= 0.35 * (1 - throwT / (RIDGEBACK.throwWind * tune.tells));
     // core: petals part and the glow pours out
     coreAnim += ((core > 0 ? 1 : 0) - coreAnim) * Math.min(1, dt * (core > 0 ? 5 : 2.5));
     const o = coreAnim;
@@ -825,7 +1096,7 @@ export function createEmber(ctx: PlayCtx): EmberLike {
     }
     bulge.visible = state === 'tell';
     if (bulge.visible) {
-      const u = Math.min(1, st / RIDGEBACK.tell), jit = 0.12 * Math.sin(clock * 29) * u;
+      const u = Math.min(1, st / tellS), jit = 0.12 * Math.sin(clock * 29) * u;
       bulge.position.set(target.x + jit, ctx.level.groundY(target.x, target.z) - 1.4 + 1.9 * u, target.z - jit);
       bulge.scale.set(1.0 + 0.6 * u, 0.5 + 1.1 * u, 1.0 + 0.6 * u);
       bulge.rotation.set(0, clock * 0.05, 0);

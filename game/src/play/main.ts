@@ -13,7 +13,7 @@ import { EventBus } from './events';
 import { STEP, type BakedPlan, type BakedPlanHeader, type GotoName, type PlanInfo, type PlayCtx, type PlayState } from './types';
 import { createLevel } from './level';
 import { createMachines } from './machines';
-import { createEmber } from './ember';
+import { createEmbers } from './ember';
 import { createChimera } from './chimera';
 import { createCombine } from './combine';
 import { createHud } from './ui';
@@ -118,7 +118,11 @@ async function boot(): Promise<void> {
   ctx.controls = createControls(ctx);
   ctx.level = createLevel(ctx);
   ctx.machines = createMachines(ctx);
-  ctx.ember = createEmber(ctx);
+  // horde owner (R15): several Ridgebacks; ctx.ember is the player's FOCUS (HUD panel, lock-on, markers), always an
+  // object; ctx.embers / ctx.horde hold them all
+  const horde = createEmbers(ctx);
+  ctx.horde = horde; ctx.embers = horde.list; ctx.swarm = horde.swarm;
+  Object.defineProperty(ctx, 'ember', { get: () => horde.focus, configurable: true });
   ctx.chimera = createChimera(ctx);
   ctx.combine = createCombine(ctx);
   ctx.hud = createHud(ctx);
@@ -168,7 +172,7 @@ async function boot(): Promise<void> {
   renderer.info.autoReset = false; // the post chain renders several passes; count the whole frame
   function draw(dt: number): void { renderer.info.reset(); render(dt); }
 
-  const start = flags.get('phase') as GotoName | null;
+  const start = (flags.get('phase') ?? (Number(flags.get('wave') ?? 1) > 1 ? 'fight' : null)) as GotoName | null;
   ctx.game.goto(start ?? 'start');
   if (flags.get('bot') === '1') ctx.game.bot(true);
   tick();

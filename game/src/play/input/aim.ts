@@ -6,7 +6,7 @@
  * allocations per tick.
  */
 import * as THREE from 'three';
-import type { AimArc, AimState, PlayCtx, WeaponKind } from '../types';
+import type { AimArc, AimState, EmberLike, PlayCtx, WeaponKind } from '../types';
 import { SIGHTS } from '../ui/sights';
 import { HIGH_ARC, predictArc, solveLob, type ArcPrediction } from '../weapons/specs';
 
@@ -60,7 +60,7 @@ export function solveArc(from: THREE.Vector3, to: THREE.Vector3, speed: number, 
 }
 
 const arcDir = new THREE.Vector3(), arcPred: ArcPrediction = { point: new THREE.Vector3(), time: 0, apex: new THREE.Vector3(), landed: false };
-const lo = new THREE.Vector3(), ld = new THREE.Vector3(), core = new THREE.Vector3(), prevEmber = new THREE.Vector3(), tmp = new THREE.Vector3();
+const lo = new THREE.Vector3(), lo2 = new THREE.Vector3(), ld = new THREE.Vector3(), core = new THREE.Vector3(), prevEmber = new THREE.Vector3(), tmp = new THREE.Vector3();
 let gyCtx: PlayCtx | null = null, gyFn: (x: number, z: number) => number = () => 0;
 /** the level's ground as a function, made once per context (no closure per tick) */
 function groundOf(ctx: PlayCtx): (x: number, z: number) => number {
@@ -80,8 +80,7 @@ function slab(p: number, v: number, mn: number, mx: number): boolean {
 }
 /** Ray against the Ridgeback's body box (local frame like shots.ts insideBody). Returns t or Infinity, and writes the
  *  local hit into lo. */
-function rayBody(ctx: PlayCtx, o: THREE.Vector3, d: THREE.Vector3): number {
-  const e = ctx.ember;
+function rayBody(e: EmberLike, o: THREE.Vector3, d: THREE.Vector3): number {
   const c = Math.cos(e.yaw), sn = Math.sin(e.yaw);
   const ox = o.x - e.pos.x, oz = o.z - e.pos.z, oy = o.y - e.root.position.y;
   const px = ox * c - oz * sn, pz = ox * sn + oz * c;
@@ -103,10 +102,17 @@ export function resolveAim(ctx: PlayCtx, aim: AimState, dt: number, primary: Wea
   aim.sight2 = S2 ? S2.sight : 'none';
   const o = aim.origin, d = aim.dir;
   // 1 the Ridgeback (only while it is up)
-  let tBody = Infinity;
+  // horde owner (R15): every live Ember is tested; the nearest one under the sight is the one hit
+  let tBody = Infinity, hitE: EmberLike = em;
   aim.hit = 'nothing';
   const up = em.exposed && em.state !== 'dead';
-  if (up) tBody = rayBody(ctx, o, d);
+  aim.emberSlot = -1;
+  for (const e of ctx.embers ?? [em]) {
+    if (!e.exposed || e.state === 'dead' || e.spawned === false) continue;
+    const t = rayBody(e, o, d);
+    if (t < tBody) { tBody = t; hitE = e; lo2.copy(lo); }
+  }
+  if (tBody < Infinity) { lo.copy(lo2); aim.emberSlot = hitE.slot ?? 0; }
   // 2 the ground: march, then bisect
   let tG = Infinity, prevT = 0.5;
   for (let t = 0.5; t < MAX_T && t < tBody; t += 1.5 + t * 0.02) {
@@ -126,7 +132,7 @@ export function resolveAim(ctx: PlayCtx, aim: AimState, dt: number, primary: Wea
     aim.point.copy(o).addScaledVector(d, tBody);
     aim.hit = lo.y > PLATE_Y && Math.abs(lo.x) < PLATE_X ? 'plate' : 'body';
     // the core: a sphere near the top behind the head; counts when the ray passes it within the body
-    em.corePos(core);
+    hitE.corePos(core);
     tmp.subVectors(core, o);
     const tc = tmp.dot(d);
     if (tc > 0 && tmp.lengthSq() - tc * tc < CORE_R * CORE_R && tc < tBody + 6) aim.hit = 'core';

@@ -44,10 +44,30 @@ export function aimAt(ctx: PlayCtx, target: THREE.Vector3, speed: number, from: 
   lead.copy(target).addScaledVector(emberVel, t);
   ctx.controls?.lookAt(lead);
 }
+/** horde owner (R15): the bot's target: an open-core / toppled Ember near it, else the nearest surfaced, else the
+ *  nearest live one. It moves the focus there with the target-cycle input (Tab), as a player would. */
+function pickTarget(ctx: PlayCtx, from: THREE.Vector3): void {
+  const H = ctx.horde;
+  if (!H) return;
+  let best = -1, bd = Infinity;
+  H.list.forEach((e, i) => {
+    if (e.spawned === false || e.state === 'dead') return;
+    let d = Math.hypot(e.pos.x - from.x, e.pos.z - from.z);
+    if (!e.exposed) d += 300; else if (e.coreOpen > 0 || (e.toppled ?? 0) > 0) d -= 80;
+    if (d < bd) { bd = d; best = i; }
+  });
+  if (best < 0) return;
+  for (let k = 0; k < 3 && H.focus !== H.list[best]; k++) H.cycle(1, from);
+}
+let lastFocus: unknown = null;
 export function botTick(ctx: PlayCtx, game: GameLike, dt: number): void {
-  const { input, ember, chimera, combine, machines, level } = ctx;
+  const { input, chimera, combine, machines, level } = ctx;
   botCtx = ctx;
   clear();
+  if (game.phase === 'fight' || game.phase === 'approach') pickTarget(ctx, machines.units[game.active].root.position);
+  else if (game.phase === 'chimera') pickTarget(ctx, chimera.pos);
+  const ember = ctx.ember;
+  if (ember !== lastFocus) { emberHas = false; emberVel.set(0, 0, 0); lastFocus = ember; }
   if (ember.exposed && ember.state !== 'dead') {
     if (emberHas) { v2.subVectors(ember.pos, lastEmber).divideScalar(Math.max(dt, 1e-4)); emberVel.lerp(v2, 0.2); }
     lastEmber.copy(ember.pos); emberHas = true;
@@ -62,11 +82,22 @@ export function botTick(ctx: PlayCtx, game: GameLike, dt: number): void {
       if (game.active !== 'KITSUNE') input.tap('1');
       const u = machines.units[game.active];
       const p = u.root.position;
-      if (ember.state === 'tell' && Math.hypot(ember.target.x - p.x, ember.target.z - p.z) < RULES.tellFlee + 6) {
+      // horde: flee any bulge near me; shoot Scuttlers that come close
+      let tell: THREE.Vector3 | null = null;
+      for (const e of ctx.embers ?? [ember]) if (e.spawned !== false && e.state === 'tell' && Math.hypot(e.target.x - p.x, e.target.z - p.z) < RULES.tellFlee + 6) tell = e.target;
+      const sw = ctx.swarm;
+      if (tell) {
         // flee the bulge
-        goal.set(p.x + (p.x - ember.target.x), 0, p.z + (p.z - ember.target.z));
+        goal.set(p.x + (p.x - tell.x), 0, p.z + (p.z - tell.z));
         steer(p, u.yaw, goal, 0);
-      } else if (ember.exposed) {
+      } else if (sw && sw.alive > 0 && sw.nearest(p, 45, v1)) {
+        u.muzzle(v2);
+        ctx.controls?.lookAt(v1);
+        keys.j = true;
+        goal.set(p.x + (p.x - v1.x), 0, p.z + (p.z - v1.z));
+        level.clampToArena(goal);
+        steer(p, u.yaw, goal, 2);
+      } else if (ember.exposed && ember.state !== 'dead') {
         // hold 34 m off the Ridgeback, on my side of it
         const dx = p.x - ember.pos.x, dz = p.z - ember.pos.z, d = Math.hypot(dx, dz) || 1;
         goal.set(ember.pos.x + (dx / d) * 34, 0, ember.pos.z + (dz / d) * 34);
@@ -83,7 +114,8 @@ export function botTick(ctx: PlayCtx, game: GameLike, dt: number): void {
         goal.set(0, 0, -55);
         steer(p, u.yaw, routed(ctx, p, goal, dt), 6);
       }
-      if (game.phase === 'fight' && game.link >= 1 && level.trenchDone >= 4 && !INFO.noChimera) input.tap('enter');
+      // horde: CHIMERA is called when it helps (LINK full, trench dug, an Ember up)
+      if (game.phase === 'fight' && game.link >= 1 && level.trenchDone >= 4 && !INFO.noChimera && (ctx.horde ? ctx.horde.alive() > 0 : true)) input.tap('enter');
       break;
     }
     case 'build': {
@@ -113,8 +145,8 @@ export function botTick(ctx: PlayCtx, game: GameLike, dt: number): void {
       break;
     }
     case 'lose':
+      // horde: the run ends here (tests read the score); R starts again
       gridT = -1; path = [];
-      input.tap('r');
       break;
     default:
       break;

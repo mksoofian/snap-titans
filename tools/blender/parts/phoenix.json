@@ -1,0 +1,196 @@
+{
+ "id": "phoenix",
+ "method": "seam-cut of one welded skin: box seeds + crease/colour-weighted geodesic growth, capped",
+ "source": "art/concept/mythic/models/phoenix/tripo/phoenix_lowpoly.glb",
+ "scale_whole": 12.7647,
+ "texture_px": 1024,
+ "params": {
+  "crease": 12.0,
+  "colour": 6.0,
+  "min_island": 120
+ },
+ "modules": {
+  "phx.core_0": {
+   "faces_cut": 12615,
+   "cap_tris": 404,
+   "fit_scale": 0.281,
+   "shift_m": [
+    0.0,
+    -1.11,
+    0.408
+   ],
+   "size_before_m": [
+    9.62,
+    5.92,
+    9.67
+   ],
+   "box_m": [
+    2.5,
+    2.6,
+    6
+   ],
+   "overflow_main_box_m": 0.1,
+   "seeded_faces": 4321,
+   "nodes": {
+    "phx.core_0": 13019
+   },
+   "tris": 13019,
+   "flags": [
+    "shrunk x0.28 to fit",
+    "moved 1.18 m to fit"
+   ]
+  },
+  "phx.gun_0": {
+   "faces_cut": 1362,
+   "cap_tris": 60,
+   "fit_scale": 0.706,
+   "shift_m": [
+    -0.012,
+    -0.3,
+    0.013
+   ],
+   "size_before_m": [
+    1.7,
+    0.9,
+    2.52
+   ],
+   "box_m": [
+    1,
+    0.8,
+    1.6
+   ],
+   "overflow_main_box_m": 0.1,
+   "seeded_faces": 679,
+   "nodes": {
+    "phx.gun_0": 1422
+   },
+   "tris": 1422,
+   "flags": [
+    "shrunk x0.71 to fit"
+   ]
+  },
+  "phx.fan_0": {
+   "faces_cut": 948,
+   "cap_tris": 74,
+   "fit_scale": 0.578,
+   "shift_m": [
+    -0.427,
+    -0.485,
+    0.064
+   ],
+   "size_before_m": [
+    0.77,
+    2.42,
+    2.72
+   ],
+   "box_m": [
+    1.2,
+    1.2,
+    1.6
+   ],
+   "overflow_main_box_m": 0.1,
+   "seeded_faces": 538,
+   "nodes": {
+    "phx.fan_0": 1022
+   },
+   "tris": 1022,
+   "flags": [
+    "shrunk x0.58 to fit",
+    "moved 0.65 m to fit"
+   ]
+  },
+  "phx.fan_1": {
+   "faces_cut": 961,
+   "cap_tris": 69,
+   "fit_scale": 0.578,
+   "shift_m": [
+    0.427,
+    -0.485,
+    0.064
+   ],
+   "size_before_m": [
+    0.77,
+    2.42,
+    2.72
+   ],
+   "box_m": [
+    1.2,
+    1.2,
+    1.6
+   ],
+   "overflow_main_box_m": 0.1,
+   "seeded_faces": 541,
+   "nodes": {
+    "phx.fan_1": 1030
+   },
+   "tris": 1030,
+   "flags": [
+    "shrunk x0.58 to fit",
+    "moved 0.65 m to fit"
+   ]
+  },
+  "phx.rotor_0": {
+   "faces_cut": 80,
+   "cap_tris": 0,
+   "fit_scale": 0.118,
+   "shift_m": [
+    0.0,
+    -1.298,
+    1.914
+   ],
+   "size_before_m": [
+    10.27,
+    0.17,
+    10.19
+   ],
+   "box_m": [
+    14,
+    0.3,
+    1
+   ],
+   "overflow_main_box_m": 0.1,
+   "seeded_faces": 0,
+   "nodes": {
+    "phx.rotor_0": 80
+   },
+   "tris": 80,
+   "flags": [
+    "shrunk x0.12 to fit",
+    "moved 2.31 m to fit"
+   ]
+  },
+  "phx.tail_0": {
+   "faces_cut": 4436,
+   "cap_tris": 94,
+   "fit_scale": 0.376,
+   "shift_m": [
+    0.0,
+    -0.21,
+    -0.055
+   ],
+   "size_before_m": [
+    2.62,
+    3.72,
+    6.82
+   ],
+   "box_m": [
+    0.8,
+    1.2,
+    7
+   ],
+   "overflow_main_box_m": 0.1,
+   "seeded_faces": 523,
+   "nodes": {
+    "phx.tail_0": 4530
+   },
+   "tris": 4530,
+   "flags": [
+    "shrunk x0.38 to fit"
+   ]
+  }
+ },
+ "tris": 21103,
+ "whole_tris": 20402,
+ "bytes": 1811100,
+ "worst_overflow_m": 0.1
+}

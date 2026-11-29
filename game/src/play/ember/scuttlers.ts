@@ -1,0 +1,160 @@
+/**
+ * Scuttlers (horde owner, 29 Nov, R15 wave 4+): car-sized slag crawlers that boil out of the ground round a breach and
+ * harass the squad. One InstancedMesh for the bodies (slag hide, toon) and one for their molten slits and belly cracks
+ * (orange is the Embers' colour, and these are Embers); both share the same instance matrices. They die to any hit
+ * (the game calls blast() for every weapon impact; Kitsune's salvo clears a pack), and bite machines they reach
+ * (onBite, the game applies the damage). Deterministic (ctx.rng fork, sim time only); no allocations in update().
+ */
+import * as THREE from 'three';
+import { UNIT_ORDER, type MachineId, type PlayCtx, type SwarmLike } from '../types';
+import { PartBuilder } from '../../gfx/build';
+import { rampTexture } from '../../gfx/materials';
+import { GLOW } from './model';
+
+export const SCUTTLER = { max: 12, speed: 9, bite: 7, biteGap: 0.8, reach: 5, rise: 0.9, hitR: 2.6 } as const;
+
+export function createSwarm(ctx: PlayCtx): SwarmLike {
+  const N = SCUTTLER.max;
+  const rng = ctx.rng.fork('swarm');
+  // ---- meshes ------------------------------------------------------------------------------------------------------
+  const body = new PartBuilder(0x1c1916);
+  body.box([2.6, 1.1, 3.8], { at: [0, 1.15, 0], c: 0x1e1a17, bevel: 0.35, taper: [0.75, 0.8] });
+  for (let i = 0; i < 4; i++) body.box([2.2 - i * 0.25, 0.32, 1.1], { at: [0, 1.75 - i * 0.05, 1.1 - i * 0.85], rot: [-16, 0, 0], c: i % 2 ? 0x2a2522 : 0x161311, bevel: 0.1 });
+  body.box([1.6, 0.8, 1.2], { at: [0, 1.0, 2.2], rot: [-12, 0, 0], c: 0x24201c, bevel: 0.2, taper: [0.7, 0.8] });
+  body.mirrorX((s) => {
+    for (let k = 0; k < 3; k++) {
+      body.box([1.7, 0.28, 0.32], { at: [s * 1.7, 0.95, 1.1 - k * 1.1], rot: [0, s * (k - 1) * 18, s * -30], c: 0x2e2a26, bevel: 0.06 });
+      body.box([0.28, 1.0, 0.28], { at: [s * 2.45, 0.45, 1.1 - k * 1.1], rot: [0, 0, s * 12], c: 0x3a3632, bevel: 0.05 });
+    }
+  });
+  const bodyGeo = body.geometry();
+  const glow = new PartBuilder(0xffffff);
+  for (const s of [1, -1]) glow.box([0.6, 0.12, 0.16], { at: [s * 0.42, 1.18, 2.82], rot: [-20, 0, s * -10] });
+  glow.box([0.18, 0.06, 2.8], { at: [0.55, 1.72, -0.2], rot: [-4, 0, 0] });
+  glow.box([0.18, 0.06, 2.4], { at: [-0.6, 1.70, -0.1], rot: [-4, 0, 0] });
+  const glowGeo = glow.geometry();
+  const bodyMat = new THREE.MeshToonMaterial({ color: 0xffffff, vertexColors: true, gradientMap: rampTexture() });
+  const glowMat = new THREE.MeshBasicMaterial({ color: GLOW.crack.clone().multiplyScalar(1.2) });
+  const bodies = new THREE.InstancedMesh(bodyGeo, bodyMat, N);
+  bodies.name = 'ember:scuttlers'; bodies.castShadow = true; bodies.frustumCulled = false;
+  bodies.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  const glows = new THREE.InstancedMesh(glowGeo, glowMat, N);
+  glows.name = 'ember:scuttler-glow'; glows.frustumCulled = false;
+  glows.instanceMatrix = bodies.instanceMatrix; // one matrix buffer for both
+  ctx.scene.add(bodies, glows);
+
+  // ---- state ---------------------------------------------------------------------------------------------------
+  const px = new Float32Array(N), pz = new Float32Array(N), yaw = new Float32Array(N), age = new Float32Array(N);
+  const bite = new Float32Array(N), ph = new Float32Array(N), on = new Uint8Array(N);
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p3 = new THREE.Vector3(), eu = new THREE.Euler();
+  const zero = new THREE.Matrix4().makeScale(0, 0, 0), at = new THREE.Vector3(), dieEv = { at: new THREE.Vector3(), n: 1 };
+  let alive = 0, clock = 0;
+  const hide = (): void => { for (let i = 0; i < N; i++) bodies.setMatrixAt(i, zero); bodies.instanceMatrix.needsUpdate = true; };
+  hide();
+  bodies.visible = false; glows.visible = false;
+
+  function kill(i: number): void {
+    on[i] = 0; alive--;
+    const y = ctx.level.groundY(px[i], pz[i]);
+    dieEv.at.set(px[i], y + 1, pz[i]);
+    ctx.fx.debris(dieEv.at, { count: 8, speed: 9, size: 0.7, life: 1.6, color: 0x2a2522 });
+    ctx.fx.glint(dieEv.at, { size: 3, color: 0xff7a26, intensity: 1.2, life: 0.2 });
+    ctx.events.emit('swarm.die', dieEv);
+    bodies.setMatrixAt(i, zero);
+  }
+
+  const api: SwarmLike = {
+    get alive() { return alive; },
+    spawn(n, c) {
+      for (let k = 0; k < n; k++) {
+        let i = -1;
+        for (let j = 0; j < N; j++) if (!on[j]) { i = j; break; }
+        if (i < 0) break;
+        const a = rng.range(0, Math.PI * 2), r = rng.range(18, 30);
+        px[i] = c.x + Math.sin(a) * r; pz[i] = c.z + Math.cos(a) * r;
+        at.set(px[i], 0, pz[i]); ctx.level.clampToArena(at); px[i] = at.x; pz[i] = at.z;
+        yaw[i] = a; age[i] = -k * 0.12; bite[i] = 0; ph[i] = rng.range(0, 6.28); on[i] = 1; alive++;
+      }
+      bodies.visible = glows.visible = alive > 0;
+    },
+    blast(c, r) {
+      let n = 0;
+      for (let i = 0; i < N; i++) {
+        if (!on[i] || age[i] < SCUTTLER.rise) continue; // still climbing out of the ground
+        if (Math.hypot(px[i] - c.x, pz[i] - c.z) <= r + SCUTTLER.hitR) { kill(i); n++; }
+      }
+      if (n) bodies.instanceMatrix.needsUpdate = true;
+      return n;
+    },
+    centroid(out) {
+      if (!alive) return false;
+      let x = 0, z = 0, k = 0;
+      for (let i = 0; i < N; i++) if (on[i]) { x += px[i]; z += pz[i]; k++; }
+      out.set(x / k, 0, z / k); out.y = ctx.level.groundY(out.x, out.z) + 1;
+      return true;
+    },
+    nearest(p, r, out) {
+      let best = -1, bd = r;
+      for (let i = 0; i < N; i++) { if (!on[i] || age[i] < SCUTTLER.rise) continue; const d = Math.hypot(px[i] - p.x, pz[i] - p.z); if (d < bd) { bd = d; best = i; } }
+      if (best < 0) return false;
+      out.set(px[best], ctx.level.groundY(px[best], pz[best]) + 1.2, pz[best]);
+      return true;
+    },
+    update(dt) {
+      clock += dt;
+      if (!alive) { if (bodies.visible) { bodies.visible = glows.visible = false; } return; }
+      const U = ctx.machines.units;
+      for (let i = 0; i < N; i++) {
+        if (!on[i]) continue;
+        age[i] += dt;
+        if (age[i] < 0) { bodies.setMatrixAt(i, zero); continue; }
+        bite[i] = Math.max(0, bite[i] - dt);
+        // chase the nearest machine on the ground (the Phoenix flies over them)
+        let best: MachineId | null = null, bd = Infinity;
+        for (const id of UNIT_ORDER) {
+          const u = U[id];
+          if (u.disabled || !u.inVehicle || id === 'PHOENIX') continue;
+          const d = Math.hypot(u.root.position.x - px[i], u.root.position.z - pz[i]);
+          if (d < bd) { bd = d; best = id; }
+        }
+        const rising = age[i] < SCUTTLER.rise;
+        if (best && !rising) {
+          const u = U[best], tx = u.root.position.x, tz = u.root.position.z;
+          // a weave so the pack spreads round its prey
+          const want = Math.atan2(tx - px[i], tz - pz[i]) + 0.5 * Math.sin(clock * 1.7 + ph[i]) * Math.min(1, bd / 30);
+          let d = want - yaw[i]; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
+          yaw[i] += Math.max(-4 * dt, Math.min(4 * dt, d));
+          if (bd > SCUTTLER.reach) {
+            const sp = SCUTTLER.speed * (0.85 + 0.15 * Math.sin(clock * 3 + ph[i]));
+            const nx = px[i] + Math.sin(yaw[i]) * sp * dt, nz = pz[i] + Math.cos(yaw[i]) * sp * dt;
+            px[i] = nx; pz[i] = nz;
+          } else if (bite[i] <= 0) {
+            bite[i] = SCUTTLER.biteGap;
+            at.set(px[i], 1, pz[i]);
+            api.onBite?.(best, SCUTTLER.bite, at);
+          }
+        }
+        // keep apart from each other
+        for (let j = i + 1; j < N; j++) {
+          if (!on[j] || age[j] < 0) continue;
+          const dx = px[j] - px[i], dz = pz[j] - pz[i], d = Math.hypot(dx, dz);
+          if (d < 4.2 && d > 1e-3) { const f = (4.2 - d) * 0.5; px[i] -= (dx / d) * f; pz[i] -= (dz / d) * f; px[j] += (dx / d) * f; pz[j] += (dz / d) * f; }
+        }
+        const g = ctx.level.groundY(px[i], pz[i]);
+        const up = rising ? -2.2 * (1 - age[i] / SCUTTLER.rise) : 0;
+        const gait = rising ? 0 : 0.12 * Math.abs(Math.sin(clock * 11 + ph[i]));
+        eu.set(rising ? -0.5 * (1 - age[i] / SCUTTLER.rise) : 0.04 * Math.sin(clock * 9 + ph[i]), yaw[i], 0.06 * Math.sin(clock * 11 + ph[i]));
+        q.setFromEuler(eu);
+        m4.compose(p3.set(px[i], g + up + gait, pz[i]), q, sc.set(1, 1, 1));
+        bodies.setMatrixAt(i, m4);
+      }
+      bodies.instanceMatrix.needsUpdate = true;
+    },
+    reset() {
+      on.fill(0); alive = 0; hide();
+      bodies.visible = glows.visible = false;
+    },
+  };
+  void kill;
+  return api;
+}

@@ -7,11 +7,11 @@ import type { ControlAction, InputDevice } from '../types';
 export type PromptAction = ControlAction | 'move' | 'look' | 'switch' | 'pick' | 'camera' | 'mute' | 'restart' | 'skip';
 const KEYS: Record<PromptAction, string> = {
   fire: 'LMB', special: 'RMB', grab: 'F', brace: 'Shift', hop: 'Space', call: 'Enter', next: 'E', prev: 'Q', form: 'V',
-  lock: 'T', pause: 'P', move: 'WASD', look: 'Mouse', switch: 'Q / E', pick: '1-5', camera: 'C', mute: 'M', restart: 'R', skip: 'Hold Enter',
+  lock: 'T', pause: 'P', move: 'WASD', look: 'Mouse', switch: 'Q / E', pick: '1-5', camera: 'C', mute: 'M', restart: 'R', skip: 'Hold Enter', tnext: 'Tab', tprev: 'Tab',
 };
 const PAD: Record<PromptAction, string> = {
   fire: 'RT', special: 'LT', grab: 'X', brace: 'B', hop: 'A', call: 'Y', next: 'RB', prev: 'LB', form: 'L3',
-  lock: 'R3', pause: 'Start', move: 'L', look: 'R', switch: 'LB / RB', pick: 'LB / RB', camera: 'C', mute: 'M', restart: 'R', skip: 'Hold Y',
+  lock: 'R3', pause: 'Start', move: 'L', look: 'R', switch: 'LB / RB', pick: 'LB / RB', camera: 'C', mute: 'M', restart: 'R', skip: 'Hold Y', tnext: 'D-pad R', tprev: 'D-pad L',
 };
 export function keyName(a: PromptAction, d: InputDevice): string { return d === 'pad' ? PAD[a] : KEYS[a]; }
 
@@ -27,6 +27,7 @@ export const LAYOUT: [string, string, string][] = [
   ['grab / bite / dig', 'F', 'X'],
   ['call CHIMERA / strike', 'Enter', 'Y hold / tap'],
   ['lock-on camera', 'T / middle button', 'R3'],
+  ['next target Ember', 'Tab', 'D-pad left / right'],
   ['camera distance', 'C', '-'],
   ['pause', 'P / Esc', 'Start'],
   ['mute, restart', 'M, R', '-'],

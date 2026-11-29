@@ -1,0 +1,167 @@
+{
+ "id": "kitsune",
+ "method": "seam-cut of one welded skin: box seeds + crease/colour-weighted geodesic growth, capped",
+ "source": "art/concept/mythic/models/kitsune/tripo/kitsune_lowpoly.glb",
+ "scale_whole": 7.478,
+ "texture_px": 1024,
+ "params": {
+  "crease": 12.0,
+  "colour": 6.0,
+  "min_island": 120
+ },
+ "modules": {
+  "kit.bogie_0": {
+   "faces_cut": 1662,
+   "cap_tris": 139,
+   "fit_scale": 0.946,
+   "shift_m": [
+    -0.466,
+    -0.151,
+    0.397
+   ],
+   "size_before_m": [
+    0.72,
+    1.9,
+    4.73
+   ],
+   "box_m": [
+    1,
+    1.6,
+    5
+   ],
+   "overflow_main_box_m": 0.1,
+   "seeded_faces": 999,
+   "nodes": {
+    "kit.bogie_0_a": 909,
+    "kit.bogie_0_b": 1116
+   },
+   "tris": 2025,
+   "flags": [
+    "moved 0.63 m to fit"
+   ]
+  },
+  "kit.bogie_1": {
+   "faces_cut": 1703,
+   "cap_tris": 140,
+   "fit_scale": 0.932,
+   "shift_m": [
+    0.461,
+    -0.166,
+    0.434
+   ],
+   "size_before_m": [
+    0.72,
+    1.93,
+    4.8
+   ],
+   "box_m": [
+    1,
+    1.6,
+    5
+   ],
+   "overflow_main_box_m": 0.1,
+   "seeded_faces": 1001,
+   "nodes": {
+    "kit.bogie_1_a": 981,
+    "kit.bogie_1_b": 1078
+   },
+   "tris": 2059,
+   "flags": [
+    "moved 0.65 m to fit"
+   ]
+  },
+  "kit.core_0": {
+   "faces_cut": 11965,
+   "cap_tris": 489,
+   "fit_scale": 0.795,
+   "shift_m": [
+    -0.0,
+    0.152,
+    0.612
+   ],
+   "size_before_m": [
+    3.26,
+    3.4,
+    7.48
+   ],
+   "box_m": [
+    3,
+    2.5,
+    6
+   ],
+   "overflow_main_box_m": 0.1,
+   "seeded_faces": 2484,
+   "nodes": {
+    "kit.core_0": 12454
+   },
+   "tris": 12454,
+   "flags": [
+    "shrunk x0.80 to fit",
+    "moved 0.63 m to fit"
+   ]
+  },
+  "kit.mask_0": {
+   "faces_cut": 1999,
+   "cap_tris": 123,
+   "fit_scale": 0.832,
+   "shift_m": [
+    -0.0,
+    0.985,
+    0.336
+   ],
+   "size_before_m": [
+    2.77,
+    1.27,
+    2.37
+   ],
+   "box_m": [
+    2.1,
+    1,
+    2.1
+   ],
+   "overflow_main_box_m": 0.1,
+   "seeded_faces": 651,
+   "nodes": {
+    "kit.mask_0": 2122
+   },
+   "tris": 2122,
+   "flags": [
+    "moved 1.04 m to fit"
+   ]
+  },
+  "kit.tail_0": {
+   "faces_cut": 3324,
+   "cap_tris": 88,
+   "fit_scale": 1.0,
+   "shift_m": [
+    0.0,
+    1.477,
+    -0.444
+   ],
+   "size_before_m": [
+    4.23,
+    2.0,
+    4.13
+   ],
+   "box_m": [
+    1.8,
+    0.5,
+    1.8
+   ],
+   "overflow_main_box_m": 2.253,
+   "seeded_faces": 141,
+   "nodes": {
+    "kit.tail_0": 3412
+   },
+   "tris": 3412,
+   "flags": [
+    "moved 1.54 m to fit",
+    "fitted to rack + rod boxes; the loader checks the main box only and will shrink it"
+   ]
+  }
+ },
+ "tris": 22072,
+ "whole_tris": 20653,
+ "bytes": 1813196,
+ "worst_overflow_m": 0.1
+}

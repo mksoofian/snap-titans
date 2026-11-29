@@ -15,16 +15,19 @@
 import * as THREE from 'three';
 import type { ControlAction, ControlsLike, InputDevice, PlayCtx } from '../types';
 
-const ACTIONS: readonly ControlAction[] = ['fire', 'special', 'grab', 'brace', 'hop', 'call', 'next', 'prev', 'form', 'lock', 'pause'];
+const ACTIONS: readonly ControlAction[] = ['fire', 'special', 'grab', 'brace', 'hop', 'call', 'next', 'prev', 'form', 'lock', 'pause', 'tnext', 'tprev'];
 /** keyboard names (ctx.input lower-case key names) per action; the old J / K / Space / Enter keep working */
 const KEYS: Record<ControlAction, readonly string[]> = {
   fire: ['j'], special: ['k'], grab: ['f'], brace: ['shift'], hop: ['space'], call: ['enter'],
   next: ['e'], prev: ['q'], form: ['v'], lock: ['t'], pause: ['p', 'escape'],
+  // horde owner (R15): cycle the target Ember (HUD panel, lock-on, markers)
+  tnext: ['tab'], tprev: [],
 };
 /** standard-mapping button indices per action (6 / 7 are the analog triggers, read with a threshold) */
 const PAD: Record<ControlAction, readonly number[]> = {
   fire: [7], special: [6], grab: [2], brace: [1], hop: [0], call: [3],
   next: [5], prev: [4], form: [10, 12], lock: [11], pause: [9],
+  tnext: [15], tprev: [14],
 };
 /** mouse buttons per action (0 left, 1 middle, 2 right) */
 const MOUSE: Partial<Record<ControlAction, number>> = { fire: 0, lock: 1, special: 2 };
@@ -38,6 +41,8 @@ export function createControls(ctx: PlayCtx): ControlsLike {
   const canvas = ctx.renderer.domElement;
   let device: InputDevice = 'keys';
   let padConnected = false;
+  // horde owner: Tab cycles the target Ember; keep the browser from moving the focus off the game
+  addEventListener('keydown', (e) => { if (e.key === 'Tab') e.preventDefault(); });
   // mouse
   let mdx = 0, mdy = 0;
   const mouseDown = [false, false, false];

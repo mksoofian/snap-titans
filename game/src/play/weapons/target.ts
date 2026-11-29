@@ -24,6 +24,8 @@ export interface WeaponTarget {
   aimPoint(out: THREE.Vector3): THREE.Vector3;
   /** the moving frame wounds and harpoons attach to (its matrixWorld is read every frame) */
   readonly frame: THREE.Object3D;
+  /** horde owner: solid cover only (a wreck): stops shots, takes no wounds */
+  readonly solid?: boolean;
 }
 
 export interface BoxTargetOpts {

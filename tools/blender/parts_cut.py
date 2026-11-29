@@ -31,7 +31,7 @@ REPORT = opt.get("report", f"{L.SCRATCH}/{mid}-parts.json")
 RENDER = opt.get("render", f"{L.SCRATCH}/render")
 TEX = 1024
 PAD = 0.10
-MIN_ISLAND = 40
+MIN_ISLAND = 120
 K_CREASE = float(opt.get("crease", 12))
 K_COLOUR = float(opt.get("colour", 6))
 TINT = {"phoenix": ((0.86, 0.66, 0.20), 0.80), "kitsune": ((0.24, 0.42, 0.85), 0.35)}
@@ -104,7 +104,18 @@ fcol = texpx[np.clip(((1 - fuv[:, 1]) * 0 + fuv[:, 1]) * TEX, 0, TEX - 1).astype
 boxes = L.load_boxes(mid)["modules"]
 names = [b["node"] for b in boxes]
 vol = np.array([b["volume"] for b in boxes])
-inside = np.array([L.in_box(cen, b) for b in boxes])  # [module, face]
+# the model's proportions differ from the code-built footprint (whole_vehicle.json ratio_to_footprint), so faces are
+# matched to boxes in NORMALISED coordinates: the model's bbox stretched per axis onto the footprint bounds
+FB = L.load_boxes(mid)["bounds"]
+flo, fhi = np.array(FB["min"], float), np.array(FB["max"], float)
+allv = np.array([v.co[:] for v in bm.verts]); mlo, mhi = allv.min(0), allv.max(0)
+def norm(p): return (p - mlo) / (mhi - mlo) * (fhi - flo) + flo
+cen_n = norm(cen)
+inside = np.array([L.in_box(cen_n, b) for b in boxes])  # [module, face]
+bdist = np.array([L.box_distance(cen_n, b) for b in boxes])
+CORE = np.array([("core" in b["piece"]) for b in boxes])
+# how far (normalised metres) outside its box a module may grow: hull unlimited, parts a little
+allow = np.array([1e9 if CORE[i] else float(opt.get("grow", 0.35)) * max(b["size"]) / 2 + 0.25 for i, b in enumerate(boxes)])
 lab = np.full(nf, -1)
 order = np.argsort(-vol)  # big first, small overwrite
 for m in order:
@@ -134,9 +145,11 @@ while pq:
     lab[f] = m
     for g, w, _ in adj[f]:
         nd = d + w
+        if bdist[m, g] > allow[m]: continue
         if nd < dist[g]:
             dist[g] = nd; heapq.heappush(pq, (nd, g, m))
-lab[lab < 0] = int(np.argmax(vol))  # faces reached by no seed (none expected) go to the biggest module
+un = lab < 0  # reached by no module within its reach: nearest box (normalised)
+lab[un] = np.argmin(np.where(np.isfinite(bdist[:, un]), bdist[:, un], 1e9), axis=0)
 
 
 # clean-up: small label islands merge into their longest-border neighbour
@@ -152,6 +165,17 @@ def islands():
         out.append(comp)
     return out
 
+
+# border smoothing: a face whose neighbours mostly carry another label (2 of 3) takes it (ragged saw-tooth borders)
+for it in range(int(opt.get("smooth", 6))):
+    nl = lab.copy()
+    for f in range(nf):
+        ls = [lab[g] for g, _, _ in adj[f]]
+        if len(ls) >= 2:
+            vals, cnt = np.unique(ls, return_counts=True)
+            j = np.argmax(cnt)
+            if vals[j] != lab[f] and cnt[j] >= 2 and bdist[vals[j], f] <= allow[vals[j]]: nl[f] = vals[j]
+    lab = nl
 
 for it in range(4):
     changed = 0
@@ -181,13 +205,30 @@ def cap(bmx):
     """close every open boundary with dark faces"""
     bnd = [e for e in bmx.edges if e.is_boundary]
     if not bnd: return 0
-    res = bmesh.ops.holes_fill(bmx, edges=bnd, sides=0)
-    newf = res["faces"]
-    tri = bmesh.ops.triangulate(bmx, faces=newf)
+    # walk each boundary loop and fan it from its centre (holes_fill on ragged, non-planar loops made spikes)
     ul = bmx.loops.layers.uv.active
-    for f in tri["faces"]:
-        for l in f.loops: l[ul].uv = DARK_UV
-    return len(tri["faces"])
+    left = set(bnd); n = 0
+    while left:
+        e0 = left.pop(); loop = [e0.verts[0], e0.verts[1]]
+        while True:
+            v = loop[-1]
+            nxt = [e for e in v.link_edges if e in left]
+            if not nxt: break
+            e = nxt[0]; left.discard(e)
+            w = e.other_vert(v)
+            if w is loop[0]: break
+            loop.append(w)
+        if len(loop) < 3: continue
+        c = sum((v.co for v in loop), Vector()) / len(loop)
+        cv = bmx.verts.new(c)
+        for i in range(len(loop)):
+            try:
+                f = bmx.faces.new((loop[i], loop[(i + 1) % len(loop)], cv))
+            except ValueError:
+                continue
+            for l in f.loops: l[ul].uv = DARK_UV
+            n += 1
+    return n
 
 
 def piece_mesh(m):
@@ -196,7 +237,7 @@ def piece_mesh(m):
     R, t = L.module_frames(b)
     keep = set(lab_faces[m].tolist())
     bmx = bm.copy()
-    bmx.faces.ensure_lookup_table()
+    bmx.faces.index_update(); bmx.faces.ensure_lookup_table()
     bmesh.ops.delete(bmx, geom=[f for f in bmx.faces if f.index not in keep], context="FACES")
     for v in bmx.verts:
         p = (np.array(v.co[:]) - t) @ R
@@ -205,6 +246,7 @@ def piece_mesh(m):
 
 
 created = []
+segs = []
 for m, b in enumerate(boxes):
     name = b["node"]
     if len(lab_faces[m]) == 0:
@@ -212,6 +254,8 @@ for m, b in enumerate(boxes):
         continue
     bmx = piece_mesh(m)
     ncap = cap(bmx)
+    seg = bpy.data.meshes.new("seg_" + name); bmx.to_mesh(seg)
+    sob = bpy.data.objects.new("seg_" + name, seg); bpy.context.scene.collection.objects.link(sob); segs.append(sob)
     co = np.array([v.co[:] for v in bmx.verts])
     h = np.array(b["size"]) / 2
     if len(b["sub"]) > 1:  # Kitsune rack: fit to the bounds of all its boxes (the loader only knows the main box)
@@ -231,7 +275,9 @@ for m, b in enumerate(boxes):
     s = float(min(1.0, np.min(lim / np.maximum(ext, 1e-6))))
     c0 = (lo + hi) / 2
     e = ext * s
-    c1 = np.clip(c0, lo_b - PAD + e / 2, hi_b + PAD - e / 2)
+    R_, t_ = L.module_frames(b)
+    ct = (norm((R_ @ c0 + t_)[None])[0] - t_) @ R_  # where the part's centre lands in the normalised layout
+    c1 = np.clip(ct, lo_b - PAD + e / 2, hi_b + PAD - e / 2)
     co2 = (co - c0) * s + c1
     for v, p in zip(bmx.verts, co2): v.co = Vector(p)
     over_main = float(np.max(np.maximum(np.abs(co2) - h, 0).max(1)))
@@ -275,6 +321,10 @@ bpy.ops.export_scene.gltf(filepath=OUT, export_format="GLB", use_selection=True,
                           export_image_format="JPEG", export_image_quality=88, export_animations=False,
                           export_materials="EXPORT", export_texcoords=True, export_normals=True,
                           export_tangents=False, export_attributes=False, export_extras=False)
+bpy.ops.object.select_all(action="DESELECT")
+for ob in segs: ob.select_set(True)
+bpy.ops.export_scene.gltf(filepath=f"{L.SCRATCH}/{mid}-seg.glb", export_format="GLB", use_selection=True, export_yup=False,
+                          export_image_format="JPEG", export_materials="EXPORT", export_animations=False)
 # coordinates were authored in game axes (x, y up, z forward) as Blender xyz, so export_yup=False writes them as-is
 rep["tris"] = sum(i.get("tris", 0) for i in rep["modules"].values())
 rep["whole_tris"] = whole_tris
