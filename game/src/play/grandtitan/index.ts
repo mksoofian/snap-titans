@@ -116,6 +116,8 @@ export class GrandTitan {
   readonly group = new THREE.Group();
   readonly ready: Promise<boolean>;
   mesh: THREE.SkinnedMesh | null = null;
+  /** a light skinned version of the mesh (vertex clusters of 0.45 m, same bones) for the game's shadow pass */
+  shadowGeo: THREE.BufferGeometry | null = null;
   bones: Record<string, THREE.Bone> = {};
   pivots: Record<string, THREE.Vector3> = {};
   tris = 0;
@@ -339,8 +341,9 @@ export class GrandTitan {
       P['upperArmL.z'] = (P['upperArmL.z'] ?? 0) + 11 * wa; P['shield.y'] = (P['shield.y'] ?? 0) - 6 * wa;
       P['torso.y'] = (P['torso.y'] ?? 0) + 5 * wa * sw;
       P['torso.x'] += 4 * wa;
-      P['wingL.x'] = (P['wingL.x'] ?? 0) - 4 * wa * Math.abs(Math.cos(ph));
-      P['wingR.x'] = (P['wingR.x'] ?? 0) - 4 * wa * Math.abs(Math.cos(ph));
+      // blades swing back clear of the knees as they come back, with a little bounce per step
+      P['wingL.x'] = (P['wingL.x'] ?? 0) + wa * (12 + 3 * Math.abs(Math.cos(ph)));
+      P['wingR.x'] = (P['wingR.x'] ?? 0) + wa * (12 + 3 * Math.abs(Math.cos(ph)));
       P['head.y'] = (P['head.y'] ?? 0) - 3 * wa * sw;
     }
     // look at the aim
@@ -486,7 +489,7 @@ export class GrandTitan {
       'shoulderL', 'shoulderR', 'wingL', 'wingR', 'thighL', 'thighR', 'shinL', 'shinR', 'footL', 'footR'];
     for (const n of need) if (!this.bones[n]) { console.warn('[grand-titan] missing group', n); return false; }
     let map: THREE.Texture | null = null;
-    const geos: THREE.BufferGeometry[] = [];
+    const geos: THREE.BufferGeometry[] = [], lites: THREE.BufferGeometry[] = [];
     for (let bi = 0; bi < names.length; bi++) {
       const src = byName.get(names[bi]); if (!src) continue;
       let g = src.geometry.clone(); g.applyMatrix4(src.matrixWorld);
@@ -498,12 +501,15 @@ export class GrandTitan {
       g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
       g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
       geos.push(g);
+      lites.push(clusterLite(g, 0.45, bi));
       const sm = (Array.isArray(src.material) ? src.material[0] : src.material) as THREE.MeshStandardMaterial;
       if (!map && sm?.map) map = sm.map;
     }
     const geo = mergeGeometries(geos, false);
     if (!geo || !map) return false;
     for (const g of geos) g.dispose();
+    this.shadowGeo = mergeGeometries(lites, false);
+    for (const g of lites) g.dispose();
     map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 4;
     const mat = new ModelMaterial(map, this.cel);
     mat.sat.value = 1.1;
@@ -512,7 +518,8 @@ export class GrandTitan {
     for (const r of roots) mesh.add(r);
     mesh.updateMatrixWorld(true);
     mesh.bind(new THREE.Skeleton(list));
-    mesh.frustumCulled = false; // bones move the vertices far from the bind bounds (spin, overhead arm)
+    // culling: one generous sphere round the giant and its reach (bones move the vertices far from the bind bounds)
+    mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 13, 1), 25);
     this.mesh = mesh;
     this.group.add(mesh);
     this.tris = (geo.index ? geo.index.count : geo.attributes.position.count) / 3;
@@ -535,3 +542,33 @@ export class GrandTitan {
     return true;
   }
 }
+
+/** a light copy of one group's geometry for the shadow pass: vertices in the same `cell` (m) merge into their mean,
+ *  degenerate triangles drop out; every vertex on bone `bi` (UVs are not needed in the depth pass) */
+function clusterLite(src: THREE.BufferGeometry, cell: number, bi: number): THREE.BufferGeometry {
+  const pos = src.attributes.position, idx = src.index;
+  const key = new Map<string, number>(), remap = new Int32Array(pos.count), P: number[] = [], C: number[] = [];
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const k = `${Math.floor(x / cell)},${Math.floor(y / cell)},${Math.floor(z / cell)}`;
+    let j = key.get(k);
+    if (j === undefined) { j = C.length; key.set(k, j); P.push(0, 0, 0); C.push(0); }
+    P[j * 3] += x; P[j * 3 + 1] += y; P[j * 3 + 2] += z; C[j]++; remap[i] = j;
+  }
+  const out: number[] = [], n = idx ? idx.count : pos.count;
+  for (let t = 0; t < n; t += 3) {
+    const a = remap[idx ? idx.getX(t) : t], b = remap[idx ? idx.getX(t + 1) : t + 1], c = remap[idx ? idx.getX(t + 2) : t + 2];
+    if (a !== b && b !== c && a !== c) out.push(a, b, c);
+  }
+  const m = C.length, F = new Float32Array(m * 3), si = new Uint16Array(m * 4), sw = new Float32Array(m * 4);
+  for (let j = 0; j < m; j++) { F[j * 3] = P[j * 3] / C[j]; F[j * 3 + 1] = P[j * 3 + 1] / C[j]; F[j * 3 + 2] = P[j * 3 + 2] / C[j]; si[j * 4] = bi; sw[j * 4] = 1; }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(F, 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(m * 2), 2));
+  g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
+  g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
+  g.setIndex(out);
+  g.computeVertexNormals();
+  return g;
+}
+

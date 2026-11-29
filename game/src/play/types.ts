@@ -476,13 +476,16 @@ export interface FxCamLike {
    *  `duration` build-clock seconds) or 'titan' (around CHIMERA); hero() switches to the finished giant's hero shot */
   playCut?(kind: 'chimera' | 'titan', site: Site, duration: number): void;
   cutHero?(): void;
+  // ---- added 29 Nov (round 3 integrator: the Grand Titan in the game) ----
+  /** the chase camera for the 26 m Grand Titan (further back and higher, the pivot at its chest) */
+  chaseTitan?(root: THREE.Object3D): void;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
 // Game
 // ---------------------------------------------------------------------------------------------------------------
 export type Phase = 'start' | 'approach' | 'fight' | 'call' | 'build' | 'chimera' | 'strike' | 'win' | 'lose';
-export type GotoName = Phase | 'ready';
+export type GotoName = Phase | 'ready' | 'titan';
 
 export interface PlayState {
   phase: Phase;
@@ -751,6 +754,9 @@ export interface SwarmLike {
   onBite?: (id: MachineId, dmg: number, at: THREE.Vector3) => void;
   update(dt: number): void;
   reset(): void;
+  /** round 3 integrator: move every crawler within r of at out to the ring's edge (a cutscene forms a giant there);
+   *  returns how many moved */
+  clearArea?(at: THREE.Vector3, r: number): number;
 }
 export interface PlayCtx {
   embers?: EmberLike[];

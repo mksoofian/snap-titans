@@ -18,9 +18,9 @@ const NAME: Record<MachineId, string> = { KITSUNE: 'KITSUNE', BEHEMOTH: 'BEHEMOT
 export const KID_COL: Record<string, string> = { KITSUNE: '#4f86ff', BEHEMOTH: '#ff4561', LADON: '#2fd08f', PHOENIX: '#ffc928', ASPIDOCHELONE: '#a77bff', CHIMERA: '#36d6ff' };
 
 /** what each action's button shows on keys + mouse and on a pad */
-const KEY: Record<string, string> = { fire: 'CLICK', special: 'R-CLICK', form: 'V', switch: 'Q / E', call: 'ENTER', brace: 'SHIFT', move: 'W A S D', hop: 'SPACE' };
-const PAD: Record<string, string> = { fire: 'RT', special: 'LT', form: 'L3', switch: 'LB / RB', call: 'Y', brace: 'B', move: 'L-STICK', hop: 'A' };
-const PAD_CLS: Record<string, string> = { call: 'py', brace: 'pb', hop: 'pa' };
+const KEY: Record<string, string> = { fire: 'CLICK', special: 'R-CLICK', form: 'V', switch: 'Q / E', call: 'ENTER', brace: 'SHIFT', move: 'W A S D', hop: 'SPACE', grab: 'F' };
+const PAD: Record<string, string> = { fire: 'RT', special: 'LT', form: 'L3', switch: 'LB / RB', call: 'Y', brace: 'B', move: 'L-STICK', hop: 'A', grab: 'X' };
+const PAD_CLS: Record<string, string> = { call: 'py', brace: 'pb', hop: 'pa', grab: 'px' };
 
 const I = (d: string): string => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
 export const ICON: Record<string, string> = {
@@ -86,7 +86,8 @@ export const KID_CSS = `
 #hud .k-b.ready { animation:kpop .35s ease-out; }
 #hud .k-k { display:inline-block; font-size:.72em; line-height:1.2; padding:.08em .45em; border-radius:.5em; background:var(--ink); color:#fff; white-space:nowrap; }
 #hud .k-k.pad { border-radius:1em; min-width:1.6em; text-align:center; }
-#hud .k-k.py { background:#e8b400; color:var(--ink); } #hud .k-k.pb { background:#e8394f; } #hud .k-k.pa { background:#2fb35a; }
+#hud .k-k.py { background:#e8b400; color:var(--ink); } #hud .k-k.pb { background:#e8394f; } #hud .k-k.pa { background:#2fb35a; } #hud .k-k.px { background:#2a7bff; }
+#hud.kid .name h1 { white-space:nowrap; letter-spacing:.16em; }
 #hud .k-goal .k-k, #hud .k-up .k-k, #hud .k-tip .k-k { font-size:.62em; }
 #hud .k-b .k-k { position:absolute; top:.35em; right:.35em; font-size:.62em; }
 #hud .k-tip { position:absolute; left:50%; top:4.6em; transform:translateX(-50%); display:flex; align-items:center; gap:.6em; padding:.45em 1.1em; font-size:1.3em; white-space:nowrap; opacity:0; background:#eaf6ff; }
@@ -160,8 +161,8 @@ export function createKidHud(ctx: PlayCtx, root: HTMLElement): KidHud {
   <div class="k-mon kp"><div class="k-mh">${ICON.monster}<span class="k-mn">RIDGEBACK</span><span class="k-cnt"></span></div><div class="k-mbar"><i></i></div><div class="k-now">HIT IT NOW!</div></div>
   <div class="k-down kp"><div class="k-ring"></div><div>Getting back up!</div></div>
   <div class="k-tip kp"><span class="k-ic"></span><span class="k-tt"></span><span class="k-tk"></span></div>
-  <div class="k-bottom"><div class="k-pow kp">${ICON.star}<span class="k-pl">TEAM POWER</span><div class="k-pbar"><i></i></div></div>
-    <div class="k-up kp">${ICON.star}<span>TEAM UP!</span><span class="k-uk"></span></div><div class="k-btns"></div></div>`;
+  <div class="k-bottom"><div class="k-pow kp"><span class="k-pi">${ICON.star}</span><span class="k-pl">TEAM POWER</span><div class="k-pbar"><i></i></div></div>
+    <div class="k-up kp"><span class="k-ui">${ICON.star}</span><span class="k-ut">TEAM UP!</span><span class="k-uk"></span></div><div class="k-btns"></div></div>`;
   root.appendChild(ui);
   const q = <T extends HTMLElement = HTMLElement>(s: string): T => ui.querySelector(s) as T;
   const el = {
@@ -169,6 +170,7 @@ export function createKidHud(ctx: PlayCtx, root: HTMLElement): KidHud {
     goal: q('.k-goal'), gt: q('.k-gt'), gk: q('.k-gk'), mon: q('.k-mon'), mn: q('.k-mn'), cnt: q('.k-cnt'), mbi: q('.k-mbar i'),
     down: q('.k-down'), ring: q('.k-ring'), tip: q('.k-tip'), tic: q('.k-tip .k-ic'), tt: q('.k-tt'), tk: q('.k-tk'),
     mk: q('.k-mk'), edge: q('.k-edge'), pow: q('.k-pow'), pbi: q('.k-pbar i'), up: q('.k-up'), uk: q('.k-uk'), btns: q('.k-btns'), bottom: q('.k-bottom'),
+    pl: q('.k-pl'), pi: q('.k-pi'), ut: q('.k-ut'), ui: q('.k-ui'),
   };
   const dots = UNIT_ORDER.map(() => { const d = document.createElement('span'); d.className = 'k-dot'; el.team.appendChild(d); return d; });
   const btns = Array.from({ length: 4 }, () => {
@@ -285,6 +287,7 @@ export function createKidHud(ctx: PlayCtx, root: HTMLElement): KidHud {
       if (vehicles) {
         txt(el.nm, NAME[s.active]);
         sty(el.chip, 'background', KID_COL[s.active]);
+        html(el.chip, ICON.robot);
         const k = me.disabled ? 0 : me.hp / me.maxHp;
         sty(el.hpi, 'width', pct(k)); cls(el.hp, 'mid', k < 0.6 && k >= 0.3); cls(el.hp, 'low', k < 0.3);
         show(el.team, true, 'flex');
@@ -297,9 +300,11 @@ export function createKidHud(ctx: PlayCtx, root: HTMLElement): KidHud {
           cls(d, 'kdn', units[id].disabled);
         }
       } else if (chim) {
-        txt(el.nm, INFO.titan.on ? 'GRAND TITAN' : 'CHIMERA');
-        sty(el.chip, 'background', KID_COL.CHIMERA);
-        const k = Math.max(0, ctx.chimera.integrity) / (ctx.chimera.maxIntegrity ?? 300);
+        const T = INFO.titan.on;
+        txt(el.nm, T ? 'GRAND TITAN' : 'CHIMERA');
+        sty(el.chip, 'background', T ? '#ffb800' : KID_COL.CHIMERA);
+        html(el.chip, T ? ICON.titan : ICON.robot);
+        const k = T ? Math.max(0, INFO.titan.hp) / Math.max(1, INFO.titan.max) : Math.max(0, ctx.chimera.integrity) / (ctx.chimera.maxIntegrity ?? 300);
         sty(el.hpi, 'width', pct(k)); cls(el.hp, 'mid', k < 0.6 && k >= 0.3); cls(el.hp, 'low', k < 0.3);
         show(el.team, false);
       }
@@ -324,11 +329,18 @@ export function createKidHud(ctx: PlayCtx, root: HTMLElement): KidHud {
       }
       // ---- bottom: TEAM POWER, TEAM UP, the buttons
       show(el.bottom, (vehicles || chim) && !lost, 'flex');
-      const full = vehicles && s.link >= 1 && !INFO.noChimera;
-      show(el.pow, vehicles && !full, 'flex');
-      sty(el.pbi, 'width', pct(s.link));
-      show(el.up, full, 'flex');
-      if (full) html(el.uk, glyph('call', pad));
+      // the meter under the goal: TEAM POWER in the vehicles; as CHIMERA the GRAND TITAN meter (round 3); as the giant
+      // the FINISHER meter. Full, it becomes one big button
+      const T = INFO.titan, titanMeter = chim && T.present && !T.on, finMeter = chim && T.on;
+      const meter = vehicles ? s.link : titanMeter ? T.meter : finMeter ? T.fin : 0;
+      const full = vehicles ? s.link >= 1 && !INFO.noChimera : titanMeter ? T.meter >= 1 : finMeter ? T.finReady : false;
+      const hasMeter = vehicles || titanMeter || finMeter;
+      show(el.pow, hasMeter && !full, 'flex');
+      sty(el.pbi, 'width', pct(meter));
+      txt(el.pl, vehicles ? 'TEAM POWER' : titanMeter ? 'TITAN POWER' : 'FINISHER');
+      html(el.pi, vehicles ? ICON.star : ICON.titan);
+      show(el.up, hasMeter && full, 'flex');
+      if (full) { html(el.uk, glyph('call', pad)); txt(el.ut, vehicles ? 'TEAM UP!' : titanMeter ? 'GRAND TITAN!' : 'FINISHER!'); html(el.ui, vehicles ? ICON.star : ICON.titan); }
       let n = 0;
       if (vehicles) {
         const F = INFO.forms[s.active], st = !!F && F.k > 0.5;
@@ -339,13 +351,18 @@ export function createKidHud(ctx: PlayCtx, root: HTMLElement): KidHud {
         button(n++, 'special', st ? 'PUNCH' : 'POWER', 'special', pw, st && F.melee >= 0, me.disabled, col);
         button(n++, st ? 'drive' : 'stand', st ? 'DRIVE' : 'STAND UP', 'form', 1, false, me.disabled, col);
         button(n++, 'switch', 'SWITCH', 'switch', 1, false, false, col);
+      } else if (chim && T.on) {
+        // round 3: the GRAND TITAN's four big buttons
+        const col = '#ff9f1c', fire = ctx.controls ? ctx.controls.down('fire') : false, act = T.act;
+        button(n++, 'fire', 'FIRE', 'fire', 1, fire || act === 'ranged', false, col);
+        button(n++, 'special', 'PUNCH', 'special', act === 'punch' || act === 'bash' || act === 'finisher' || act === 'slash' ? 0.35 : 1, act === 'punch' || act === 'bash', false, col);
+        button(n++, 'star', 'POWER', 'grab', 1 - T.power / Math.max(0.1, T.powerMax), act === 'slash', false, col);
+        button(n++, 'brace', 'GUARD', 'brace', 1, T.guard, false, col);
       } else if (chim) {
         const col = KID_COL.CHIMERA, fire = ctx.controls ? ctx.controls.down('fire') : false;
         button(n++, 'fire', 'FIRE', 'fire', 1, fire, false, col);
         button(n++, 'special', 'POWER', 'special', 1 - INFO.kidPower / INFO.kidPowerMax, ctx.chimera.charging, false, col);
         button(n++, 'brace', 'GUARD', 'brace', INFO.kidGuardOn > 0 ? 1 : 1 - INFO.kidGuardCd / INFO.kidGuardMax, INFO.kidGuardOn > 0, false, col);
-        // the Grand Titan's prompt, only while its model is present
-        if (INFO.titan.present && !INFO.titan.on && ph === 'chimera') button(n++, 'titan', 'TITAN', 'form', 1, false, false, '#ffb800');
       }
       for (let i = n; i < btns.length; i++) show(btns[i].b, false);
       // ---- my robot is down: it gets back up by itself

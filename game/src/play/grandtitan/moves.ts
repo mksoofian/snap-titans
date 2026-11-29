@@ -116,9 +116,9 @@ export const MOVES: Record<MoveName, MoveSpec> = {
     hits: [{ t: 2.25, from: 'claw', shape: 'quake', radius: 24, power: 3, stagger: 3 }],
     keys: [
       [0, {}],
-      [0.7, { 'wingL.z': 60, 'wingR.z': -60, 'wingL.y': 28, 'wingR.y': -28, 'head.x': -14, 'torso.x': -6, 'glow': 0.7,
+      [0.7, { 'wingL.z': 80, 'wingR.z': -80, 'wingL.y': 30, 'wingR.y': -30, 'head.x': -14, 'torso.x': -6, 'glow': 0.7,
         'upperArmR.x': -40, 'upperArmR.z': -30, 'forearmR.x': -50, 'upperArmL.x': -20, 'forearmL.x': -30, 'shield.y': -20 }],
-      [1.7, { 'wingL.z': 60, 'wingR.z': -60, 'wingL.y': 28, 'wingR.y': -28, 'head.x': -16, 'torso.x': -10, 'glow': 1,
+      [1.7, { 'wingL.z': 80, 'wingR.z': -80, 'wingL.y': 30, 'wingR.y': -30, 'head.x': -16, 'torso.x': -10, 'glow': 1,
         'upperArmR.x': -142, 'upperArmR.z': -14, 'forearmR.x': -18, 'handR.x': -10, 'dragon.z': 25, 'upperArmL.x': -22,
         'upperArmL.z': 10, 'forearmL.x': -34, 'shield.y': -24, 'crouch': -0.2 }],
       [2.25, { 'wingL.z': 60, 'wingR.z': -60, 'wingL.y': 28, 'wingR.y': -28, 'head.x': 16, 'torso.x': 30, 'glow': 1,

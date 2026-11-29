@@ -3,7 +3,7 @@
  * giant's start), mouse = aim point on the ground, 1 punch, 2 bash, 3 slash, 4 ranged, 5 finisher, hold G guard,
  * T cutscene (transform 0..1 over 3.6 s), V next view.
  * URL flags (stills; every flag also works through __tv.set({...})):
- *   view=front|back|sideL|sideR|threeq|low|top|far|feet|chest     camera, fixed to the giant's facing
+ *   view=front|back|sideL|sideR|threeq|low|top|far|feet|chest|backclose|sideclose     camera, fixed to the giant's facing
  *   act=punch|bash|slash|ranged|finisher  &at=hit|<s>   play the move and step the real update to its (first) hit
  *   guard=1                                             hold the guard (steps 0.6 s)
  *   walk=<s>                                            walk forward at full speed for s seconds (stops mid-stride)
@@ -98,7 +98,7 @@ async function lineUp(): Promise<void> {
 const VIEWS: Record<string, [number, number, number, number]> = {
   // [right-of-facing, up, ahead, look-at height]
   front: [0, 14, 78, 13], back: [0, 14, -78, 13], sideL: [78, 14, 0, 13], sideR: [-78, 14, 0, 13],
-  threeq: [48, 24, 60, 12], low: [22, 4, 44, 15], feet: [14, 6, 24, 3.5], chest: [10, 20, 30, 18], top: [0.01, 110, 0.01, 0], far: [70, 40, 130, 10],
+  threeq: [48, 24, 60, 12], low: [22, 4, 44, 15], feet: [14, 6, 24, 3.5], chest: [10, 20, 30, 18], backclose: [-14, 20, -36, 15], sideclose: [-40, 18, -6, 15], top: [0.01, 110, 0.01, 0], far: [70, 40, 130, 10],
 };
 let view = q.get('view') ?? 'threeq';
 function placeCam(): void {
@@ -252,7 +252,7 @@ function loop(now: number): void {
   set({ view, act: (q.get('act') as MoveName) ?? undefined, at: q.get('at') ?? undefined, guard: q.get('guard') === '1',
     walk: q.has('walk') ? Number(q.get('walk')) : undefined, cut: q.has('cut') ? Number(q.get('cut')) : undefined,
     pose: q.get('pose') ?? undefined, aim: aim ? aim.split(',').map(Number) : undefined });
-  window.__tv = { titan, set, sheet, clash: () => clash(), setClash: (o: SetOpts) => { set(o); return clash(); }, step: (s: number) => { step(s); render(); return infoText(); }, render, info: infoText };
+  window.__tv = { titan, set, sheet, contacts: (o: SetOpts = {}) => { set(o); return [...contacts()].map(([k, n]) => `${k} ${n}`).join(', '); }, clash: () => clash(), setClash: (o: SetOpts) => { set(o); return clash(); }, step: (s: number) => { step(s); render(); return infoText(); }, render, info: infoText };
   window.__ready = true;
   live = !hasStill && q.get('manual') !== '1';
   if (live) requestAnimationFrame(loop);

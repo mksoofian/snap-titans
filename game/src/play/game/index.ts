@@ -14,7 +14,7 @@
  */
 import * as THREE from 'three';
 import { LEVEL, UNIT_ORDER, type EmberLike, type EmberTune, type WeaponKind, type GameLike, type GotoName, type LevelSolid, type MachineId, type MachineUnit, type Phase, type PlayCtx, type PlayState, type Site } from '../types';
-import { ARMS, CHIMERA_ROW, DRUM, GRAPPLE, FIGHT, GRAVITY, HANDLING, HOP_COOLDOWN, KEY_NAMES, KID, kidWave, RULES, SLOTS, SPECIAL, SPEED, WEAPON } from './rules';
+import { ARMS, CHIMERA_ROW, DRUM, GRAPPLE, FIGHT, GRAVITY, HANDLING, HOP_COOLDOWN, KEY_NAMES, KID, kidWave, RULES, SLOTS, SPECIAL, SPEED, TITAN, WEAPON } from './rules';
 import { createBoxTarget, createWeapons, emberTarget, WEAPON_SPECS, type FireOpts, type HookInfo, type WeaponHit, type WeaponTarget } from '../weapons';
 import { botTick } from './bot';
 import { bodySeg, fitBodies, rectDepth, segSeg } from './bodies';
@@ -23,9 +23,11 @@ import { buildGrid, findPath } from './nav';
 import { resolveAim } from '../input/aim';
 import { CHIMERA_WEAPONS, MACHINE_WEAPONS, SIGHTS, STAND_WEAPONS } from '../ui/sights';
 import { MELEE } from '../machines/forms';
+import { TEEN_SPOTS } from '../machines/whole';
 import { keyName, type PromptAction } from '../ui/prompts';
 import { GRAND_TITAN_URL, TEEN } from '../cast';
-import { createGrandTitan } from './titan';
+import { createGrandTitan, TITAN_FACE } from './titan';
+import type { TitanEvent } from '../grandtitan';
 
 const wrap = (a: number): number => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
 const clamp = (x: number, a: number, b: number): number => Math.max(a, Math.min(b, x));
@@ -181,7 +183,8 @@ export function createGame(ctx: PlayCtx): GameLike {
     teamup: ['Team up into one giant robot!', 'call'],
     chim: ['FIRE to blast, POWER to smash!', 'special'],
     guard: ['GUARD blocks big hits!', 'brace'],
-    titan: ['Become the GRAND TITAN!', 'form'],
+    titan: ['Become the GRAND TITAN!', 'call'],
+    titanplay: ['FIRE, PUNCH and POWER smash it!', 'special'],
   };
   let tipGap = 0;
   function kidTip(key: string): void {
@@ -224,13 +227,27 @@ export function createGame(ctx: PlayCtx): GameLike {
   // hop) skips to the end state. main.ts reads game.frozen to skip the slow-mo and hit-stop.
   const cut = { on: false, kind: 'chimera' as 'chimera' | 'titan', t: 0, stage: 'build' as 'build' | 'hero', heroT: 0 };
   /** hero pose hold after the build (s), presses ignored for the first CUT_SKIP_AFTER s, the titan cutscene length (s) */
-  const CUT_HERO = 1.5, CUT_SKIP_AFTER = 0.25, TITAN_LEN = 3.6;
+  const CUT_HERO = 1.5, CUT_SKIP_AFTER = 0.25, TITAN_LEN = 5.4;
+  /** round 3: the titan cutscene's beats (s): CHIMERA rears and flashes, the five colours burst, the giant swaps in
+   *  under the flash and rises, the hero pose and its name card */
+  const TCUT = { burst: 1.2, swap: 2.2, hero: 4.4 } as const;
   /** Embers standing in the build area are hidden for the cutscene (and while they dive away after it) */
   const hiddenE: EmberLike[] = [];
   /** the Grand Titan hook (titan.ts): TEEN only; inert while assets/play/teen/grand-titan.glb is missing */
   const titan = TEEN ? createGrandTitan(ctx, ctx.flags.get('titanurl') ?? GRAND_TITAN_URL) : null;
   let titanOn = false;
   void titan?.ready.then((ok) => { INFO.titan.present = ok; });
+  /** round 3: the titan stage. tmeter: the second meter (fills as CHIMERA fights, keeps its progress between calls) */
+  let tmeter = 0;
+  const TT = { hp: TITAN.hp as number, power: 0, fin: 0, punchI: 0, turnT: 0, splitT: -1, at: new THREE.Vector3(), yaw: 0, fx: 0 };
+  /** tests and stills: the titan stage's state and the giant (window.__titan) */
+  (globalThis as unknown as { __titan?: unknown }).__titan = { TT, get titan() { return titan; }, fill() { tmeter = 1; INFO.titan.meter = 1; } };
+  if (titan) {
+    titan.gt.on('hit', (e) => titanHit(e));
+    titan.gt.on('fire', (e) => titanBolt(e));
+    titan.gt.on('footfall', (e) => titanStep(e.at));
+    titan.gt.on('guard', (e) => { if (e.on && titanOn) { titan.gt.point('shieldFace', v3); ctx.fx.glint(v3, { size: 8, color: 0xcfc4ff, intensity: 3, life: 0.25 }); ctx.fx.ring(v3, { radius: 9, color: 0xa585ff, life: 0.45, intensity: 2.2 }); ctx.cue('pl.shell'); } });
+  }
   /** R16 (TEEN): a machine mid form change (vehicle <-> standing, about 1 s) takes no damage */
   function formChanging(id: MachineId): boolean {
     const busy = machines.formBusy?.(id) ?? 0, k = machines.formK?.(id) ?? 0;
@@ -271,6 +288,8 @@ export function createGame(ctx: PlayCtx): GameLike {
         // horde owner: a wreck between the blast and the machine is cover
         if (d <= radius) {
           damageUnit(u, behindWreck(at, u.root.position) ? amount * 0.35 : amount, at);
+          // round 3 (TEEN): a machine mid form change is not shoved either (it shrugs the whole hit off)
+          if (TEEN && formChanging(id)) continue;
           // R13: the blast throws a machine back; a standing one plants its feet and goes a third as far
           const k = (1 - d / Math.max(1, radius)) * STAND.throwV * (standK(id) > 0.5 ? STAND.throwK : 1) / Math.max(1, d);
           kb[id].x += (u.root.position.x - at.x) * k; kb[id].z += (u.root.position.z - at.z) * k;
@@ -279,7 +298,7 @@ export function createGame(ctx: PlayCtx): GameLike {
     } else if ((phase === 'chimera' || phase === 'strike') && chimera.active) {
       // chimera owner (R9): it fights CHIMERA as an equal (x vsChimera); guard and brace halve; unbraced = knock-back
       const d = Math.hypot(chimera.pos.x - at.x, chimera.pos.z - at.z);
-      if (d <= radius + 8) hurtChimera(amount * (TEEN ? KID.vsChimera : GRAPPLE.vsChimera), at, true);
+      if (d <= radius + (titanOn ? 11 : 8)) hurtChimera(amount * (TEEN ? KID.vsChimera : GRAPPLE.vsChimera), at, true);
     }
   }
   /** a wreck lies across the line from a to b (cover) */
@@ -328,7 +347,9 @@ export function createGame(ctx: PlayCtx): GameLike {
     const fightPh = phase === 'approach' || phase === 'fight' || phase === 'call';
     // horde: LINK empties at the call and fills again from damage, also while CHIMERA fights (at half rate)
     const LD = TEEN ? KID.linkDamage : RULES.linkDamage;
-    if (phase === 'chimera') link = Math.min(1, link + (amount / LD) * 0.5);
+    // round 3 (TEEN): as CHIMERA the damage fills the GRAND TITAN meter instead; as the titan, the finisher meter
+    if (phase === 'chimera' && TEEN && titan?.present) { if (titanOn) TT.fin = Math.min(1, TT.fin + amount / TITAN.finDamage); else tmeter = Math.min(1, tmeter + amount / KID.titanDamage); }
+    else if (phase === 'chimera') link = Math.min(1, link + (amount / LD) * 0.5);
     if (fightPh) {
       link = Math.min(1, link + (amount / LD) * (open ? 2 : 1));
       if (link >= 1 && !linkFull) {
@@ -425,7 +446,9 @@ export function createGame(ctx: PlayCtx): GameLike {
       case 'BEHEMOTH': {
         // the two stack mortars, side by side
         const c = Math.cos(u.yaw), sn = Math.sin(u.yaw);
-        for (let i = -1; i <= 1; i += 2) { m1.set(m0.x + c * 0.9 * i, m0.y, m0.z - sn * 0.9 * i); weapons.fire('mortar', m1, aimIn, u.id, o); }
+        // round 3: the teen dump truck's two exhaust stacks sit 0.96 m apart (whole.ts TEEN_SPOTS)
+        const pr = TEEN && machines.wholeShown?.('BEHEMOTH') ? TEEN_SPOTS.BEHEMOTH.pair ?? 0.9 : 0.9;
+        for (let i = -1; i <= 1; i += 2) { m1.set(m0.x + c * pr * i, m0.y, m0.z - sn * pr * i); weapons.fire('mortar', m1, aimIn, u.id, o); }
         break;
       }
       case 'LADON': {
@@ -1207,7 +1230,7 @@ export function createGame(ctx: PlayCtx): GameLike {
     if (mag > 0.08) u.yaw = wrap(u.yaw + clamp(diff, -tr * dt, tr * dt));
     u.root.position.x += Math.sin(u.yaw) * u.speed * dt;
     u.root.position.z += Math.cos(u.yaw) * u.speed * dt;
-    if (controls.hit('hop') && hopCd[u.id] <= 0 && INFO.hop[u.id] <= 0) { hopV[u.id] = h.hop; hopCd[u.id] = HOP_COOLDOWN; events.emit('ui', { kind: 'tick' }); }
+    if (!TEEN && controls.hit('hop') && hopCd[u.id] <= 0 && INFO.hop[u.id] <= 0) { hopV[u.id] = h.hop; hopCd[u.id] = HOP_COOLDOWN; events.emit('ui', { kind: 'tick' }); }
     if (sk > 0) {
       // R13 standing: fire = the alternate attack (the Phoenix's lance charges while held, fires on release), special = melee
       if (u.id === 'PHOENIX' && TEEN) {
@@ -1267,6 +1290,8 @@ export function createGame(ctx: PlayCtx): GameLike {
     }
     for (const id of UNIT_ORDER) { downT[id] = 0; INFO.kidDown[id] = 0; }
     kidHook.t = 0; kidHook.id = 0; tipGap = 0;
+    tmeter = 0; TT.hp = TITAN.hp; TT.power = 0; TT.fin = 0; TT.splitT = -1; INFO.titan.meter = 0; chimera.root.rotation.x = 0;
+    for (const m of weapons.meshes) m.visible = true;
     // horde: wave 1, the taught first kill
     H.wave = 1; H.cleared = 0; H.kills = 0; H.queue = 0; H.cap = 1; H.inWave = true; H.breather = 0; H.firstKill = 0; H.spawnT = 0;
     H.pendingSwarm = 0; H.charge = 0; H.splits = 0; H.spawnIdx = 0; H.endTime = 0; H.best = readBest(); heldE = null; strikeE = null;
@@ -1627,6 +1652,8 @@ export function createGame(ctx: PlayCtx): GameLike {
       if (!live(e) || !e.root.visible) continue;
       if (Math.hypot(e.pos.x - site.pos.x, e.pos.z - site.pos.z) < ctx.planInfo.site.radius + 8) { e.root.visible = false; hiddenE.push(e); }
     }
+    // round 3: Scuttlers standing in the build area step out of it (they clipped into the forming beast)
+    swarm.clearArea?.(site.pos, ctx.planInfo.site.radius + 10);
     INFO.guardT = 0; INFO.guardCd = 0; INFO.perfectT = 0; INFO.buildIntegrity = 300; INFO.tellHits = 0; tellCancelled = false;
     skipArmed = false; INFO.skipHold = 0; shellT = 0; aim.lockOn = false;
     ctx.fx.post.flash(1, 0xffffff, 2.5);
@@ -1638,6 +1665,8 @@ export function createGame(ctx: PlayCtx): GameLike {
   }
   function beginCut(kind: 'chimera' | 'titan'): void {
     cut.on = true; cut.kind = kind; cut.t = 0; cut.stage = 'build'; cut.heroT = 0;
+    // round 3: frozen fireballs, tracers and smoke would hang in the shots: the weapons module is hidden until play
+    for (const m of weapons.meshes) m.visible = false;
     const C = INFO.cut; C.on = true; C.kind = kind; C.t = 0; C.stage = 'build'; C.skipped = false;
     say('', 0);
     events.emit('cut.start', { kind, at: kind === 'chimera' ? site.pos : chimera.pos });
@@ -1657,20 +1686,79 @@ export function createGame(ctx: PlayCtx): GameLike {
     }
   }
   function startCutTitan(): void {
-    INFO.titan.calls++;
+    if (!titan) return;
+    INFO.titan.calls++; tmeter = 0; INFO.titan.meter = 0;
+    TT.at.copy(chimera.pos); TT.at.y = level.groundY(TT.at.x, TT.at.z); TT.yaw = TITAN_FACE.yaw; TT.fx = 0;
+    chimera.guard?.(false);
+    // the beast turns to face the cutscene camera (a hard cut hides it); the giant forms facing the same way
+    chimera.yaw = TT.yaw; chimera.root.rotation.y = TT.yaw;
+    // nothing may stand inside the giant as it forms: monsters near the spot are hidden (they dive away after it),
+    // crawlers step out of the ring
+    hiddenE.length = 0;
+    for (const e of embers) {
+      if (!live(e) || !e.root.visible) continue;
+      if (Math.hypot(e.pos.x - TT.at.x, e.pos.z - TT.at.z) < 46) { e.root.visible = false; hiddenE.push(e); }
+    }
+    swarm.clearArea?.(TT.at, 34);
     beginCut('titan');
     if (fxcam.playCut) fxcam.playCut('titan', site, TITAN_LEN);
   }
+  /** the five machine colours (Kitsune blue, Behemoth red, Ladon green, Phoenix gold, Aspidochelone violet) */
+  const FIVE = [0x5a8cff, 0xe03a4e, 0x3fd497, 0xffd640, 0xa585ff];
+  /** round 3: the titan cutscene (frozen world, about 5.4 s, skippable): CHIMERA rears up and flashes, a burst of light
+   *  in the five machine colours, the giant rises through it (folded, then up) into the hero pose with its wings spread,
+   *  the name card. The giant forms facing the camera, which looks east over the harbour. */
   function titanCutTick(dt: number, skip: boolean): void {
-    const k = skip ? 1 : Math.min(1, cut.t / TITAN_LEN);
-    chimera.update(dt, { move: 0, turn: 0 });
-    titan?.transform(k, chimera.pos, chimera.yaw);
-    chimera.root.visible = k < 0.5;
-    if (cut.stage === 'build' && k >= 0.5) {
-      cut.stage = 'hero'; INFO.cut.stage = 'hero';
-      if (!skip) { events.emit('cut.hero', { kind: 'titan', at: chimera.pos }); fxcam.cutHero?.(); hud.nameCard?.('GRAND TITAN', 'five machines, one giant', 2.4); }
+    if (!titan) { endCut(skip); return; }
+    const t = skip ? TITAN_LEN : cut.t, fx = ctx.fx, A = TT.at;
+    const beat = (at: number): boolean => { if (TT.fx < at * 100 && t >= at) { TT.fx = at * 100; return !skip; } return false; };
+    if (t < TCUT.swap) {
+      chimera.update(dt, { move: 0, turn: 0 });
+      // it rears up (front end up on the hind feet), shaking, and flashes twice
+      const r = smooth(t / 0.7);
+      chimera.root.rotation.x = -0.32 * r + 0.02 * Math.sin(t * 40) * r;
+      chimera.root.position.y = A.y + 4.2 * r;
+      titan.transform(0.3, A, TT.yaw);
+      for (const fl of [0.35, 0.85]) if (beat(fl)) {
+        fx.post.flash(0.16, 0xeaf4ff, 5);
+        chimera.headPos(v1); fx.glint(v1, { size: 16, color: 0xffffff, intensity: 4, life: 0.25 });
+        fx.ring(v1, { radius: 14, color: 0xcfe4ff, life: 0.5, width: 2, intensity: 2.6 });
+        ctx.cue('stab', { gain: 0.7 });
+      }
+      // the five colours burst out of it, one after another, as tall columns of light round the beast
+      for (let i = 0; i < 5; i++) if (beat(TCUT.burst + i * 0.17)) {
+        const a = TT.yaw + (i - 2) * 1.0, c = FIVE[i];
+        v1.set(A.x + Math.sin(a) * 13, A.y, A.z + Math.cos(a) * 13);
+        fx.ring(v1, { ground: true, radius: 14, color: c, life: 1.0, width: 3.5, intensity: 3.5 });
+        for (let h = 0; h < 8; h++) { v2.set(v1.x, v1.y + 2 + h * 4, v1.z); fx.glint(v2, { size: 14 - h, color: c, intensity: 4.5, life: 0.7 + h * 0.06 }); }
+        v2.set(v1.x, v1.y + 10, v1.z); fx.light(v2, { color: c, intensity: 300, range: 70, life: 0.9 });
+        fx.sparks(v1, v3.set(0, 1, 0), { count: 70, speed: 40, spread: 0.35, size: 0.45, life: 1.0, color: c, color2: 0xffffff });
+        fx.ring(v2.set(v1.x, v1.y + 16, v1.z), { radius: 8, color: c, life: 0.6, width: 2, intensity: 3.5 });
+        ctx.cue('lock', { size: 1 });
+      }
+    } else {
+      if (beat(TCUT.swap)) {
+        // the swap, under a warm flash: CHIMERA gone, the giant crouched in a ring of the five colours
+        fx.post.flash(0.55, 0xfff4dc, 3);
+        for (let i = 0; i < 5; i++) fx.ring(A, { ground: true, radius: 18 + i * 7, color: FIVE[i], life: 1.1, width: 3, intensity: 3 });
+        v1.set(A.x, A.y + 10, A.z); fx.light(v1, { color: 0xffffff, intensity: 260, range: 80, life: 0.8 });
+        ctx.cue('surge', { dur: 1.4, gain: 0.9 });
+      }
+      chimera.root.visible = false; chimera.root.rotation.x = 0;
+      const k = 0.5 + 0.5 * clamp((t - TCUT.swap) / (TCUT.hero - TCUT.swap), 0, 1);
+      titan.transform(k, A, TT.yaw);
+      // the light the giant rises through: colour sparks streaming up its body
+      if (!skip && t < TCUT.hero && Math.floor(t * 12) !== Math.floor((t - dt) * 12)) {
+        const i = Math.floor(t * 12) % 5, a = t * 7 + i * 1.3, rr = 4 + (i % 3) * 2;
+        v1.set(A.x + Math.sin(a) * rr, A.y + 2 + (k - 0.5) * 40, A.z + Math.cos(a) * rr);
+        fx.glint(v1, { size: 5, color: FIVE[i], intensity: 4, life: 0.4 });
+      }
+      if (t >= TCUT.hero && cut.stage !== 'hero') {
+        cut.stage = 'hero'; INFO.cut.stage = 'hero';
+        if (!skip) { events.emit('cut.hero', { kind: 'titan', at: A }); fxcam.cutHero?.(); hud.nameCard?.('GRAND TITAN', 'five machines, one giant', 2.4); }
+      }
     }
-    if (k >= 1) endCut(skip);
+    if (t >= TITAN_LEN) endCut(skip);
   }
   function endCut(skipped: boolean): void {
     const kind = cut.kind, len = cut.t;
@@ -1683,16 +1771,17 @@ export function createGame(ctx: PlayCtx): GameLike {
       for (const e of embers) if (live(e)) e.setMode('chimera', site.pos);
       H.charge = 1; biteDone = false;
     } else if (titan) {
-      titanOn = true; INFO.titan.on = true;
-      titan.begin(chimera.pos, chimera.yaw);
-      chimera.root.visible = false;
+      if (skipped) ctx.fx.post.flash(0.8, 0xffffff, 2.5);
+      startTitan();
     }
-    fxcam.chase(chimera.root, 'chimera');
+    for (const m of weapons.meshes) m.visible = true;
+    if (kind === 'titan' && titan && titanOn) { if (fxcam.chaseTitan) fxcam.chaseTitan(titan.root); else fxcam.chase(titan.root, 'chimera'); }
+    else fxcam.chase(chimera.root, 'chimera');
     events.emit('cut.end', { kind, skipped, seconds: len });
   }
   function endTitan(): void {
     if (!titanOn) return;
-    titanOn = false; INFO.titan.on = false;
+    titanOn = false; INFO.titan.on = false; INFO.titan.act = ''; INFO.titan.guard = false;
     titan?.end();
   }
   /** one tick while a cutscene plays: pause and restart still work; everything else stands still */
@@ -1826,6 +1915,7 @@ export function createGame(ctx: PlayCtx): GameLike {
   }
   function onKill(e: EmberLike): void {
     H.kills++; INFO.kills = H.kills;
+    if (titanOn) INFO.titan.kills++;
     if (chimera.active) { CH.killAt.push(CH.fightT); if (holdE === e) releaseHold('dead'); }
     if (H.wave <= 1 && H.kills === 1) { H.firstKill = 3; hud.banner?.(TEEN ? 'YOU DID IT!' : 'FIRST KILL', TEEN ? 'more monsters are coming' : 'more are coming', 3); }
     if (tow.on && tow.ember === e) { weapons.release(tow.id); tow.on = false; }
@@ -2001,6 +2091,7 @@ export function createGame(ctx: PlayCtx): GameLike {
   /** every hit on CHIMERA: shell guard and brace halve it; unbraced heavy hits knock it back */
   function hurtChimera(amount: number, at: THREE.Vector3, knock: boolean): void {
     if (amount <= 0 || cut.on) return;
+    if (titanOn) { hurtTitan(amount, at); return; } // round 3: the giant has its own health
     let a = amount;
     if (CH.on[GUARD_I] > 0) a *= TEEN ? KID.guardK : 0.5;
     if (chimera.bracing) a *= 0.5;
@@ -2247,9 +2338,211 @@ export function createGame(ctx: PlayCtx): GameLike {
       const wu = e.windup ?? '';
       if ((wu === 'slam' || wu === 'sweep') && Math.hypot(e.pos.x - chimera.pos.x, e.pos.z - chimera.pos.z) < 50) kidTip('guard');
     }
-    if (titan?.present && !titanOn) kidTip('titan');
+    if (titan?.present && !titanOn && tmeter >= 1) kidTip('titan');
     INFO.kidPower = CH.cd[TUSK_I]; INFO.kidPowerMax = Math.max(0.1, CH.max[TUSK_I]);
     INFO.kidGuardOn = CH.on[GUARD_I]; INFO.kidGuardCd = CH.cd[GUARD_I]; INFO.kidGuardMax = Math.max(0.1, CH.max[GUARD_I]);
+  }
+  // ------------------------------------------------------------------ round 3: the GRAND TITAN stage (TEEN)
+  // The giant walks with its own walk (GrandTitan.setMove, camera relative), aims with the sight and has four big
+  // buttons: FIRE (dragon bolts, hold), PUNCH (crane punch and shield bash in turn), POWER (wing blade slash, refills)
+  // and GUARD (shield guard, hold); the FINISHER (ground quake) is offered when a monster is nearly beaten or the
+  // finisher meter is full. Its hit / fire events become real hits through the weapons module (claw contact, a big
+  // bolt), so sparks, chips, wounds, hit-stop, pops and shake all come from the same systems. CHIMERA's root stays
+  // hidden at the giant's pose (the Embers and the split read chimera.pos). It splits back into the five when its
+  // health runs out or the wave is won.
+  const tv1 = new THREE.Vector3(), tv2 = new THREE.Vector3(), tv3 = new THREE.Vector3();
+  function startTitan(): void {
+    if (!titan) return;
+    titanOn = true; const I = INFO.titan; I.on = true; I.fightT = 0; I.act = ''; I.guard = false;
+    TT.hp = TITAN.hp; TT.power = 0; TT.fin = 0; TT.punchI = 0; TT.turnT = 0; TT.splitT = -1;
+    chimera.root.visible = false; chimera.root.rotation.x = 0;
+    titan.begin(TT.at, TT.yaw);
+    chimera.pos.copy(TT.at); chimera.yaw = TT.yaw;
+    // the monsters hidden for the cutscene dive away and come up again somewhere else (never inside the giant)
+    for (const e of hiddenE) if (live(e)) e.setMode('chimera', TT.at);
+    kidTip('titanplay');
+  }
+  /** a monster's hit on the giant: GUARD blocks most of a hit from the front; the giant is never knocked back */
+  function hurtTitan(amount: number, at: THREE.Vector3): void {
+    if (!titan || amount <= 0 || cut.on) return;
+    const k = titan.gt.damageScale(at), a = amount * TITAN.hurtK * k;
+    TT.hp = Math.max(0, TT.hp - a);
+    damageTaken += a; INFO.hurtAge = 0; INFO.hurtAmount = a;
+    events.emit('damage', { to: 'CHIMERA', at, amount: a, hp: TT.hp });
+    if (k < 1) { titan.gt.point('shieldFace', tv1); ctx.fx.sparks(tv1, tv2.subVectors(at, tv1).normalize(), { count: 40, speed: 24, spread: 1.2, size: 0.3, life: 0.6, color: 0xe8e0ff, color2: 0xa585ff }); ctx.fx.glint(tv1, { size: 10, color: 0xcfc4ff, intensity: 4, life: 0.2 }); }
+  }
+  /** the nearest live, surfaced monster whose body is within r of p (writes its closest body point to out) */
+  function titanTarget(p: THREE.Vector3, r: number, out: THREE.Vector3): EmberLike | null {
+    let best: EmberLike | null = null, bd = r;
+    for (const e of embers) {
+      if (!live(e) || !e.exposed) continue;
+      const d = tgtOf(e).closest(p, tv3);
+      if (d < bd) { bd = d; best = e; out.copy(tv3); }
+    }
+    return best;
+  }
+  /** one landed strike on monster e at its body point pt (dir: the blow's direction): the claw contact through the
+   *  weapons module (sparks, chips, slag, a wound, hit-stop, the hit and its damage), then the stagger */
+  function titanStrike(e: EmberLike, pt: THREE.Vector3, dir: THREE.Vector3, damage: number, stagger: number, scale: number, move: string): void {
+    m0.copy(pt).addScaledVector(dir, -1.5);
+    m1.copy(dir); if (m1.lengthSq() < 1e-6) m1.set(0, 0, 1); m1.normalize();
+    clawHit.e = null;
+    const o = fo0(); o.damage = damage; o.reach = 5; o.scale = scale;
+    weapons.fire('claw', m0, m1, 'CHIMERA', o);
+    if (!live(e)) return;
+    if (stagger > 0) e.stun?.(stagger);
+    const c = Math.cos(e.yaw), sn = Math.sin(e.yaw);
+    e.flinch?.(((pt.x - e.pos.x) * c - (pt.z - e.pos.z) * sn) >= 0 ? 1 : -1, 1);
+    INFO.titan.hits[move] = (INFO.titan.hits[move] ?? 0) + 1;
+  }
+  /** the giant's hit moments (GrandTitan 'hit' events): punch / bash (reach), slash (ring), finisher (quake) */
+  function titanHit(h: Extract<TitanEvent, { type: 'hit' }>): void {
+    if (!titanOn || !titan) return;
+    const gt = titan.gt, p = gt.group.position, fx = ctx.fx;
+    const fwx = Math.sin(gt.heading), fwz = Math.cos(gt.heading);
+    v1.set(h.at.x, level.groundY(h.at.x, h.at.z), h.at.z);
+    if (h.move === 'punch' || h.move === 'bash') {
+      // forgiving (R17): the move's reach sphere plus a pad, or a monster right in front of the giant
+      let e = titanTarget(h.at, h.radius + TITAN.reachPad, tv2);
+      if (!e) {
+        tv1.set(p.x + fwx * 12, h.at.y, p.z + fwz * 12);
+        e = titanTarget(tv1, 16, tv2);
+      }
+      fx.ring(v1, { ground: true, radius: h.move === 'bash' ? 12 : 9, color: 0xd8e2f0, life: 0.5, width: 1.6, intensity: 1.4 });
+      if (e) {
+        // strike its flank at body height (the claw comes in high; the side of the body is flesh, not spine plate)
+        tgtOf(e).closest(tv1.set(h.at.x, e.pos.y + 5, h.at.z), tv2);
+        tv3.subVectors(tv2, h.at); tv3.y *= 0.3;
+        titanStrike(e, tv2, tv3, h.move === 'punch' ? TITAN.punch : TITAN.bash, h.stagger, 2.4, h.move);
+        if (h.move === 'bash') { fx.ring(tv2, { radius: 12, color: 0xa585ff, life: 0.4, width: 2, intensity: 3 }); fx.glint(tv2, { size: 12, color: 0xcfc4ff, intensity: 4, life: 0.2 }); }
+        else { fx.ring(tv2, { radius: 10, color: 0x3fd497, life: 0.4, width: 2, intensity: 3 }); fx.glint(tv2, { size: 12, color: 0xffffff, intensity: 4, life: 0.2 }); }
+        events.emit('cam.shake', { amount: 0.6, at: tv2, distance: 0 });
+      } else ctx.cue('whoosh', { dur: 0.4, gain: 0.6 });
+    } else if (h.move === 'slash') {
+      // the wing blades sweep a gold ring: every monster in it is cut
+      v2.set(p.x, level.groundY(p.x, p.z), p.z);
+      fx.ring(v2, { ground: true, radius: h.radius + 2, color: 0xffd640, life: 0.6, width: 3.5, intensity: 3 });
+      fx.ring(v3.set(p.x, p.y + 12, p.z), { radius: h.radius, color: 0xfff1b8, life: 0.4, width: 2, intensity: 3.5, normal: v1.set(0, 1, 0) });
+      let n = 0;
+      for (const e of embers) {
+        if (!live(e) || !e.exposed) continue;
+        tv1.set(p.x, e.pos.y + 6, p.z);
+        if (tgtOf(e).closest(tv1, tv2) > h.radius + TITAN.reachPad) continue;
+        tv3.subVectors(tv2, tv1);
+        titanStrike(e, tv2, tv3, TITAN.slash, h.stagger, 2.2, 'slash'); n++;
+      }
+      events.emit('cam.shake', { amount: n ? 0.8 : 0.4, at: v2, distance: 0 });
+      ctx.cue('whoosh', { dur: 0.7 });
+    } else if (h.move === 'finisher') {
+      // the ground quake: rings, a dust wall, rubble, a flash; every monster in it takes the quake and a share of its core
+      fx.ring(v1, { ground: true, radius: h.radius + 16, color: 0xd8e2f0, life: 1.0, width: 6, intensity: 2.6 });
+      fx.ring(v1, { ground: true, radius: h.radius, color: 0xffd640, life: 0.8, width: 4, intensity: 3 });
+      fx.dust(v1, { radius: h.radius * 0.6, count: 30, life: 1.2, color: 0xc9c0b1, height: 2 });
+      fx.debris(v1, { count: 40, speed: 26, size: 1.3, life: 2, color: 0x6a5f52 });
+      fx.light(v2.set(v1.x, v1.y + 6, v1.z), { color: 0xfff1b8, intensity: 260, range: 70, life: 0.5 });
+      fx.post.flash(0.12, 0xfff4dc, 6); fx.post.radial(0.3, v1);
+      events.emit('cam.shake', { amount: 1.4, at: v1, distance: 0 }); events.emit('cam.hitstop', { frames: 6, at: v1 });
+      ctx.cue('pl.slam', { size: 1 });
+      for (const e of embers) {
+        if (!live(e) || !e.exposed) continue;
+        tv1.set(h.at.x, e.pos.y + 4, h.at.z);
+        if (tgtOf(e).closest(tv1, tv2) > h.radius + TITAN.reachPad) continue;
+        tv3.subVectors(tv2, tv1);
+        titanStrike(e, tv2, tv3, TITAN.quake, h.stagger, 3, 'finisher');
+        if (live(e)) { ember = e; damageCore(TITAN.finShare * (e.coreMax ?? FIGHT.coreMax)); ember = focusE(); }
+      }
+      TT.fin = 0;
+    }
+    if (swarm.alive > 0) swarm.blast(h.move === 'slash' || h.move === 'finisher' ? v1 : h.at, h.radius + 4);
+  }
+  /** each dragon bolt (GrandTitan 'fire' events): a big, bright shell from the dragon head to the sight's point */
+  function titanBolt(f: Extract<TitanEvent, { type: 'fire' }>): void {
+    if (!titanOn) return;
+    aimIn.point = f.to; aimIn.dir = null;
+    const o = fo0(); o.damage = TITAN.bolt; o.scale = 1.3;
+    weapons.fire('bowcannon', f.from, aimIn, 'CHIMERA', o);
+    ctx.fx.glint(f.from, { size: 7, color: 0x8fe8ff, intensity: 4, life: 0.15 });
+  }
+  /** each heavy footfall: dust and a ground ring (CHIMERA's step effects), a small shake; crawlers under it are stamped */
+  function titanStep(at: THREE.Vector3): void {
+    if (!titanOn) return;
+    events.emit('chimera.step', { foot: 'titan', at });
+    events.emit('cam.shake', { amount: 0.16, at, distance: 0 });
+    if (swarm.alive > 0) swarm.blast(at, 6);
+  }
+  /** the FINISHER is offered when a monster near the giant is nearly beaten, or the finisher meter is full */
+  function titanFinReady(): boolean {
+    if (TT.fin >= 1) return true;
+    const p = chimera.pos;
+    for (const e of embers) {
+      if (!live(e) || !e.exposed) continue;
+      if (Math.hypot(e.pos.x - p.x, e.pos.z - p.z) > 70) continue;
+      if ((e.coreHp ?? 1) / Math.max(1, e.coreMax ?? 1) <= TITAN.finAt) return true;
+    }
+    return false;
+  }
+  /** TEEN: a few seconds after the wave is won the giant (or CHIMERA) splits back into the five */
+  function waveWonSplit(dt: number): boolean {
+    if (H.inWave) { TT.splitT = -1; return false; }
+    if (TT.splitT < 0) TT.splitT = TITAN.splitDelay;
+    TT.splitT -= dt;
+    if (TT.splitT > 0) return false;
+    TT.splitT = -1;
+    return true;
+  }
+  function titanPlay(dt: number): void {
+    if (!titan) return;
+    const gt = titan.gt, I = INFO.titan, p = gt.group.position;
+    I.fightT += dt; CH.fightT += dt;
+    TT.power = Math.max(0, TT.power - dt);
+    // walk: camera relative, like CHIMERA; the giant turns toward the stick at its own rate
+    const mx = controls.moveX, my = controls.moveY, mag = Math.min(1, Math.hypot(mx, my));
+    let wx = 0, wz = 0;
+    if (mag > 0.08) {
+      const cy = Math.cos(aim.yaw), sy = Math.sin(aim.yaw);
+      wx = sy * my - cy * mx; wz = cy * my + sy * mx;
+      const l = Math.hypot(wx, wz) || 1; wx = (wx / l) * mag * 5.5; wz = (wz / l) * mag * 5.5;
+    }
+    // melee assist (kids: no fiddly turning): a punch, bash or the finisher turns the giant onto the monster in front
+    if (TT.turnT > 0) {
+      TT.turnT -= dt;
+      const e = titanTarget(p, 45, tv1);
+      if (e) { gt.heading = gt.heading + clamp(wrap(Math.atan2(e.pos.x - p.x, e.pos.z - p.z) - gt.heading), -2.2 * dt, 2.2 * dt); wx = 0; wz = 0; }
+    }
+    gt.setMove(wx, wz);
+    gt.aimAt(aim.point);
+    gt.guard(controls.down('brace'));
+    // the buttons: FIRE held, PUNCH, POWER, the FINISHER
+    if (controls.down('fire') && !gt.busy && !gt.guarding) { if (gt.play('ranged')) I.moves.ranged++; }
+    if (controls.hit('special')) {
+      const mv = TT.punchI % 2 ? 'bash' : 'punch';
+      if (gt.play(mv)) { TT.punchI++; I.moves[mv]++; TT.turnT = 0.5; } else events.emit('ui', { kind: 'buzz' });
+    }
+    if (controls.hit('grab')) {
+      if (TT.power <= 0 && gt.play('slash')) { TT.power = TITAN.powerCd; I.moves.slash++; } else events.emit('ui', { kind: 'buzz' });
+    }
+    const fin = titanFinReady();
+    if (controls.hit('call') || controls.hit('form')) {
+      if (fin && gt.play('finisher')) { I.moves.finisher++; TT.turnT = 0.9; TT.fin = 0; } else events.emit('ui', { kind: 'buzz' });
+    }
+    titan.update(dt);
+    // the giant stands on the ground at its centre, inside the arena, and never inside a monster
+    level.clampToArena(p);
+    for (const e of embers) {
+      if (!live(e) || !e.exposed) continue;
+      const d = tgtOf(e).closest(tv1.set(p.x, e.pos.y + 4, p.z), tv2), R = 8;
+      if (d < R) { const dx = p.x - tv2.x, dz = p.z - tv2.z, l = Math.hypot(dx, dz); if (l > 1e-3) { p.x += (dx / l) * (R - d); p.z += (dz / l) * (R - d); } }
+    }
+    p.y += (level.groundY(p.x, p.z) - p.y) * Math.min(1, dt * 8);
+    // CHIMERA's (hidden) pose follows the giant: the Embers hunt it there and the split starts from it
+    chimera.pos.copy(p); chimera.yaw = gt.heading;
+    if (swarm.alive > 0) swarm.blast(p, 8);
+    I.hp = TT.hp; I.max = TITAN.hp; I.power = TT.power; I.powerMax = TITAN.powerCd; I.fin = TT.fin; I.finReady = fin;
+    I.guard = gt.guarding; I.act = gt.action ?? '';
+    kidTip('titanplay');
+    if (TT.hp <= 0) split(true);
+    else if (waveWonSplit(dt)) split(false);
+    ember = focusE();
   }
   function chimeraPlay(dt: number): void {
     const head = chimera.headPos(v1);
@@ -2285,7 +2578,6 @@ export function createGame(ctx: PlayCtx): GameLike {
       turn = clamp(-diff * 2.5, -1, 1);
     }
     chimera.update(dt, { move, turn });
-    if (titanOn) titan?.update(dt, chimera.pos, chimera.yaw, Math.abs(move));
     // R9: the weapon row. Q / E (LB / RB) pick; RT / LMB fires the picked tool; LT / RMB is the tusk charge (the shell
     // guard when the tusk is picked; the slam in a hold)
     const ws = TEEN ? 0 : (controls.hit('next') ? 1 : 0) - (controls.hit('prev') ? 1 : 0);
@@ -2340,14 +2632,20 @@ export function createGame(ctx: PlayCtx): GameLike {
     if (heldT > 0 && heldE && live(heldE)) ember = heldE;
     if (controls.hit('call') && !TEEN) strikeTry(head);
     // horde: the link charge drains while CHIMERA holds together; at 0 (or integrity 0) it splits
-    H.charge = Math.max(0, H.charge - dt / CHARGE_S);
+    // R17 / round 3 (TEEN): no hidden timer: CHIMERA lasts until the wave is won (or it is broken)
+    if (!TEEN) H.charge = Math.max(0, H.charge - dt / CHARGE_S);
+    // round 3 (TEEN): the GRAND TITAN meter also fills with time as CHIMERA fights
+    if (TEEN && titan?.present) { tmeter = Math.min(1, tmeter + dt / KID.titanTime); INFO.titan.meter = tmeter; }
     // the five rest inside the beast: their own armour is patched while CHIMERA fights (they split at this health)
     for (const id of UNIT_ORDER) H.hpAt[id] = Math.min(100, H.hpAt[id] + 1.2 * dt);
     if (phase === 'chimera') {
       if (chimera.integrity <= 0) split(true);
-      else if (H.charge <= 0) split(false);
-      // R16 third stage (TEEN): from CHIMERA the form key calls the Grand Titan, only when its model is present
-      else if (titan?.present && !titanOn && !holdE && controls.hit('form')) startCutTitan();
+      else if (!TEEN && H.charge <= 0) split(false);
+      else if (TEEN && waveWonSplit(dt)) split(false);
+      // R16 third stage (TEEN): from CHIMERA, with the GRAND TITAN meter full, TEAM UP again (Enter / Y, or V / L3)
+      else if (TEEN && titan?.present && !titanOn && (controls.hit('call') || controls.hit('form'))) {
+        if (tmeter >= 1 && !holdE) startCutTitan(); else events.emit('ui', { kind: 'buzz' });
+      }
     }
     ember = focusE();
   }
@@ -2378,7 +2676,8 @@ export function createGame(ctx: PlayCtx): GameLike {
   function updateAim(dt: number): void {
     const chim = phase === 'chimera' || phase === 'strike';
     let w1: WeaponKind | '' = '', w2: WeaponKind | '' = '';
-    if (chim) { w1 = CHIMERA_WEAPONS[chimeraWeapon]; chimera.headPos(aim.muzzle); }
+    if (chim && titanOn && titan) { w1 = 'gunpod'; titan.gt.point('dragonMouth', aim.muzzle); }
+    else if (chim) { w1 = CHIMERA_WEAPONS[chimeraWeapon]; chimera.headPos(aim.muzzle); }
     else { const mw = standK(active) > 0 ? STAND_WEAPONS[active] : MACHINE_WEAPONS[active]; w1 = mw[0]; w2 = mw[1]; units[active].muzzle(aim.muzzle); }
     resolveAim(ctx, aim, dt, w1, w2, controls.down('fire'));
   }
@@ -2391,7 +2690,7 @@ export function createGame(ctx: PlayCtx): GameLike {
     // horde: the HUD panel, lock-on and markers follow the focus; Tab / D-pad cycle it; a dead focus moves on
     horde.refocus(units[active].root.position);
     const tstep = (controls.hit('tnext') ? 1 : 0) - (controls.hit('tprev') ? 1 : 0);
-    if (tstep !== 0 && phase !== 'start') {
+    if (tstep !== 0 && phase !== 'start' && !TEEN) { // round 3: no target cycling for the kids (the HUD never shows it)
       if (horde.cycle(tstep, units[active].root.position)) { events.emit('ui', { kind: 'select' }); say(`Target: Ridgeback ${(ctx.ember.slot ?? 0) + 1}`, 0.9); }
       else events.emit('ui', { kind: 'buzz' });
     }
@@ -2466,7 +2765,7 @@ export function createGame(ctx: PlayCtx): GameLike {
         if (combine.done) enterChimera();
         break;
       case 'chimera':
-        chimeraPlay(dt);
+        if (titanOn) titanPlay(dt); else chimeraPlay(dt);
         break;
       case 'strike':
         ember = strikeE ?? focusE();
@@ -2644,8 +2943,14 @@ export function createGame(ctx: PlayCtx): GameLike {
       case 'chimera': case 'strike': {
         if (!H.inWave) { g = 'Great job! Get ready'; break; }
         const wu = ember.windup ?? '';
-        if ((wu === 'slam' || wu === 'sweep') && Math.hypot(ember.pos.x - chimera.pos.x, ember.pos.z - chimera.pos.z) < 50 && CH.cd[GUARD_I] <= 0) { g = 'Guard!'; a = 'brace'; break; }
-        if (titan?.present && !titanOn && (CH.fightT < 6 || !up)) { g = 'Become the Grand Titan!'; a = 'form'; break; }
+        if (!titanOn && (wu === 'slam' || wu === 'sweep') && Math.hypot(ember.pos.x - chimera.pos.x, ember.pos.z - chimera.pos.z) < 50 && CH.cd[GUARD_I] <= 0) { g = 'Guard!'; a = 'brace'; break; }
+        if (titanOn) {
+          const near = (wu === 'slam' || wu === 'sweep') && Math.hypot(ember.pos.x - chimera.pos.x, ember.pos.z - chimera.pos.z) < 50;
+          if (near) { g = 'Guard!'; a = 'brace'; break; }
+          g = up ? 'Smash the monster!' : 'Watch the ground!'; a = up ? 'special' : '';
+          break;
+        }
+        if (titan?.present && tmeter >= 1) { g = 'Become the Grand Titan!'; a = 'call'; break; }
         g = up ? 'Smash the monster!' : 'Watch the ground!';
         if (up) a = CH.cd[TUSK_I] <= 0 ? 'special' : 'fire';
         break;
@@ -2716,6 +3021,8 @@ export function createGame(ctx: PlayCtx): GameLike {
         enterChimera();
       }
       if (name === 'chimera' || name === 'strike') { syncState(); return; }
+      // round 3 (tests): 'titan' = CHIMERA with the GRAND TITAN meter full, the titan cutscene starting now
+      if (name === 'titan') { if (TEEN && titan?.present) { tmeter = 1; INFO.titan.meter = 1; } syncState(); return; }
       if (name === 'win') { ember.kill(); win(); syncState(); return; }
       if (name === 'lose') { lose('CHIMERA has fallen.'); syncState(); return; }
       syncState();
@@ -2726,3 +3033,4 @@ export function createGame(ctx: PlayCtx): GameLike {
   };
   return api;
 }
+

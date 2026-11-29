@@ -1,23 +1,21 @@
 /**
- * R16 third stage hook (TEEN): the GRAND TITAN, a standing combined giant that CHIMERA turns into on a second call.
- * The model is not delivered yet (cast.ts GRAND_TITAN_URL = assets/play/teen/grand-titan.glb). With the file missing
- * this is inert: `present` stays false, the HUD never offers it and the game never enters the titan stage.
+ * The GRAND TITAN in the game (round 3 integrator; TEEN cast only). A thin wrapper round the real giant
+ * (src/play/grandtitan, class GrandTitan: one skinned mesh, its own walk, moves, guard and hit / fire events) that
+ * the game drives in the titan stage (game/index.ts `titanPlay`). With the model missing it is inert: `present`
+ * stays false, the HUD never offers it and the game never enters the titan stage.
  *
- * What the giant must provide (the contract a real implementation replaces this placeholder with):
- *   present            true once the model loaded (the HUD shows the call prompt only then)
- *   root               its THREE.Group, added to the scene, hidden until the cutscene
- *   transform(k, at, yaw)  the frozen-world cutscene, k 0..1: CHIMERA (at / yaw = its root pose) becomes the giant.
- *                      The game hides CHIMERA at k >= 0.5 (under the cutscene's flash) and shows root from then on.
- *   begin(at, yaw)     the titan stage starts: root live at CHIMERA's pose
- *   update(dt, at, yaw, move)  per tick in the titan stage. For now the game keeps CHIMERA's walk, weapons and rules
- *                      running underneath (hidden) and the giant follows its pose (move 0..1 = walk amount). A real giant
- *                      brings its own controller later (types.ts GameLike.titan* when it lands).
- *   end()              back out (CHIMERA splits, a reset): root hidden
- * Dev flag to exercise the plumbing with any GLB: `titanurl=assets/play/chimera-model.glb`.
+ *   present / root / ready   the giant's state, its group (added to the scene, hidden until the cutscene), the load
+ *   gt                       the GrandTitan itself (setMove, aimAt, play, guard, damageScale, point, on(...))
+ *   transform(k, at, yaw)    the frozen-world cutscene, k 0..1 (hidden below 0.45, folded at 0.5, hero pose at 1)
+ *   begin(at, yaw)           the titan stage starts: live at that pose
+ *   update(dt)               per tick in the titan stage (its own walk from gt.setMove)
+ *   end()                    back out (it splits into the five, a reset): hidden
+ * The giant stands at its own size (26 m). Its shadow is drawn with a light copy (machines/lod.ts addShadowLod).
  */
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { RigMaterial } from '../../gfx/materials';
+import { GrandTitan } from '../grandtitan';
+import { addShadowLod } from '../machines/lod';
 import type { PlayCtx } from '../types';
 
 export interface GrandTitanLike {
@@ -25,67 +23,32 @@ export interface GrandTitanLike {
   readonly root: THREE.Group;
   /** resolves true once the model is loaded, false when it is missing or broken (never rejects) */
   readonly ready: Promise<boolean>;
+  readonly gt: GrandTitan;
   transform(k: number, at: THREE.Vector3, yaw: number): void;
   begin(at: THREE.Vector3, yaw: number): void;
-  update(dt: number, at: THREE.Vector3, yaw: number, move: number): void;
+  update(dt: number): void;
   end(): void;
 }
 
-/** the giant stands about this tall (m); CHIMERA is about 13 m at the shoulder */
-const HEIGHT = 46;
+/** the giant forms facing the camera of its cutscene, which looks east over the harbour (cranes and ships behind it):
+ *  the facing direction (world x, z) and its yaw (0 = +z). fxcam/cam.ts reads the same numbers. */
+export const TITAN_FACE = { x: -0.94, z: -0.34, yaw: Math.atan2(-0.94, -0.34) };
 
 export function createGrandTitan(ctx: PlayCtx, url: string): GrandTitanLike {
-  const root = new THREE.Group();
-  root.name = 'grand-titan';
-  root.visible = false;
-  ctx.scene.add(root);
-  let present = false, t = 0;
-  const ready = (async (): Promise<boolean> => {
-    try {
-      // a missing file in the dev server comes back as index.html (200, text/html): not a model
-      const r = await fetch(url);
-      const type = r.headers.get('content-type') ?? '';
-      if (!r.ok || type.includes('html')) return false;
-      const buf = await r.arrayBuffer();
-      const loader = new GLTFLoader();
-      loader.setMeshoptDecoder(MeshoptDecoder);
-      const gltf = await loader.parseAsync(buf, '');
-      const model = gltf.scene;
-      // stand it on the ground at the origin, HEIGHT tall, facing +Z (the model's own facing is kept)
-      const box = new THREE.Box3().setFromObject(model), size = new THREE.Vector3(), c = new THREE.Vector3();
-      box.getSize(size); box.getCenter(c);
-      const k = HEIGHT / Math.max(0.01, size.y);
-      model.scale.setScalar(k);
-      model.position.set(-c.x * k, -box.min.y * k, -c.z * k);
-      model.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
-      root.add(model);
-      present = true;
-      return true;
-    } catch (e) {
-      console.warn('[titan] no grand titan model', e);
-      return false;
-    }
-  })();
+  const mat = new RigMaterial(0xdfe9ff); mat.setGlow(1);
+  const gt = new GrandTitan({ url, cel: mat.cel, hidden: true });
+  ctx.scene.add(gt.group);
+  const ready = gt.ready.then((ok) => {
+    if (ok && gt.mesh && gt.shadowGeo) addShadowLod(gt.mesh, gt.shadowGeo);
+    if (ok) gt.group.visible = false;
+    return ok;
+  });
   return {
-    get present() { return present; },
-    root, ready,
-    transform(k, at, yaw) {
-      if (!present) return;
-      // placeholder: it grows up out of CHIMERA's pose with a slow turn
-      const g = Math.max(0, Math.min(1, (k - 0.45) / 0.55)), e = g * g * (3 - 2 * g);
-      root.visible = g > 0.001;
-      root.position.copy(at);
-      root.rotation.set(0, yaw + (1 - e) * 0.6, 0);
-      root.scale.set(0.35 + 0.65 * e, Math.max(0.001, e), 0.35 + 0.65 * e);
-    },
-    begin(at, yaw) { if (!present) return; t = 0; root.visible = true; root.scale.setScalar(1); root.position.copy(at); root.rotation.set(0, yaw, 0); },
-    update(dt, at, yaw, move) {
-      if (!present || !root.visible) return;
-      t += dt * (0.6 + move);
-      root.position.copy(at);
-      root.position.y += Math.abs(Math.sin(t * 2.2)) * 0.4 * move;
-      root.rotation.set(0, yaw, 0);
-    },
-    end() { root.visible = false; },
+    get present() { return gt.present; },
+    root: gt.group, ready, gt,
+    transform(k, at, yaw) { gt.transform(k, at, yaw); gt.update(1 / 60); },
+    begin(at, yaw) { gt.reset(); gt.begin(at, yaw); gt.heading = yaw; gt.setMove(0, 0); },
+    update(dt) { if (gt.present && gt.group.visible) gt.update(dt); },
+    end() { gt.end(); },
   };
 }

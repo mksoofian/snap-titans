@@ -188,6 +188,27 @@ export const KID = {
   ramLunge: 24,
   /** Phoenix's repair drones reach (m) */
   droneRange: 150,
+  /** round 3: the GRAND TITAN meter (second meter, shown as CHIMERA): full after this much damage dealt as CHIMERA, or
+   *  this many seconds of CHIMERA (whichever comes first, they add up); it keeps its progress between CHIMERA calls */
+  titanDamage: 1500, titanTime: 45,
+} as const;
+
+/** round 3 (integrator): the GRAND TITAN, the teen cast's top form. Simple and forgiving (R17): no hidden timer, it lasts
+ *  until the wave is won or its health runs out. Damage values are raw hits; the core takes them like CHIMERA's (KID). */
+export const TITAN = {
+  /** health and the share of each monster hit that reaches it (GUARD blocks most of a hit from the front on top) */
+  hp: 900, hurtK: 0.9,
+  /** raw damage per hit: crane punch, shield bash, wing blade slash (each monster in the ring), each dragon bolt, quake */
+  punch: 220, bash: 190, slash: 160, bolt: 60, quake: 420,
+  /** extra reach (m) on top of the move's own (generous: a near miss still lands) */
+  reachPad: 6,
+  /** POWER (wing slash) refill (s) */
+  powerCd: 6,
+  /** the FINISHER shows when a monster's core is at or under this share, or when the finisher meter (filled by this
+   *  much raw damage) is full; it tears out this share of each struck monster's core */
+  finAt: 0.32, finDamage: 1300, finShare: 0.35,
+  /** seconds after a wave is won before the giant (or CHIMERA) splits back into the five */
+  splitDelay: 2.5,
 } as const;
 /** R17: the kid wave table: monsters at once, total, tune (slow wind-ups, light hits); Scuttler packs from wave 5 */
 export function kidWave(w: number): { queue: number; cap: number; speed: number; tells: number; damage: number; heat: number; swarm: number } {

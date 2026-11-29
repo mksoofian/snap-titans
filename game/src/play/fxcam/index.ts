@@ -12,7 +12,7 @@ import type { SfxCue, SfxOpts } from '../../core/types';
 import type { TrailHandle } from '../../fx/ribbons';
 import type { FxCamLike, MachineId, PlayCtx, Site } from '../types';
 import { PlayCam } from './cam';
-import { updateLods } from '../machines/lod';
+import { installShadowLod, updateLods } from '../machines/lod';
 import { TEEN } from '../cast';
 
 /** effect colours per machine (no orange: Behemoth is a cold red, Phoenix a yellow gold) */
@@ -40,6 +40,7 @@ interface Boost { trail: TrailHandle; left: number }
 export function createFxCam(ctx: PlayCtx): FxCamLike {
   const { fx, events: E } = ctx;
   const cam = new PlayCam(ctx);
+  installShadowLod(ctx.scene); // integrator round 3 (TEEN): cheap shadow-pass versions of the heavy meshes
   const wide = cam.wide, manual = ctx.flags.get('manual') === '1';
   /** cam=wide keeps the call and the build free of blur kicks too (it is the pass-through check view) */
   const calm = (): boolean => wide && (cam.mode === 'build' || cam.mode === 'call');
@@ -143,6 +144,16 @@ export function createFxCam(ctx: PlayCtx): FxCamLike {
       fx.sparks(e.at, UP, { count: Math.round(10 + 14 * e.k), speed: 14, spread: 1.6, size: 0.15, life: 0.45, color: 0xffffff, color2: 0x8fa8c8 });
       fx.glint(e.at, { size: 2 + 2 * e.k, color: 0xeaf4ff, intensity: 2.5, life: 0.08 });
       sndLimited('clank', e.at, { size: 0.5 + 0.5 * e.k, gain: 0.7 });
+    } else if (e.beat === 'swap') {
+      // round 3 (TEEN): the modules hand over to the teen robot at the middle of the change: a burst covers the swap
+      const c = UNIT_FX[e.id];
+      fx.glint(e.at, { size: 16, color: 0xffffff, intensity: 4.5, life: 0.22 });
+      fx.glint(e.at, { size: 10, color: c, intensity: 3.5, life: 0.35 });
+      fx.ring(e.at, { radius: 9, color: c, life: 0.4, width: 2, intensity: 3 });
+      fx.sparks(e.at, UP, { count: 36, speed: 18, spread: 1.8, size: 0.2, life: 0.5, color: 0xffffff, color2: c });
+      dust(groundAt(e.at, v2), { radius: 6, count: 14, life: 1.0, color: DUST, height: 1.2 });
+      if (mine) fx.post.flash(0.12, 0xeaf4ff);
+      snd('clank', e.at, { size: 1, gain: 0.8 });
     } else if (e.beat === 'end') {
       dust(groundAt(e.at, v2), { radius: 5, count: 12, life: 1.4, color: DUST });
       fx.ring(v2, { ground: true, radius: 9, color: 0xd8e2f0, life: 0.5, intensity: 1.2 });
@@ -317,7 +328,7 @@ export function createFxCam(ctx: PlayCtx): FxCamLike {
     // the giant stands: a ground shock round its feet, a cold flash and a heavy thud (no dust: it hid the hero shot)
     groundAt(e.at, v2);
     fx.ring(v2, { ground: true, radius: e.kind === 'titan' ? 46 : 32, color: 0xd8e2f0, life: 0.9, width: 4, intensity: 2.2 });
-    fx.post.flash(e.kind === 'titan' ? 0.9 : 0.22, 0xeaf4ff, e.kind === 'titan' ? 2.5 : 5);
+    fx.post.flash(e.kind === 'titan' ? 0.3 : 0.22, 0xeaf4ff, 5); // round 3: a light flash: the hero pose must read
     snd('stab', e.at, { gain: 1 }); snd('pl.step', e.at, { size: 1 }); ctx.cue('powerOn', { gain: 0.6, delay: 0.1 });
     shake(0.6, null);
   });
@@ -446,9 +457,11 @@ export function createFxCam(ctx: PlayCtx): FxCamLike {
 
   /** R16: one lock group seats in the cutscene (forelegs, hind legs, body + shield, head + tail + guns) */
   function cutBeat(at: THREE.Vector3, i: number): void {
-    fx.post.flash(0.3, 0xeaf4ff, 5);
-    fx.post.chroma(0.2);
-    fx.glint(at, { size: 12, color: WHITE, intensity: 4.5, life: 0.3 });
+    // round 3: lighter flashes; the last beat (the model pops in on it) the lightest, so the finished beast reads
+    const last = i >= Math.max(0, ctx.planInfo.locks.length - 1);
+    fx.post.flash(last ? 0.1 : 0.2, 0xeaf4ff, last ? 7 : 5);
+    fx.post.chroma(last ? 0.08 : 0.2);
+    fx.glint(at, { size: last ? 7 : 12, color: WHITE, intensity: last ? 3 : 4.5, life: last ? 0.18 : 0.3 });
     fx.ring(at, { radius: 15, color: STEEL, life: 0.5, width: 2.2, intensity: 3 });
     groundAt(at, v2);
     fx.ring(v2, { ground: true, radius: 24, color: 0xd8e2f0, life: 0.7, width: 3, intensity: 1.6 });
@@ -497,6 +510,7 @@ export function createFxCam(ctx: PlayCtx): FxCamLike {
     playCombine(site: Site, duration: number) { cam.build(site, duration); fx.post.letterbox(0); lockIdx = 0; },
     playCut(kind, site, duration) { cam.cutscene(kind, site, duration); fx.post.letterbox(1); lockIdx = 0; },
     cutHero() { cam.cutHero(); },
+    chaseTitan(root) { cam.chase(root, 'TITAN'); fx.post.letterbox(0); },
     playStrike(target) { cam.strike(target); fx.post.letterbox(1); },
     playBreach(at) { cam.breach(at); },
     playWin(at) { cam.win(at); fx.post.letterbox(1); },

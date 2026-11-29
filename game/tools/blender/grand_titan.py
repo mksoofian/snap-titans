@@ -59,6 +59,8 @@ PARENT = {"hips": None, "torso": "hips", "head": "torso", "shoulderL": "torso", 
 SRC_OF = {"upperArmL": 5, "forearmL": 5, "upperArmR": 7, "forearmR": 7, "shinL": 0, "footL": 0, "shinR": 1, "footR": 1}
 ANKLE_OVERLAP = 0.9    # metres the shin shell reaches down past the ankle cut (it sleeves the boot top)
 ANKLE_OVERLAP_FOOT = 0.2   # metres the boot reaches up past it (short: a long stub pokes out of the shin when it tilts)
+WING_FAN = 4.5         # degrees each blade of a side opens away from the other (the picture's fan)
+WING_LEAN = 14         # degrees the straightened blades lean back from vertical, seen from the side
 ANKLE_Z = 3.4          # metres: the level ankle cut through each boot (above the wheels, under the shin vent)
 JOINTS = {
     "hips": "centre of the pelvis block (root of the hierarchy; the walk bobs and sways it)",
@@ -163,6 +165,85 @@ def fan_caps(bm, edges, outward, min_edges=3, check=None):
             n += 1
     bm.normal_update()
     return n
+
+
+def straighten_wing(o, lean_deg):
+    """Tripo's wing blades sag and curl like ribbons; the approved picture has rigid straight blades. Each wing part
+    is one mesh holding two blades joined at the root. In the wing's own frame (a = long axis down from the root,
+    e_w = width / fan direction, e_t = thickness) each vertex gets its fan angle w / t; two clusters on it = the two
+    blades. Per blade, a cubic spine (w, h)(t) is fitted to bin centroids and every vertex is moved by the spine's
+    deviation from the blade's root-to-tip chord (a shear: width, thickness, UVs and the painted zig-zag stay put),
+    so the blade becomes straight along its chord. Near the root (where the blades are joined) the per-blade fit
+    hands over to one fit of the whole wing. Then the wing turns about its root so the blades lean back lean_deg from
+    vertical (seen from the side) instead of trailing far behind."""
+    v = verts(o)
+    root = v[v[:, 2] > v[:, 2].max() - 0.05 * np.ptp(v[:, 2])].mean(0)
+    q = v - root; w_, ev = np.linalg.eigh(q.T @ q / len(q))
+    a = ev[:, 2] * (1 if ev[2, 2] < 0 else -1)                 # long axis, pointing down
+    e_w, e_t = ev[:, 1], ev[:, 0]
+    t, w, h = q @ a, q @ e_w, q @ e_t
+    L = t.max()
+    phi = w / np.maximum(t, 0.5)
+    c = np.percentile(phi[t > 0.3 * L], [20, 80])
+    for _ in range(20):
+        lab = np.abs(phi - c[0]) > np.abs(phi - c[1])
+        m = t > 0.3 * L
+        c = np.array([phi[m & ~lab].mean(), phi[m & lab].mean()])
+    def fit(sel):
+        tt = t[sel]; bins = np.arange(tt.min(), tt.max() + 0.5, 0.5)
+        idx = np.digitize(tt, bins); pts = []
+        for b in np.unique(idx):
+            k = idx == b
+            if k.sum() >= 3: pts.append((tt[k].mean(), w[sel][k].mean(), h[sel][k].mean()))
+        P = np.array(pts)
+        cw, ch = np.polyfit(P[:, 0], P[:, 1], 3), np.polyfit(P[:, 0], P[:, 2], 3)
+        t0, t1 = P[0, 0], P[-1, 0]
+        def dev(x):
+            x = np.clip(x, t0, t1); u = (x - t0) / max(t1 - t0, 1e-6)
+            sw, sh = np.polyval(cw, x), np.polyval(ch, x)
+            return (sw - (np.polyval(cw, t0) + u * (np.polyval(cw, t1) - np.polyval(cw, t0))),
+                    sh - (np.polyval(ch, t0) + u * (np.polyval(ch, t1) - np.polyval(ch, t0))))
+        return dev
+    all_dev = fit(np.ones(len(t), bool))
+    dw, dh = all_dev(t)
+    ramp = np.clip((t - 0.08 * L) / (0.17 * L), 0, 1); ramp = ramp * ramp * (3 - 2 * ramp)
+    before = []
+    for k in (False, True):
+        sel = lab == k
+        bdw, bdh = fit(sel)(t[sel])
+        dw[sel] = ramp[sel] * bdw + (1 - ramp[sel]) * dw[sel]
+        dh[sel] = ramp[sel] * bdh + (1 - ramp[sel]) * dh[sel]
+        before.append(round(float(np.max(np.hypot(bdw, bdh))), 2))
+    v2 = v - np.outer(dw, e_w) - np.outer(dh, e_t)
+    # fan: the two straight blades open WING_FAN degrees each, the outer one out, the inner one in (about the
+    # thickness axis through the root), weighted by the same root ramp so the joined root stays whole
+    side = 1 if root[0] > 0 else -1
+    tips = [v2[sel][t[sel] > 0.8 * t[sel].max()].mean(0) for sel in (~lab, lab)]
+    outer = 0 if abs(tips[0][0]) > abs(tips[1][0]) else 1
+    for k, sel in enumerate((~lab, lab)):
+        want = 1 if k == outer else -1           # +1 = tip away from the body
+        for sgn in (1, -1):
+            ang = math.radians(WING_FAN) * sgn
+            K = np.array([[0, -e_t[2], e_t[1]], [e_t[2], 0, -e_t[0]], [-e_t[1], e_t[0], 0]])
+            Rm = np.eye(3) + math.sin(ang) * K + (1 - math.cos(ang)) * K @ K
+            tip2 = (tips[k] - root) @ Rm.T + root
+            if (abs(tip2[0]) - abs(tips[k][0])) * want > 0: break
+        p = v2[sel] - root
+        rot = p @ Rm.T
+        wgt = ramp[sel][:, None]
+        v2[sel] = root + p + (rot - p) * wgt
+    # lean: the chord (root -> mean of the lowest 5 %) seen from the side (Blender y = back, -z = down)
+    tip = v2[v2[:, 2] < v2[:, 2].min() + 0.05 * np.ptp(v2[:, 2])].mean(0)
+    d = tip - root; cur = math.atan2(d[1], -d[2]); turn = cur - math.radians(lean_deg)
+    cs, sn = math.cos(-turn), math.sin(-turn)
+    Rx = np.array([[1, 0, 0], [0, cs, -sn], [0, sn, cs]])
+    # Rx about +x turns +y toward +z: a negative turn brings a back-leaning tip forward (y down) toward vertical
+    v3 = (v2 - root) @ Rx.T + root
+    chk = v3[v3[:, 2] < v3[:, 2].min() + 0.05 * np.ptp(v3[:, 2])].mean(0) - root
+    set_verts(o, v3)
+    return {"blade_verts": [int((~lab).sum()), int(lab.sum())], "max_sag_removed_m": before,
+            "lean_before_deg": round(math.degrees(cur), 1), "lean_after_deg": round(math.degrees(math.atan2(chk[1], -chk[2])), 1),
+            "length_m": round(float(L), 2)}
 
 
 def split_arm(o, f, name_up, name_lo, rep, plane=None, ov=None, ov_lo=None):
@@ -283,6 +364,10 @@ def main():
                                            "open_edges_src": open_edges, "hole_cap_tris": holes}
         o.name = NAMES[i]; o.data.name = NAMES[i]
 
+    # ---- wings: straight rigid blades (see straighten_wing)
+    rep["wings"] = {NAMES[i]: straighten_wing(parts[i], WING_LEAN) for i in (9, 14)}
+    print("WINGS", json.dumps(rep["wings"]))
+
     # ---- elbows
     objs = {NAMES[i]: o for i, o in parts.items() if i not in (5, 7)}
     armL, topL, botL, EL = split_arm(parts[5], 0.46, "upperArmL", "forearmL", rep["cuts"])
@@ -377,6 +462,7 @@ def main():
         "pivot_note": "pivot = the joint each group turns about (game metres, root space at rest). Rotate a group "
                       "about its pivot and carry its children (see parent).",
         "groups": groups, "joints": JOINTS, "sockets": sockets, "soles": sole,
+        "wings": rep["wings"],
         "cuts": {k: dict(v, overlap_m=ANKLE_OVERLAP if k.startswith("shin") else ANKLE_OVERLAP_FOOT if k.startswith("foot") else OVERLAP) for k, v in rep["cuts"].items()},
         "source": {"parts": "art/concept/exo/grand-titan/tripo/grand_titan_parts_meshopt.glb",
                    "approved_picture": "art/concept/exo/combo-full-v4.png"},

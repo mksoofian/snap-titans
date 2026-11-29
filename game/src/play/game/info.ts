@@ -77,7 +77,18 @@ export const INFO = {
    *  of the last one (s, Enter to control back), whether it was skipped, how many have played */
   cut: { on: false, kind: '' as string, t: 0, stage: '' as string, len: -1, skipped: false, count: 0 },
   /** the Grand Titan hook: model present, titan stage on, how many titan calls */
-  titan: { present: false, on: false, calls: 0 },
+  titan: { present: false, on: false, calls: 0,
+    // round 3 integrator: the titan stage
+    /** the second meter (0..1, fills as CHIMERA fights; full = GRAND TITAN ready) */
+    meter: 0,
+    /** health now / max; POWER refill left / length; finisher meter 0..1 and whether the FINISHER is offered */
+    hp: 0, max: 900, power: 0, powerMax: 6, fin: 0, finReady: false,
+    /** guard up, the move playing ('' = none), seconds of titan fighting, kills made as the titan */
+    guard: false, act: '' as string, fightT: 0, kills: 0,
+    /** moves started and hits landed per move (tests) */
+    moves: { punch: 0, bash: 0, slash: 0, ranged: 0, finisher: 0 } as Record<string, number>,
+    hits: { punch: 0, bash: 0, slash: 0, ranged: 0, finisher: 0 } as Record<string, number>,
+  },
   /** hits a machine shrugged off because it was mid form change (TEEN: invulnerable while it changes) */
   formSaves: 0,
   // ---- R17 kid-friendly HUD and rules (kid-friendly owner 29 Nov, TEEN cast) ----

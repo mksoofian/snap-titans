@@ -7,10 +7,13 @@
  *   uses its far version beyond `crowdNear` m.
  */
 import * as THREE from 'three';
+import { TEEN } from '../cast';
 
 interface Lod { mesh: THREE.Mesh; near: THREE.BufferGeometry; far: THREE.BufferGeometry; dist: number; group: string; owner: THREE.Object3D; isFar: boolean;
   /** optional middle version (teen robots) used beyond midDist */
-  mid?: THREE.BufferGeometry; midDist?: number }
+  mid?: THREE.BufferGeometry; midDist?: number;
+  /** integrator round 3 (TEEN): the geometry drawn in the SHADOW pass (default: far). shadowOnly: no distance swap */
+  shadow?: THREE.BufferGeometry; shadowOnly?: boolean; main?: THREE.BufferGeometry | null }
 const lods: Lod[] = [];
 const cache = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>();
 const nearOf = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>();
@@ -84,11 +87,51 @@ export function addLodGeo(mesh: THREE.Mesh, near: THREE.BufferGeometry, far: THR
   stats.registered++;
 }
 
+/** integrator round 3: a mesh that keeps its full geometry on screen but casts its shadow with `shadow` (the Grand Titan,
+ *  CHIMERA's parts). TEEN only (the military cast keeps its shadows as they were). */
+export function addShadowLod(mesh: THREE.Mesh, shadow: THREE.BufferGeometry): void {
+  if (!TEEN) return;
+  lods.push({ mesh, near: mesh.geometry, far: shadow, dist: Infinity, group: 'shadow', owner: mesh, isFar: false, shadow, shadowOnly: true });
+  stats.registered++;
+}
+/** a plain (rigid) mesh's shadow version by vertex clustering (UVs do not matter in the depth pass) */
+export function shadowGeo(src: THREE.BufferGeometry, cell: number): THREE.BufferGeometry { return simplify(src, cell); }
+
+/** integrator round 3 (TEEN, budget): the shadow pass draws every registered mesh with its cheap version. The main
+ *  render list keeps the geometry it captured before the shadow pass (three r170 projects the scene first, then renders
+ *  the shadow maps), so swapping mesh.geometry when the shadow pass starts (the light's shadow.updateMatrices) changes
+ *  only the shadow draw; scene.onAfterRender puts the main geometry back. */
+let shadowInstalled = false;
+export function installShadowLod(scene: THREE.Scene): void {
+  if (shadowInstalled || !TEEN) return;
+  let light: THREE.DirectionalLight | null = null;
+  scene.traverse((o) => { const l = o as THREE.DirectionalLight; if (!light && l.isDirectionalLight && l.castShadow) light = l; });
+  if (!light) return;
+  shadowInstalled = true;
+  const sh = (light as THREE.DirectionalLight).shadow;
+  const upd = sh.updateMatrices.bind(sh);
+  sh.updateMatrices = (l: THREE.Light): void => {
+    upd(l as THREE.DirectionalLight);
+    for (const L of lods) {
+      const sg = L.shadow ?? L.far;
+      if (L.main || !L.mesh.castShadow || L.mesh.geometry === sg) continue;
+      L.main = L.mesh.geometry; L.mesh.geometry = sg;
+    }
+  };
+  const prevAfter = scene.onAfterRender;
+  scene.onAfterRender = function (...a: Parameters<THREE.Scene['onAfterRender']>) {
+    (prevAfter as (...x: unknown[]) => void).apply(this, a);
+    restoreShadowLods();
+  };
+}
+function restoreShadowLods(): void { for (const L of lods) if (L.main) { L.mesh.geometry = L.main; L.main = null; } }
+
 const owners: THREE.Object3D[] = [];
 const rootOf = (o: THREE.Object3D): THREE.Object3D => { let r = o; while (r.parent && !(r.parent as THREE.Scene).isScene) r = r.parent; return r; };
 /** once a frame, after the camera is placed */
 export function updateLods(camera: THREE.Camera, crowdNear = 45): void {
   if (!lods.length) return;
+  restoreShadowLods();
   const cam = camera.position;
   // Ridgebacks up (visible owners in the 'ember' group): with three or more, all but the closest go far sooner
   owners.length = 0;
@@ -102,24 +145,27 @@ export function updateLods(camera: THREE.Camera, crowdNear = 45): void {
     const d = wp.distanceTo(cam);
     if (d < best) { best = d; closest = L.owner; }
   }
-  // teen robots: only the one closest to the camera (and within its midDist) is drawn in full; the others use their
-  // middle version (five standing robots in full would be ~257k triangles, twice with the shadow pass)
-  let teenBest: Lod | null = null, teenD = Infinity;
+  // teen robots: at most the TWO closest to the camera (within their midDist) are drawn in full; the others use their
+  // middle version, and the far one past 45 m (five standing robots in full would be ~257k triangles; the shadow
+  // pass draws every robot with its far version, installShadowLod)
+  let teenBest: Lod | null = null, teenD = Infinity, teen2: Lod | null = null, teenD2 = Infinity;
   for (const L of lods) {
     if (L.group !== 'teen' || !visible(L.mesh)) continue;
     L.mesh.getWorldPosition(wp);
     const d = wp.distanceTo(cam);
-    if (d < teenD) { teenD = d; teenBest = L; }
+    if (d < teenD) { teen2 = teenBest; teenD2 = teenD; teenD = d; teenBest = L; } else if (d < teenD2) { teenD2 = d; teen2 = L; }
   }
+  const topTeen = (L: Lod): boolean => L === teenBest || L === teen2;
   stats.near = 0; stats.far = 0; stats.trisSaved = 0;
   for (const L of lods) {
+    if (L.shadowOnly) continue;
     L.mesh.getWorldPosition(wp);
     const d = wp.distanceTo(cam);
     let far = d > L.dist;
     if (!far && L.group === 'ember' && owners.length >= 3 && L.owner !== closest && d > crowdNear) far = true;
     if (L.mid && L.midDist !== undefined) { // three levels
-      if (L.group === 'teen' && L !== teenBest && d > 50) far = true; // the others go far sooner (like the vehicles)
-      const g = far ? L.far : d > L.midDist || (L.group === 'teen' && L !== teenBest) ? L.mid : L.near;
+      if (L.group === 'teen' && !topTeen(L) && d > 45) far = true; // the others go far sooner (like the vehicles)
+      const g = far ? L.far : d > L.midDist || (L.group === 'teen' && !topTeen(L)) ? L.mid : L.near;
       L.isFar = far;
       if (L.mesh.geometry !== g) L.mesh.geometry = g;
       if (far) { stats.far++; stats.trisSaved += trisOf(L.near) - trisOf(L.far); } else stats.near++;

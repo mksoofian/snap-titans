@@ -111,6 +111,31 @@ function kidChimeraBot(ctx: PlayCtx, head: THREE.Vector3): void {
     steer(chimera.pos, chimera.yaw, goal, 30);
   }
 }
+/** round 3 (TEEN): the GRAND TITAN: walk at the focus, guard its wind-ups close by, POWER (wing slash) and PUNCH up
+ *  close, FIRE (dragon bolts) from further out, the FINISHER as soon as it is offered */
+function titanBot(ctx: PlayCtx): void {
+  const { chimera, input } = ctx, ember = ctx.ember, T = INFO.titan, p = chimera.pos;
+  const live = ember.spawned !== false && ember.state !== 'dead';
+  for (const e of ctx.embers ?? [ember]) {
+    if (e.spawned === false || e.state === 'dead') continue;
+    const wu = e.windup ?? '';
+    if ((wu === 'slam' || wu === 'sweep') && (e.windLeft ?? 9) < 0.9 && Math.hypot(e.pos.x - p.x, e.pos.z - p.z) < 42) keys.shift = true;
+  }
+  if (live && ember.exposed) {
+    const d = Math.hypot(ember.pos.x - p.x, ember.pos.z - p.z);
+    goal.set(ember.pos.x, 0, ember.pos.z);
+    if (!keys.shift) steer(p, chimera.yaw, goal, 20);
+    ember.aimPoint(v2); aimAt(ctx, v2, 150, p);
+    if (keys.shift) return;
+    if (T.finReady && !T.act) input.tap('enter');
+    else if (d < 28 && T.power <= 0 && !T.act) input.tap('f');
+    else if (d < 30 && !T.act) input.tap('k');
+    else if (d >= 30) keys.j = ctx.aim ? ctx.aim.hit !== 'ground' && ctx.aim.hit !== 'nothing' : true;
+  } else {
+    goal.set(0, 0, 0);
+    steer(p, chimera.yaw, goal, 30);
+  }
+}
 export function botTick(ctx: PlayCtx, game: GameLike, dt: number): void {
   const { input, chimera, combine, machines, level } = ctx;
   botCtx = ctx;
@@ -188,7 +213,8 @@ export function botTick(ctx: PlayCtx, game: GameLike, dt: number): void {
       // weapons picked by range. INFO.chim.botBad: walks in and fires the gun pods only (never braces or grapples).
       const C = INFO.chim, bad = C.botBad;
       const head = chimera.headPos(v1);
-      if (TEEN) { kidChimeraBot(ctx, head); break; }
+      if (TEEN && INFO.titan.on) { titanBot(ctx); break; }
+      if (TEEN) { kidChimeraBot(ctx, head); if (INFO.titan.present && INFO.titan.meter >= 1) input.tap('enter'); break; }
       const list = ctx.embers ?? [ember];
       const live = (e: typeof ember): boolean => e.spawned !== false && e.state !== 'dead';
       if (!bad && !C.hold) {
@@ -243,6 +269,8 @@ export function botTick(ctx: PlayCtx, game: GameLike, dt: number): void {
     case 'lose':
       // horde: the run ends here (tests read the score); R starts again
       gridT = -1; path = [];
+      // round 3 (TEEN): the kid card's one button: Try again (that wave starts over)
+      if (TEEN && game.phaseTime > 2) input.tap('enter');
       break;
     default:
       break;

@@ -4,12 +4,16 @@ Read this part first; everything below it is the older note from the move of 28 
 
 - Live build: https://snap-titans.vercel.app (auto-deploys from `main` of github.com/mksoofian/snap-titans; `vercel.json`).
 - The brief with the owner's playtest words and rulings R4 to R15: `game/docs/play-round2.md`. How to run, keys, flags, test API: `game/docs/play.md`.
-- In the game now: gamepad/mouse controls with per-weapon sights and no auto-aim; 13+ distinct weapons with fireballs and wounds;
-  real Tripo models for the five vehicles; Ridgeback core health, hook tow and topple; horde waves; CHIMERA with a six-weapon row,
-  grapple, brace counter and a code-built detail kit; standing forms with alternate attacks and melees for all five.
-- Not done: sound pass (owner: later); difficulty tuned against a human (the bot never loses); real mouse and gamepad never tested
-  by an agent (headless only); CHIMERA and the standing forms are code-built looks, not Tripo models (the Tripo models are single
-  welded skins and could not be cut: do not try again); CHIMERA now uses a real Tripo model (`public/assets/play/chimera-model.glb`, built by `tools/blender/chimera_model.py` from `art/concept/mythic/models/chimera/tripo/`; 100 of 130 credits spent, balance 1,695; `chimerakit=1` shows the old kit). Open on it: legs telescope at the hip, hind right leg is a mirrored copy, one shield only, a wave-6 vehicle-fight peak of 611k triangles.
+- Since 29 Nov evening the TEEN cast (concept B) is the game's default; `?cast=mil` shows the military cast, which is now placeholder only.
+  Teen handoff page (master for teen art): https://claude.ai/artifact/7iaaTorhbU5s4CRQGVx9ye , copy in `art/concept/exo/HANDOFF.md`.
+- In the teen game now (round 3, docs in `game/docs/play.md`, rulings R16 R17 in `play-round2.md`): daytime harbour; five teen vehicle
+  models (Tripo, single view each; `tools/blender/teen_vehicles.py`); five teen robots as standing forms (`machines/teenrobot.ts`);
+  CHIMERA built in a 6 s frozen cutscene; Grand Titan (26 m, `tools/blender/grand_titan.py`, `src/play/grandtitan/`, `game/titan.ts`)
+  called from CHIMERA; kid HUD (`ui/kid.ts`) and simple rules (`KID` in `game/rules.ts`); light quick smoke. Assets in `public/assets/play/teen/`.
+- Tripo: 400 credits spent on 29 Nov evening (5 vehicles, Grand Titan, its split); balance 1,295. Owner OK'd credits "as needed" for this build.
+- Not done: no person has played it; gamepad labels unseen; sound pass; no teen picture or model of the beast form (CHIMERA is the
+  29 Nov model); crane truck far side lumpy; Grand Titan ankle/elbow seams and shoulder guard grazing the wing in the finisher;
+  monster reads small and dark next to the giant; `scratch in .work/round3/`.
 - This Mac: Node 22 in `~/.local/node/bin` (not on PATH), `gh` in `~/.local/bin`, Blender 5.2.5 and Chrome in /Applications.
   Scratch in `.work/round2/`. Check with: `npx tsc --noEmit` and the bot run in `game/docs/play.md`.
 

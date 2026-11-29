@@ -1,7 +1,7 @@
 {
  "id": "grand-titan",
  "file": "grand-titan.glb",
- "bytes": 4028508,
+ "bytes": 4030208,
  "units": "metres",
  "axes": "glTF: +x = the giant's LEFT, +y up, +z forward (the giant faces +z)",
  "origin": "ground (soles at y = 0), x = hip block mid-plane, z = halfway between the two boots",
@@ -9,9 +9,9 @@
  "height_m": 26.004,
  "height_from": "fox ear tips (the model's highest point)",
  "bounds_min": [
-  -8.9984,
+  -9.5412,
   0.0007,
-  -8.5234
+  -7.2803
  ],
  "bounds_max": [
   10.4766,
@@ -461,24 +461,24 @@
    "verts": 1151,
    "parent": "torso",
    "pivot": [
-    2.5564,
-    19.4409,
-    -3.5612
+    2.5685,
+    19.4287,
+    -3.5745
    ],
    "bbox_min": [
-    1.8055,
-    9.2402,
-    -8.5234
+    1.8024,
+    8.8915,
+    -6.4013
    ],
    "bbox_max": [
-    7.3381,
-    19.7635,
-    -3.3192
+    8.1829,
+    19.7609,
+    -3.3291
    ],
    "centroid": [
-    4.4562,
-    14.447,
-    -4.9635
+    4.4595,
+    14.4326,
+    -4.8147
    ],
    "parts": [
     "tripo_part_14"
@@ -489,24 +489,24 @@
    "verts": 1193,
    "parent": "torso",
    "pivot": [
-    -2.6414,
-    20.1093,
-    -3.5067
+    -2.6656,
+    20.1147,
+    -3.6249
    ],
    "bbox_min": [
-    -8.6832,
-    9.1417,
-    -7.0749
+    -9.5412,
+    9.5813,
+    -7.2803
    ],
    "bbox_max": [
-    -2.0628,
-    20.4263,
-    -3.0632
+    -2.0526,
+    20.4262,
+    -3.1966
    ],
    "centroid": [
-    -4.7306,
-    15.4076,
-    -4.3957
+    -4.8012,
+    15.6075,
+    -4.8812
    ],
    "parts": [
     "tripo_part_9"
@@ -725,14 +725,14 @@
    0.3051
   ],
   "wingTipL": [
-   7.2024,
-   9.4737,
-   -8.0964
+   7.6319,
+   9.1284,
+   -6.1673
   ],
   "wingTipR": [
-   -8.5222,
-   9.3496,
-   -6.3455
+   -9.3939,
+   9.784,
+   -6.0857
   ],
   "soleL": [
    4.9741,
@@ -765,6 +765,34 @@
     -1.1653,
     4.8711
    ]
+  }
+ },
+ "wings": {
+  "wingR": {
+   "blade_verts": [
+    606,
+    587
+   ],
+   "max_sag_removed_m": [
+    0.81,
+    0.99
+   ],
+   "lean_before_deg": 14.0,
+   "lean_after_deg": 14.0,
+   "length_m": 12.87
+  },
+  "wingL": {
+   "blade_verts": [
+    567,
+    584
+   ],
+   "max_sag_removed_m": [
+    1.38,
+    1.42
+   ],
+   "lean_before_deg": 25.1,
+   "lean_after_deg": 14.1,
+   "length_m": 12.17
   }
  },
  "cuts": {

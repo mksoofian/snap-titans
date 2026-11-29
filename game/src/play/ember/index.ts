@@ -24,6 +24,7 @@ import { rampTexture } from '../../gfx/materials';
 import { noise1 } from '../../core/rng';
 import { bakeWreck, GLOW, makeRig, PIV, wreckMaterial } from './model';
 import { createSwarm } from './scuttlers';
+import { TEEN } from '../cast';
 
 export const RIDGEBACK = {
   burrowSpeed: 12, tell: 1.6, breachRadius: 17, breachDamage: 40, coreOpen: 4,
@@ -78,7 +79,7 @@ export function createEmbers(ctx: PlayCtx): HordeLike {
   })();
   const crackGeo = new THREE.PlaneGeometry(0.42, 2.0).rotateX(-Math.PI / 2);
   const crackMat = new THREE.MeshBasicMaterial({ color: GLOW.crack.clone(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, toneMapped: false });
-  const debrisGeo = new THREE.IcosahedronGeometry(0.5, 1);
+  const debrisGeo = new THREE.IcosahedronGeometry(0.5, TEEN ? 0 : 1); // integrator round 3 (TEEN budget): 20-triangle chunks
   {
     const p = debrisGeo.attributes.position as THREE.BufferAttribute;
     for (let i = 0; i < p.count; i++) { const k = 0.75 + 0.5 * (((i * 7919) % 13) / 13); p.setXYZ(i, p.getX(i) * k * 1.25, p.getY(i) * k * 0.7, p.getZ(i) * k); }
@@ -1018,6 +1019,8 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
       debris.setMatrixAt(i, m4);
     }
     if (any) debris.instanceMatrix.needsUpdate = true;
+    // integrator round 3 (TEEN budget): draw only up to the last chunk in use (all 200 were drawn, with shadows)
+    if (TEEN) { let hi = -1; for (let i = N_DEBRIS - 1; i >= 0; i--) if (dKind[i] !== 0) { hi = i; break; } debris.count = hi + 1; }
   }
 
   // ---- death -----------------------------------------------------------------------------------------------------

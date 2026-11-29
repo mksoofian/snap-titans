@@ -23,7 +23,7 @@ import { behBlade, behCore, behHorn, behMortar, behTrack } from './behemoth';
 import { ladBoom, ladCarriage, ladCore, ladGrab, ladStab } from './ladon';
 import { phxCore, phxFan, phxGun, phxRotor, phxTail } from './phoenix';
 import { aspCore, aspCradle, aspGun, aspStern, aspWing } from './aspidochelone';
-import { loadWhole, WHOLE_SPOTS, type WholeModel } from './whole';
+import { loadWhole, TEEN_SPOTS, WHOLE_SPOTS, type WholeModel } from './whole';
 import { FORMS, POSES, ZERO, samplePose, seatsOf, type Pose, type Role, type SeatRt } from './forms';
 import { buildStandKit } from './standkit';
 import { TEEN, teenVehicleUrl } from '../cast';
@@ -66,6 +66,8 @@ interface UnitLife {
   /** main muzzle and anchors of the whole model, chassis frame */
   wMuzzle: THREE.Vector3;
   wAnchors: Record<string, THREE.Vector3>;
+  /** round 3: half the spacing of a twin weapon on the model shown (the teen dump truck's two stacks); undefined = 0.9 */
+  pair?: number;
   /** R13 standing form: s 0 vehicle .. 1 standing, the target, seats (change order), per-seat last blend (clanks),
    *  animation inputs from the game */
   form: { s: number; want: number; seats: SeatRt[]; refs: ModuleRef[]; last: number[]; wp: number; wa: number; kind: number; u: number; twist: number; stepSin: number; dirty: boolean;
@@ -166,6 +168,11 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
           k = Math.min(1, Math.max(0, (root.position.y - g) / 12));
         }
         spin(L, dt, isPhx ? k : 1, speed, isPhx);
+        // round 3: the teen helicopter's real rotor and tail rotor spin with the flight
+        if (L.whole?.spinners.length) for (const s of L.whole.spinners) {
+          if (s.name === 'tail_rotor') s.obj.rotation.x = L.rotorAng * 2.7;
+          else s.obj.rotation[s.axis] = L.rotorAng;
+        }
         if (L.whole?.rotorDisc) {
           const rate = Math.min(1, k / 0.15);
           L.whole.rotorDisc.visible = rate > 0.02;
@@ -278,6 +285,12 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
     const L = life[id], F = L.form, R = L.teen;
     if (!R) return;
     const on = F.s > 0.5;
+    // round 3: the hand-over at the middle of a change is covered by a burst (fxcam: machine.form 'swap')
+    if (on !== L.teenOn && F.s > 0 && F.s < 1 && units[id].inVehicle) {
+      L.chassis.updateWorldMatrix(true, false);
+      formAt.set(0, FORMS[id].mid * 0.55, 0); L.chassis.localToWorld(formAt);
+      ctx.events.emit('machine.form', { id, at: formAt, stand: F.want === 1, beat: 'swap', k: 1 });
+    }
     if (on !== L.teenOn || on) teenShow(id, on);
     if (!on) return;
     const I = L.teenIn;
@@ -656,7 +669,15 @@ async function loadWholes(ctx: PlayCtx, life: Record<MachineId, UnitLife>, stats
     if (TEEN) {
       const tf = teenVehicleUrl(id.toLowerCase()).replace(/^assets\/play\//, '');
       tw = await loadWhole(tf, id, L.mat.cel).catch(() => null);
-      if (tw) file = tf;
+      if (tw) {
+        file = tf;
+        // round 3: the teen model's own muzzle and anchors (whole.ts TEEN_SPOTS), not the military model's
+        const sp = TEEN_SPOTS[id];
+        L.wMuzzle.set(...sp.muzzle).add(L.foot);
+        for (const k in L.wAnchors) delete L.wAnchors[k];
+        for (const k in sp.anchors) L.wAnchors[k] = new THREE.Vector3(...sp.anchors[k]).add(L.foot);
+        L.pair = sp.pair;
+      }
     }
     if (!file) return;
     try {

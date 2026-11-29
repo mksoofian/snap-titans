@@ -24,7 +24,8 @@ import { boxDepth, placeForm, worldBoxes, worldCorners, type WorldPiece } from '
 import type { Mat3 } from '../../sandbox/math';
 import type { ChimeraLike, ChimeraRig, ModuleKey, PlayCtx } from '../types';
 import { RigMaterial } from '../../gfx/materials';
-import { simplify } from '../machines/lod';
+import { addShadowLod, simplify } from '../machines/lod';
+import { TEEN } from '../cast';
 import { KIT_HIDE, KIT_PARTS, buildChimeraKit, type KitPart } from './kit';
 import { legShape, loadChimeraModel, surfaceHit, topCentre, type ChimeraModel, type LegShape } from './model';
 
@@ -273,6 +274,23 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
       const lock = ctx.planInfo?.beats.find((b) => b.name === 'LOCK')?.t ?? cb.duration * 0.92;
       const t0 = Math.max(0, lock - 1.2), t1 = Math.max(t0 + 0.5, cb.duration);
       const w = cb.done ? 1 : THREE.MathUtils.clamp((cb.time - t0) / (t1 - t0), 0, 1);
+      if (model && TEEN) {
+        // round 3 (TEEN cutscene): no growing in by scale: the modules fly and lock as they are, and on the last lock
+        // (the head and tail beat) the real model pops in whole in their place, under that beat's flash
+        const L = ctx.planInfo?.locks ?? [];
+        let popT = cb.duration * 0.92;
+        if (L.length) { popT = 0; for (const l of L) popT = Math.max(popT, l.t); }
+        const on = cb.done || cb.time >= popT - 1e-3;
+        for (const k of kit) {
+          if ((on ? 1 : 0) !== k.g) setKitGrow(k, on ? 1 : 0);
+          k.mesh.castShadow = on && k.sh !== false;
+          if (k.full) k.mesh.geometry = k.full;
+        }
+        for (const key of keys) { const m = ctx.machines.modules[key]; if (!m) continue; m.obj.scale.setScalar(1); m.obj.visible = !on; }
+        kitMat.setPowerFront(on ? -1e5 : root.position.y - 1 + 15 * w, 0);
+        kitShown = true;
+        return;
+      }
       for (const k of kit) {
         const u = THREE.MathUtils.clamp((w - k.a) / (k.b - k.a), 0, 1);
         const g = u * u * (3 - 2 * u);
@@ -888,6 +906,7 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
       me.castShadow = shadow; me.receiveShadow = true;
       parent.add(me);
       const km: KitMesh = { part, mesh: me, piv: piv.clone(), a: MW[part][0], b: MW[part][1], g: 1, sx, sh: shadow, full: geo, lite: simplify(geo, 0.32) };
+      if (km.lite) addShadowLod(me, km.lite); // round 3 (TEEN budget): its shadow is drawn with the light version
       setKitGrow(km, 1);
       kit.push(km);
       return km;

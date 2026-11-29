@@ -156,6 +156,29 @@ export function createSwarm(ctx: PlayCtx): SwarmLike {
       on.fill(0); alive = 0; hide();
       bodies.visible = glows.visible = false;
     },
+    clearArea(c, r) {
+      // round 3 integrator: a transformation cutscene forms a giant here: crawlers inside the ring step out to its edge
+      // (the world is frozen, so the matrices are written now)
+      let n = 0;
+      for (let i = 0; i < N; i++) {
+        if (!on[i]) continue;
+        let dx = px[i] - c.x, dz = pz[i] - c.z;
+        const d = Math.hypot(dx, dz);
+        if (d >= r) continue;
+        if (d < 1e-3) { dx = 1; dz = 0; } else { dx /= d; dz /= d; }
+        px[i] = c.x + dx * (r + 2); pz[i] = c.z + dz * (r + 2);
+        at.set(px[i], 0, pz[i]); ctx.level.clampToArena(at); px[i] = at.x; pz[i] = at.z;
+        yaw[i] = Math.atan2(dx, dz);
+        if (age[i] >= 0) {
+          q.setFromEuler(eu.set(0, yaw[i], 0));
+          m4.compose(p3.set(px[i], ctx.level.groundY(px[i], pz[i]), pz[i]), q, sc.set(1.55, 1.55, 1.55));
+          bodies.setMatrixAt(i, m4);
+        }
+        n++;
+      }
+      if (n) bodies.instanceMatrix.needsUpdate = true;
+      return n;
+    },
   };
   void kill;
   return api;

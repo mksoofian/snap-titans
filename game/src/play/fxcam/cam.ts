@@ -14,6 +14,8 @@
 import * as THREE from 'three';
 import { noise1 } from '../../core/rng';
 import type { EmberLike, LevelSolid, MachineId, PlayCtx, Site } from '../types';
+import { TITAN_FACE } from '../game/titan';
+import { TEEN } from '../cast';
 
 type Mode = 'chase' | 'call' | 'build' | 'strike' | 'breach' | 'win' | 'cut';
 /** round 2 (R6): over-the-shoulder chase per machine. back / up: orbit distance and lift (m); side: shoulder offset to
@@ -23,14 +25,20 @@ type Mode = 'chase' | 'call' | 'build' | 'strike' | 'breach' | 'win' | 'cut';
  *  the sight, whatever the aim pitch: mid = the body's centre height above the root (m), alpha = how far below the sight
  *  (rad) it sits on screen. back = distance to it, side = shoulder offset to the right (the shots fly past on the right). */
 interface ChaseSpec { back: number; up: number; side: number; look: number; fov: number; pitch: number; mid: number; alpha: number }
-const CHASE: Record<MachineId | 'CHIMERA', ChaseSpec> = {
+type ChaseKind = MachineId | 'CHIMERA' | 'TITAN';
+const CHASE: Record<ChaseKind, ChaseSpec> = {
   KITSUNE: { back: 12.5, up: 3.4, side: 3.2, look: 3.6, fov: 60, pitch: -0.1, mid: 1.5, alpha: 0.2 },
   BEHEMOTH: { back: 16, up: 4.4, side: 4.2, look: 4.8, fov: 58, pitch: -0.1, mid: 2.4, alpha: 0.2 },
   LADON: { back: 16, up: 4.8, side: 4.2, look: 5, fov: 58, pitch: -0.1, mid: 2.4, alpha: 0.2 },
   PHOENIX: { back: 19, up: 3.5, side: 6, look: 1.2, fov: 60, pitch: -0.2, mid: 1.8, alpha: 0.27 },
   ASPIDOCHELONE: { back: 19, up: 7.2, side: 5, look: 6.6, fov: 60, pitch: -0.12, mid: 2.8, alpha: 0.19 },
   CHIMERA: { back: 36, up: 6, side: 8, look: 9, fov: 58, pitch: -0.08, mid: 7, alpha: 0.17 },
+  // round 3: the 26 m Grand Titan: far back and high, the orbit centre at its chest (15 m) so the sight looks past its
+  // right shoulder at the monster; a wide shoulder offset keeps the giant on the left third, never over the target
+  TITAN: { back: 50, up: 10, side: 15, look: 15, fov: 58, pitch: -0.1, mid: 15, alpha: 0.16 },
 };
+// round 3 (TEEN): the teen tug boat is 14.4 m tall (the military submarine 9.9 m): orbit its middle, further back and higher
+if (TEEN) CHASE.ASPIDOCHELONE = { back: 28, up: 9, side: 6.5, look: 8, fov: 60, pitch: -0.12, mid: 6.2, alpha: 0.2 };
 const FAR = [1, 1.45];
 /** R13: how much higher the body of a standing machine is than its vehicle (m): the orbit centre rises by this */
 const STAND_MID: Record<MachineId, number> = { KITSUNE: 3.4, BEHEMOTH: 2.8, LADON: 3.8, PHOENIX: 2.2, ASPIDOCHELONE: 1.6 };
@@ -50,7 +58,7 @@ export class PlayCam {
   mode: Mode = 'chase';
   wide = false;
   target: THREE.Object3D | null = null;
-  kind: MachineId | 'CHIMERA' = 'KITSUNE';
+  kind: ChaseKind = 'KITSUNE';
   /** R13: eased standing-form blend of the chased machine */
   standK = 0;
   far = 0;
@@ -101,7 +109,7 @@ export class PlayCam {
     this.bPos.copy(this.pos); this.bLook.copy(this.look); this.bFov = this.fov; this.bT = 0; this.bDur = dur;
   }
 
-  chase(obj: THREE.Object3D, kind: MachineId | 'CHIMERA'): void {
+  chase(obj: THREE.Object3D, kind: ChaseKind): void {
     const wasCine = this.mode !== 'chase';
     const same = this.target === obj && !wasCine;
     this.target = obj; this.kind = kind; this.mode = 'chase';
@@ -152,7 +160,12 @@ export class PlayCam {
   cutscene(kind: 'chimera' | 'titan', site: Site, duration: number): void {
     this.mode = 'cut'; this.cutKind = kind; this.clock = 0; this.cutIdx = -1; this.cutHeroT = -1; this.bDur = 0; this.trauma = 0;
     this.site.copy(site.pos);
-    if (kind === 'titan') { const ch = this.ctx.chimera; this.cutAt.copy(ch.pos); this.cutYaw = ch.yaw; this.cutShots = []; return; }
+    if (kind === 'titan') {
+      // round 3: the frame of the titan cutscene is the giant's facing (TITAN_FACE: toward the camera, which looks
+      // east over the harbour): x right, z toward the camera
+      const ch = this.ctx.chimera; this.cutAt.copy(ch.pos); this.cutAt.y = this.ctx.level.groundY(ch.pos.x, ch.pos.z); this.cutYaw = TITAN_FACE.yaw; this.cutShots = [];
+      return;
+    }
     this.cutAt.copy(site.pos); this.cutYaw = site.yaw;
     const P = this.ctx.planInfo, D = Math.max(1, duration || P.duration);
     const L = P.locks.map((l) => l.t).filter((t) => t > 0.3 && t < D + 0.01).sort((a, b) => a - b);
@@ -187,10 +200,15 @@ export class PlayCam {
   private cutPose(dt: number, P: THREE.Vector3, Lk: THREE.Vector3): number {
     const lerp3 = (a: number[], b: number[], k: number, out: THREE.Vector3): THREE.Vector3 => this.cutPt(a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k, out);
     if (this.cutKind === 'titan') {
-      // a slow orbit from CHIMERA's front-right quarter, rising with the giant; wider once it stands
-      const k = smooth(this.clock / 3.6), a = 0.7 + 0.9 * k, r = 62 + 14 * k;
-      this.cutPt(Math.sin(a) * r, 5 + 16 * k, Math.cos(a) * r, P);
-      this.cutPt(0, 9 + 16 * k, 0, Lk);
+      // round 3: four shots in the giant's frame (it faces the camera; the harbour is behind it): CHIMERA rears (low
+      // three-quarter), the five colours burst (wide and high), the giant rises (low, looking up as it stands), the
+      // hero pose (a small push in, the cranes and ships behind)
+      const t = this.clock;
+      if (t < 1.2) { const k = smooth(t / 1.2); lerp3([-30, 4, 40], [-27, 5, 36], k, P); lerp3([0, 8, 0], [0, 10, 0], k, Lk); if (this.cutIdx !== 0) { this.cutIdx = 0; this.bDur = 0; } return 46; }
+      if (t < 2.2) { const k = smooth((t - 1.2) / 1.0); lerp3([22, 20, 70], [18, 18, 64], k, P); lerp3([0, 9, 0], [0, 10, 0], k, Lk); if (this.cutIdx !== 1) { this.cutIdx = 1; this.bDur = 0; } return 52; }
+      if (t < 4.4) { const k = smooth((t - 2.2) / 2.2); lerp3([-14, 2.2, 52], [-12, 2.6, 48], k, P); lerp3([0, 6, 0], [0, 17, 0], k, Lk); if (this.cutIdx !== 2) { this.cutIdx = 2; this.bDur = 0; } return 52 - 2 * k; }
+      const k = smooth((t - 4.4) / 1.0); lerp3([-18, 4, 54], [-16, 4.5, 48], k, P); lerp3([0, 15, 0], [0, 15.5, 0], k, Lk);
+      if (this.cutIdx !== 3) { this.cutIdx = 3; this.bDur = 0; }
       return 48 - 2 * k;
     }
     if (this.cutHeroT >= 0) {
@@ -430,7 +448,8 @@ export class PlayCam {
     const wrapA = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
     // pivot: eased follow of the machine (the orbit itself turns at once with the mouse / stick)
     if (this.snap) this.pivot.copy(tp); else this.pivot.lerp(tp, 1 - Math.exp(-dt * 12));
-    const U = this.kind !== 'CHIMERA' ? ctx.machines.units[this.kind] : null;
+    const mech = this.kind !== 'CHIMERA' && this.kind !== 'TITAN';
+    const U = mech ? ctx.machines.units[this.kind as MachineId] : null;
     const spd = U ? Math.abs(U.speed) : 0, sk = Math.min(1, spd / 26);
     // ---- orbit: look input, a bot / test lookAt, lock-on, or a slow recentre behind a moving machine
     const lx = C ? C.lookX : 0, ly = C ? C.lookY : 0, tgt = C ? C.lookTarget : null;
@@ -471,18 +490,25 @@ export class PlayCam {
     this.surfK += ((up ? 1 : 0) - this.surfK) * (1 - Math.exp(-dt * 1.5));
     const pull = Math.min(1.3, (1 + 0.1 * this.fireK + 0.1 * this.surfK + 0.6 * this.lockK) * (1 + 0.08 * sk));
     // R13: a standing machine is framed a little closer and lower (looking up at the walker), centred on its body
-    const U2 = this.kind !== 'CHIMERA' ? ctx.machines : null;
+    const U2 = mech ? ctx.machines : null;
     const fk = U2 && U2.formK ? U2.formK(this.kind as MachineId) : 0;
     this.standK += (fk - this.standK) * (1 - Math.exp(-dt * 3));
-    const back = S.back * far * pull * (1 + (STAND_BACK[this.kind === 'CHIMERA' ? 'KITSUNE' : this.kind] - 1) * this.standK);
+    const mk: MachineId = mech ? this.kind as MachineId : 'KITSUNE';
+    const back = S.back * far * pull * (1 + (STAND_BACK[mk] - 1) * this.standK);
     const sideK = 1 + 0.5 * this.standK;
     const sy = Math.sin(this.camYaw), cy = Math.cos(this.camYaw), sp = Math.sin(this.camPitch), cp = Math.cos(this.camPitch);
     const F = this.fwd.set(sy * cp, sp, cy * cp);
-    const px = this.pivot.x, py = this.pivot.y + S.mid + this.standK * STAND_MID[this.kind === 'CHIMERA' ? 'KITSUNE' : this.kind], pz = this.pivot.z;
+    const px = this.pivot.x, py = this.pivot.y + S.mid + this.standK * STAND_MID[mk], pz = this.pivot.z;
     // the line from the camera to the machine is the sight line turned down by alpha: the machine stays at the same
     // screen spot (lower third) at any pitch; right of the camera = (-cos yaw, 0, sin yaw)
     const pd = Math.max(-1.2, this.camPitch - S.alpha * (1 + 0.2 * this.standK)), cd = Math.cos(pd), sd = Math.sin(pd);
     P.set(px - sy * cd * back - cy * S.side * far * sideK, py - sd * back, pz - cy * cd * back + sy * S.side * far * sideK);
+    if (this.kind === 'TITAN') {
+      // round 3: the giant's camera keeps its height (about its chest, rising a little as the sight looks down): an
+      // orbit that followed the pitch put the lens 40-60 m up over a 26 m giant and the monster shrank to a blot
+      const down = Math.max(0, -this.camPitch);
+      P.set(px - sy * back - cy * S.side * far, py + S.up * 0.4 + down * 14, pz - cy * back + sy * S.side * far);
+    }
     // lean: rise a touch during a nearby tell
     this.leanT = Math.max(0, this.leanT - dt);
     const want = this.leanT > 0 && this.leanAt.distanceToSquared(tp) < 160 * 160 ? 1 : 0;

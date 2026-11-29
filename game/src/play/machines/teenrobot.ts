@@ -36,7 +36,7 @@ export const TEEN_NAME: Record<MachineId, string> = {
 export const TEEN_SCALE: Record<MachineId, number> = { KITSUNE: 1, BEHEMOTH: 1.04, LADON: 1, PHOENIX: 1, ASPIDOCHELONE: 1 };
 /** camera distances beyond which the middle (vertex clusters of 0.16 m) and far (0.3 m) versions are drawn; every
  *  robot but the one closest to the camera uses the middle one, and the far one past 50 m (machines/lod.ts) */
-export const TEEN_MID = 32, TEEN_FAR = 75;
+export const TEEN_MID = 26, TEEN_FAR = 60;
 
 interface GroupJson { parent: string | null; pivot: [number, number, number]; bbox_min: number[]; bbox_max: number[] }
 interface ModelJson { groups: Record<string, GroupJson>; boom_order?: { pairs: string[][] }; blade_order?: { pairs: string[][] } }

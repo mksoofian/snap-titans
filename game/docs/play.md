@@ -188,13 +188,9 @@
 - Removed for TEEN: build integrity loss (`buildAttack`), covering fire / shell guard / tap rings (no inputs in the
   cutscene), the call drive and its deadline parking, `prepos` (squad gathering at LINK 80 %), the call distance rule.
   The CHIMERA panel's "Locks" row shows Kills instead.
-- GRAND TITAN hook (game/titan.ts, `GrandTitanLike`): `present`, `root`, `ready`, `transform(k, at, yaw)` (cutscene,
-  k 0..1; the game hides CHIMERA at k >= 0.5), `begin(at, yaw)`, `update(dt, at, yaw, move)`, `end()`. From CHIMERA (not
-  in a hold) the form key (V / L3 / D-pad up) plays a 3.6 s frozen cutscene (orbit camera, name card GRAND TITAN), then
-  the titan stage: for now CHIMERA's controls and rules keep running hidden underneath and the giant follows its pose;
-  a split ends it. Missing `assets/play/teen/grand-titan.glb` = inert: no prompt, no key. Dev: `titanurl=<glb>` loads any
-  model in its place (`titanurl=assets/play/chimera-model.glb` was used to test the plumbing).
-- Tests: `__gameInfo.cut` {on, kind, t, stage, len, skipped, count}, `__gameInfo.titan` {present, on, calls},
+- GRAND TITAN: now the game's top form, see "Grand Titan in the game (round 3 integrator)" below. Missing
+  `assets/play/teen/grand-titan.glb` (or its `.model.json`) = inert: no meter, no prompt, no key.
+- Tests: `__gameInfo.cut` {on, kind, t, stage, len, skipped, count}, `__gameInfo.titan` (see the Grand Titan section),
   `__play.ctx.game.frozen`; events `cut.start`, `cut.hero`, `cut.end`. goto('call' | 'build') lands at the cutscene start;
   goto('chimera') skips it. Scripts and stills: `.work/round3/cutscene/` (cut_eval.js, bot_eval.js, misc_eval.js,
   titan_eval.js, stills/final-f*.png).
@@ -202,10 +198,12 @@
 ## URL flags
 `wave=N` (horde: start at wave N), `nochimera=1` (the bot never calls CHIMERA; also `__gameInfo.noChimera = true`), `manual=1` (no rAF loop), `w`, `h`, `dpr`, `phase=<start|approach|fight|ready|build|chimera|win|lose>`, `bot=1`,
 `seed=<text>`, `form=stand` (R13: machines start standing), `cam=wide` (one fixed three-quarter camera for the call and build), `blockout=1` (code-built machines).
-`cast=mil` (military cast: R1 / R3 call and build), `titanurl=<glb>` (R16 dev: stand-in Grand Titan model).
+`cast=mil` (military cast: R1 / R3 call and build), `titanurl=<glb>` (dev: another Grand Titan build; it needs its own
+`.model.json` beside it, the GrandTitan class reads both), `teen=0` (code-built standing forms), `chimerakit=1`.
 
 ## Test API (`window.__play`)
-`ready`, `advance(s)`, `state`, `keys({w:true,...})`, `tap('enter')`, `goto(name)`, `bot(on)`, `info()` (draw calls,
+`ready`, `advance(s)`, `state`, `keys({w:true,...})`, `tap('enter')`, `goto(name)` (round 3: `goto('titan')` = CHIMERA
+with the GRAND TITAN meter full, waiting for Enter), `bot(on)`, `info()` (draw calls,
 triangles), `until(pred, max, chunk)`, `events(n)`, `record(s, hz)` (module world poses as JSON), `ctx`.
 `window.__gameInfo`: callDrive, enterToChimera, parkAt (per machine; -1 = not parked at the deadline), coverHits,
 staggers, buildIntegrity. In shots.mjs a snippet with statements must `return` its value to print it.
@@ -303,20 +301,21 @@ script: `.work/resume/integrator/play.sh` (stills land in `captures/play/`).
   (`dev/teenclash.ts`: edges of one group crossing triangles of another, against the bind pose, over idle, 8 walk phases,
   the alt and the melee every 0.04), `__teen.counts(id, channels, pairFilter)`. Scripts and stills:
   `.work/round3/teen-robots/` (`stills.sh`, `clash.sh`, `bot2.js`; `final-*.png`).
-- Teen vehicles: `loadWholes` uses `teenVehicleUrl(id)` (teen/<id>-vehicle.glb) when it exists (all five do now) with the
-  military model's `WHOLE_SPOTS`; a miss keeps the current whole model silently.
+- Teen vehicles: `loadWholes` uses `teenVehicleUrl(id)` (teen/<id>-vehicle.glb) when it exists (all five do now) with its
+  own spots (round 3: `whole.ts TEEN_SPOTS`, below); a miss keeps the current whole model silently.
 - Gaps: joints still rub where Tripo parts sit into each other (ankles, Behemoth's helm in the gore, Phoenix's kicking
   hip); Kitsune's two outermost booms touch at full fan (under 30 edges); Ladon's hip fins graze the thighs. Not looked at
-  by a human in motion; the change has a visible swap at its midpoint. The teen vehicles' muzzles / anchors are the
-  military ones (not re-measured on the new models).
+  by a human in motion. Round 3: the swap at the change midpoint is covered by a burst, and the teen vehicles' muzzles /
+  anchors are re-measured on the new models (see "Round 3 integrator fixes").
 
 ## Kid-friendly HUD and rules (R17) (kid-friendly owner, 29 Nov; teen cast only, `cast=mil` unchanged)
 - Who: children of about 6-10. Everything below is behind `TEEN` (cast.ts); `cast=mil` keeps the instrument HUD, the
   R8 / R12 fight rules, the trench, the call drive and the dark smoke (checked: mil still and a mil cold bot run).
 - Controls (teen). Vehicles: move W A S D / left stick, aim mouse / right stick, FIRE left click / RT, POWER right click /
   LT, STAND UP / DRIVE V / L3, SWITCH Q E (1-5) / LB RB, TEAM UP Enter / Y (when TEAM POWER is full). CHIMERA: FIRE, POWER
-  (charge and smash) right click / LT, GUARD Shift / B, GRAND TITAN V / L3 (only when its model exists). Space / A still
-  hops and starts; P / Esc / Start pause; Enter / A / click on the "Oh no!" card = Try again.
+  (charge and smash) right click / LT, GUARD Shift / B, GRAND TITAN Enter / Y (or V / L3) when TITAN POWER is full. Space /
+  A starts the game and skips cutscenes (round 3: no hop and no Tab target cycling in TEEN; the kid HUD never showed
+  them); P / Esc / Start pause; Enter / A / click on the "Oh no!" card = Try again.
 - What each button is (one tool per slot, the most readable one):
   | machine | FIRE | POWER | standing FIRE / PUNCH |
   | --- | --- | --- | --- |
@@ -367,11 +366,11 @@ script: `.work/resume/integrator/play.sh` (stills land in `captures/play/`).
   fight, wave 3 again, all five up.
 - Gaps: no human (let alone a child) has played it; the bot aims perfectly, so real kids will be slower (TEAM POWER and
   the kill times above are a floor). Pad glyphs are drawn from `ctx.controls.device` but no still was taken with a pad.
-  CHIMERA still splits when its 80 s link charge runs out (no meter shown: kids see "BACK TO ROBOTS"). Space hop and Tab
-  target cycling still work but are not shown. The old HUD still computes its (hidden) panels each tick in teen.
+  The old HUD still computes its (hidden) panels each tick in teen. (Round 3: CHIMERA no longer has the hidden 80 s link
+  charge in TEEN, and hop / Tab are off in TEEN.)
 
 ## Grand Titan (round 3, Grand Titan owner, 29 Nov)
-- Model: `public/assets/play/teen/grand-titan.glb` (77,899 triangles, 4.03 MB, one 2048 JPEG atlas, 20 meshes) +
+- Model: `public/assets/play/teen/grand-titan.glb` (77,899 triangles, 4.03 MB (4,030,208 bytes), one 2048 JPEG atlas, 20 meshes) +
   `grand-titan.model.json`, made by `tools/blender/grand_titan.py` (headless; decodes the meshopt Tripo parts
   `art/concept/exo/grand-titan/tripo/grand_titan_parts_meshopt.glb`, 16 parts identified by position, see the script
   header). Teen robot convention: one mesh per group in root space, metres, faces +z, +x its own left, soles at y = 0.
@@ -379,7 +378,9 @@ script: `.work/resume/integrator/play.sh` (stills land in `captures/play/`).
   torso, head, shoulderL/R, upperArmL/R (torso), forearmL/R, shield (forearmL, pivot = grip), handR (crane claw),
   dragon (upperArmR), wingL/R (torso), thighL/R, shinL/R, footL/R. The elbows (Tripo had whole arms) and ankles (whole
   boots) are cut in the script: overlap past the cut + fan caps on a dark texel; compact open holes Tripo left at the
-  joints are fan-capped too. model.json `sockets`: eyes, dragonMouth, claw, shieldFace, wingTipL/R, soleL/R.
+  joints are fan-capped too. Wing blades (29 Nov fix): Tripo's sagging, curling blades are straightened in the script
+  (`straighten_wing`: two blades per wing found by fan angle, each sheared onto its root-to-tip chord, fanned 4.5 deg
+  apart, leaning back 14 deg; report in model.json `wings`). model.json `sockets`: eyes, dragonMouth, claw, shieldFace, wingTipL/R, soleL/R.
 - Code: `src/play/grandtitan/` (three.js only, no game imports). `index.ts` class `GrandTitan`, `moves.ts` timings and
   key poses. One SkinnedMesh (one draw call), a bone per group at its pivot. Full API in the header of index.ts:
   `new GrandTitan({ url: GRAND_TITAN_URL, cel?, hidden? })`, `group` / `root`, `ready` (Promise<boolean>, never
@@ -404,4 +405,89 @@ script: `.work/resume/integrator/play.sh` (stills land in `captures/play/`).
   Ridgeback line-up), `fx=0`, `manual=1`, `w`, `h`, `dpr`. Test API `__tv`: `set(opts)`, `sheet([opts...], cols)`
   (contact sheet over the page), `clash()` / `setClash(opts)` (voxel self-contact check against rest), `step(s)`.
   Stills and scripts: `.work/round3/titan/` (stills.sh, sheet.sh, clash.js, clash-final.txt, final-*.png).
-- Not wired into the game yet (game/titan.ts still loads its own placeholder and keeps CHIMERA's controller).
+- In the game since round 3 (integrator): next section.
+
+## Grand Titan in the game (round 3 integrator, 29 Nov; TEEN only, `cast=mil` unchanged)
+- How you get it: as CHIMERA a second meter, TITAN POWER, fills (the kid HUD's bottom bar): 1500 damage dealt as CHIMERA or
+  45 s of CHIMERA, whichever comes first (they add up; `KID.titanDamage`, `KID.titanTime`); it keeps its progress between
+  CHIMERA calls. Full, the bar becomes one big "GRAND TITAN!" button: Enter / Y (V / L3 also work). Goal line "Become the
+  Grand Titan!", one tutorial card.
+- The cutscene (frozen world exactly like R16: no damage, no clocks, projectiles and weapon effects hidden, skippable with
+  Space / Enter / A / Y after 0.25 s): 5.4 s. 0-1.2 CHIMERA turns to the camera, rears up on its hind feet and flashes
+  twice; 1.2-2.2 five columns of light burst round it, one per machine colour (Kitsune blue, Behemoth red, Ladon green,
+  Phoenix gold, Aspidochelone violet); 2.2 warm flash, CHIMERA is gone, the giant crouches in five colour rings; 2.2-4.4 it
+  rises through colour sparks; 4.4 the hero pose (crane fist up, shield out, wings spread), a light flash and the name
+  card "GRAND TITAN" (one line). Camera: four shots in the giant's frame; it forms facing the camera, which looks east, so
+  the harbour cranes and ships stand behind the hero pose (`TITAN_FACE` in game/titan.ts, `cutPose` 'titan' in
+  fxcam/cam.ts). Monsters within 46 m of the spot are hidden and dive away after; Scuttlers within 34 m step out to the
+  ring's edge (`SwarmLike.clearArea`, also used now for the CHIMERA build area).
+- Playing it (game/index.ts `titanPlay`; the real `GrandTitan` class from src/play/grandtitan at its own 26 m, cel
+  uniforms of a RigMaterial, one skinned mesh, `hidden: true` until the cutscene): walk camera relative (`setMove`,
+  5.5 m/s, 55 deg/s turn), aim with the sight. Kid HUD: GRAND TITAN chip and its own health bar (900), four big buttons,
+  the FINISHER bar.
+  | button | keys / pad | move | hit |
+  | --- | --- | --- | --- |
+  | FIRE (hold) | left click / RT | dragon bolts: 3 big shells (`bowcannon`, x1.3) from the dragon head to the sight | 60 each, blast |
+  | PUNCH | right click / LT | crane punch and shield bash in turn (each press the other one) | 220 (stagger 0.8 s) / 190 (stagger 1.6 s) |
+  | POWER | F / X | wing blade slash: a spin, every monster within 17 m (+6) | 160 each, stagger 1 s; refills in 6 s |
+  | GUARD (hold) | Shift / B | shield guard | a hit from within 75 deg of its front does x0.15 |
+  | FINISHER | Enter / Y (or V / L3) | ground quake under the claw, r 24 (+6) | 420 + 35 % of each struck monster's core, stagger 3 s |
+  The FINISHER is offered (the bottom bar turns into a big "FINISHER!" button) when a monster within 70 m is at 32 % core
+  or less, or when the finisher bar is full (1300 damage dealt as the titan). Every hit goes through the weapons module
+  (the claw contact at the monster's flank: sparks, chips, slag, a wound, hit-stop, the kid damage pop; the bolts are
+  real shells), the core takes it like CHIMERA's hits (`KID.share` x `KID.chimera`). Generous (R17): punch / bash land
+  on anything within the move's reach + 6 m or right in front of the giant, and a punch, bash or the finisher turns the
+  giant onto the monster in front (0.5-0.9 s). Footfalls: dust, a ground ring, a small shake, Scuttlers stamped. The giant
+  is never knocked back; it stays in the arena and out of the monsters' bodies. Numbers: `game/rules.ts TITAN`.
+- How it ends: its health runs out, or 2.5 s after the wave is won (TEEN: CHIMERA too now; no hidden timer): it splits
+  back into the five like CHIMERA (white flash, "BACK TO ROBOTS", machines at the health they had at the call).
+- Camera: `fxcam.chaseTitan` (CHASE.TITAN in cam.ts): 50 m back, 15 m to the right, pivot at its chest (15 m); the camera
+  keeps that height (it rises a little only when the sight looks down) so the monster is not hidden behind the giant's
+  back. The teen tug boat's chase camera (14.4 m tall) orbits its middle (6.2 m) from 28 m back.
+- Tests: `goto('titan')`; `__gameInfo.titan` {present, on, calls, meter, hp, max, power, powerMax, fin, finReady, guard,
+  act, fightT, kills, moves{punch, bash, slash, ranged, finisher}, hits{...}} (hits count melee / quake contacts, not
+  bolts); `window.__titan` {TT, titan (.gt = the GrandTitan), fill()}. The bot reaches it: it calls the titan when the
+  meter is full, walks at the focus, guards wind-ups within 42 m, POWER and PUNCH within 28-30 m, FIRE further out, the
+  FINISHER when offered; on the TEEN loss card it presses Try again. Scripts and stills: `.work/round3/integrate/`
+  (cold_bot.js, budget.js + budget_run.js, titan_moves_setup.js, strips_setup.js, veh_setup.js; `tools/sheet.mjs` makes
+  contact sheets).
+- Measured 29 Nov (headless, 960x540, manual=1): cold teen bot, 655.8 s game time (760 s with cutscenes), no console
+  errors: wave 9, 18 kills, 7 CHIMERA cutscenes, 6 titan calls (first at 115.8 s), 10 kills as the titan (first at
+  122.6 s), 0 losses. `cast=mil` (its own bot script, `.work/round3/kid/bot_eval.js`): call 67.6 s, CHIMERA 83.6 s as
+  before; a 420 s run: wave 5, 8 kills.
+
+## Round 3 integrator fixes (29 Nov)
+- Budget (TEEN): `machines/lod.ts installShadowLod`: the shadow pass draws every registered mesh with its light version
+  (vehicles' and Ridgebacks' far versions, the teen robots' far versions, CHIMERA's model parts' 0.32 m clusters, the
+  Grand Titan's 0.45 m clusters: 77.9k -> 19.7k): the main render list keeps the geometry it captured before the shadow
+  pass, the light's `shadow.updateMatrices` swaps, `scene.onAfterRender` swaps back. Teen robots: at most the TWO closest
+  to the camera in full (within 26 m), the rest middle, far past 45 m (60 m for those two). Ridgeback debris: 20-triangle
+  chunks and only the chunks in use are drawn (all 200 x 80 triangles were drawn with shadows: 48k + 48k). Peaks (one
+  frame per 0.5 s, max of draw calls and max of triangles, shadow pass included, `.work/round3/integrate/budget.js`):
+  | phase | draw calls | triangles |
+  | --- | --- | --- |
+  | vehicle fight (wave 1, 60 s bot) | 177 | 351k |
+  | all five standing (`form=stand`, wave 3, 80 s) | 169 | 373k (was 722k) |
+  | CHIMERA cutscene | 152 | 327k |
+  | CHIMERA fight (40 s) | 118 | 296k |
+  | titan cutscene | 72 | 261k |
+  | titan fight (50 s) | 106 | 286k |
+  | wave 6 (100 s bot) | 197 | 360k |
+- Teen vehicles' muzzles and anchors re-measured on the meshes (`whole.ts TEEN_SPOTS`, vertex bands from
+  `.work/round3/integrate/glbpts.py`): ladder truck (roof gun at the ladder's front end, the rocket rack's cone tips at
+  the rear), dump truck (the two exhaust stacks are the mortars, 0.96 m apart: `pair`; the plough blade), crane truck
+  (jaw, hook and winch on the boom's front end), helicopter (chin gun under the beak, drones from the side pod), tug (bow
+  cannon at the bow tip, shell on the domes, bridge). The helicopter's `rotor` and `tail_rotor` (named parts with pivots in
+  phoenix-vehicle.json) are now separate groups that spin with the flight (`WholeModel.spinners`).
+- CHIMERA cutscene (TEEN): projectiles and weapon effects are hidden while `game.frozen`; the real model no longer grows
+  in by scaling: it pops in whole on the last stage lock, under that beat's lighter flash (beats 0.2, the last 0.1; the
+  hero flash 0.22); Scuttlers in the build area step out.
+- Form change (TEEN): the hand-over from the modules to the teen robot at the middle of a change is covered by a burst
+  (`machine.form` beat 'swap': white and machine-colour glints, a ring, sparks, dust); a blast no longer shoves a machine
+  mid change.
+- Still open: no human has played the titan; it is seen from behind most of the time (a chase camera); the ladder
+  truck's rockets leave from the rack's rear tips (the model's cones point backward) and curve round; the CHIMERA
+  cutscene still shows the boxy code-built modules until the last lock (the model now pops in instead of growing); the
+  monster reads small and dark next to the 26 m giant. `game/index.ts` was lost once mid-session (a truncating write)
+  and rebuilt from the session transcripts (the kid owner's edits replayed on their 16:34Z full read, then compared line
+  by line with a full read taken just before: 0 differences over 2469 lines; tsc and the bot runs pass).
