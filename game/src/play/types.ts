@@ -172,6 +172,13 @@ export interface MachinesLike {
   anchor?(id: MachineId, name: string, out: THREE.Vector3): boolean;
   /** resolves once the real-model swap (manifest.json GLBs) is done or skipped; never rejects */
   modelsReady?: Promise<void>;
+  // ---- added 29 Nov (machines owner, R4). Optional. ----
+  /** show the WHOLE model (true) or the code-built modules (false) of a machine still in its vehicle. The machines
+   *  owner already swaps by itself: whole -> modules on the first takeModule of that machine, back on returnAll /
+   *  reset. Call it only to swap earlier (e.g. on the call flash frame). No-op when the machine has no whole model. */
+  showWhole?(id: MachineId, on: boolean): void;
+  /** true while the machine's whole model is the one drawn */
+  wholeShown?(id: MachineId): boolean;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -219,6 +226,26 @@ export interface EmberLike {
   /** cancel the current tell / attack (12+ covering-fire hits in a tell): a short stagger, then its cycle goes on.
    *  Emits ember.stagger. Returns false when there was nothing to cancel */
   stagger?(): boolean;
+  // ---- added 29 Nov (fight integrator: R8, R12, R14). Optional. ----
+  /** the body frame (follows flinch, roll and topple): wounds and a lodged harpoon attach here */
+  readonly bodyFrame?: THREE.Object3D;
+  /** core health (R8): the game applies the damage; at 0 the game kills it, by any means */
+  coreHp?: number;
+  coreMax?: number;
+  /** a heavy hit: roll and twitch toward the hit side (side +1 = its right, -1 = its left), k 0..1 */
+  flinch?(side: number, k: number): void;
+  /** a taut cable holds it up: no dive while > 0, and a dive that has just begun is stopped */
+  hold?(seconds: number): void;
+  /** dragged by a cable while surfaced: move (dx, dz) m and turn dyaw rad; false when hard ground blocks the move */
+  tow?(dx: number, dz: number, dyaw: number): boolean;
+  /** lose its footing: roll onto `side` for `seconds` (belly and core exposed, no attacks, no dive) */
+  topple?(seconds: number, side: number): void;
+  /** seconds left lying toppled (0 = on its feet) */
+  readonly toppled?: number;
+  /** seconds left in a stagger (0 = none) */
+  readonly staggered?: number;
+  /** true when the last breach was forced up at a dug trench segment (it tripped) */
+  readonly tripped?: boolean;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -455,7 +482,9 @@ export interface PlayCtx {
    *  the factories run (safe defaults when plan is null). Read times from here, never hard-code 25 s */
   planInfo: PlanInfo;
   /** public/assets/play/manifest.json (real models), {} when missing */
-  manifest: { machines?: Partial<Record<MachineId, { file: string }>>; ember?: { ridgeback?: { file: string } } };
+  manifest: { machines?: Partial<Record<MachineId, { file: string }>>; ember?: { ridgeback?: { file: string } };
+    /** R4 (29 Nov, machines owner): the WHOLE Tripo model shown in the vehicle phase, e.g. "kitsune-whole.glb" */
+    whole?: Partial<Record<MachineId, { file: string }>> };
   /** simulation time (s), advanced by main.ts */
   time: number;
   level: LevelLike;
@@ -575,6 +604,8 @@ export interface AimState {
 /** (29 Nov, controls owner) the HUD's late pass: main.ts calls it AFTER fxcam.update (sights project with the live camera) */
 export interface HudLike {
   late?(dt: number): void;
+  /** (29 Nov, fight integrator, R7) a damage number on the Ridgeback in the dealing machine's colour */
+  damageNumber?(at: THREE.Vector3, amount: number, from: string): void;
 }
 /** (29 Nov, controls owner) optional members on the context, set by main.ts before any factory runs */
 export interface PlayCtx {

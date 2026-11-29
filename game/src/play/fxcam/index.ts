@@ -69,82 +69,15 @@ export function createFxCam(ctx: PlayCtx): FxCamLike {
   }
 
   // ---------------------------------------------------------------------------------------------- effect helpers
-  /** a straight tracer streak from `from` to `to` */
-  function tracer(from: THREE.Vector3, to: THREE.Vector3, color: number, k = 1, speed = 280, width = 0.28): void {
-    v1.subVectors(to, from); const L = v1.length(); if (L < 0.5) return;
-    v1.multiplyScalar(speed / L);
-    const P = fx.glow.proto;
-    P.kind = STREAK; P.drag = 0; P.grav = 0; P.bounce = 0; P.lift = 0; P.fadeIn = 0; P.fadePow = 6; P.alpha = 1; P.bias = 0.4;
-    P.spin = 0; P.rot = 0; P.sizePow = 1; P.stretch = 0.022; P.life = L / speed; P.size0 = width; P.size1 = width * 0.8; P.seed = 0.5;
-    col(P, color, 2.6 * k, 0); col(P, WHITE, 1.6 * k, 1);
-    fx.glow.emit(from.x, from.y, from.z, v1.x, v1.y, v1.z);
-  }
-  /** a lobbed shell (mortars): a glowing ball on a ballistic arc landing at `to` */
-  function lob(from: THREE.Vector3, to: THREE.Vector3, color: number): void {
-    const g = 30, dx = to.x - from.x, dz = to.z - from.z, dy = to.y - from.y;
-    const T = Math.max(0.6, Math.hypot(dx, dz) / 55 + 0.35);
-    const P = fx.glow.proto;
-    P.kind = GLOW; P.drag = 0; P.grav = g; P.bounce = 0; P.lift = 0; P.fadeIn = 0; P.fadePow = 8; P.alpha = 1; P.bias = 0.3; P.stretch = 0;
-    P.life = T; P.size0 = 0.9; P.size1 = 0.7; P.sizePow = 1; P.seed = 0.3;
-    col(P, color, 2.4, 0); col(P, WHITE, 1.4, 1);
-    fx.glow.emit(from.x, from.y, from.z, dx / T, (dy + 0.5 * g * T * T) / T, dz / T);
-  }
-  function muzzle(at: THREE.Vector3, dir: THREE.Vector3, color: number, k: number): void {
-    fx.glint(at, { size: 1.6 + 2.2 * k, color: 0xf2f6ff, intensity: 2 + 2 * k, life: 0.07 });
-    fx.sparks(at, dir, { count: Math.round(3 + 6 * k), speed: 16 + 14 * k, spread: 0.35, size: 0.12, life: 0.18, gravity: 4, color: 0xf4f8ff, color2: color, bounce: false });
-  }
-  /** a shell on the Ridgeback's slag: dark chips and a brief orange glint (the only non-Ember orange is this glint) */
-  function slagHit(at: THREE.Vector3, k: number, core: boolean): void {
-    fx.debris(at, { count: Math.round(2 + 4 * k), speed: 7 + 6 * k, size: 0.35 + 0.3 * k, life: 1.0, color: 0x2a2630 });
-    fx.glint(at, { size: 1.4 + 2 * k, color: core ? 0xffa040 : EMBER_ORANGE, intensity: core ? 4 : 2.2, life: 0.1 });
-    if (k > 0.5) fx.dust(at, { radius: 1.6 + 2 * k, count: 5, life: 0.9, color: ASH });
-  }
   function groundAt(at: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 { return out.set(at.x, ctx.level.groundY(at.x, at.z), at.z); }
   function shake(amount: number, at: THREE.Vector3 | null): void {
     let k = 1;
     if (at) { const d = at.distanceTo(ctx.camera.position); k = Math.max(0, Math.min(1, 1.3 - d / 180)); }
     if (k > 0) cam.shake(amount * k);
   }
-  function hitStop(sec: number): void { if (!calm()) ctx.director.hitStop(sec, 0.05); }
-
-  // ---------------------------------------------------------------------------------------------- missiles (nine-tail salvo)
-  const missiles: Missile[] = [];
-  for (let i = 0; i < 18; i++) {
-    const m: Missile = { on: false, delay: 0, t: 0, pos: new THREE.Vector3(), vel: new THREE.Vector3(), to: new THREE.Vector3(), trail: null, src: () => m.pos };
-    missiles.push(m);
-  }
-  function salvo(at: THREE.Vector3, to: THREE.Vector3): void {
-    let n = 0;
-    for (const m of missiles) {
-      if (m.on) continue;
-      m.on = true; m.delay = n * 0.07; m.t = 0;
-      m.pos.copy(at); m.pos.y += 1.2;
-      const a = (n - 4) * 0.22;
-      m.vel.set(Math.sin(a) * 8, 26 + (n % 3) * 3, Math.cos(a) * 4);
-      m.to.set(to.x + fx.rng.range(-5, 5), to.y + fx.rng.range(-1, 2), to.z + fx.rng.range(-5, 5));
-      m.trail = null;
-      if (++n >= 9) break;
-    }
-  }
-  function updateMissiles(dt: number): void {
-    for (const m of missiles) {
-      if (!m.on) continue;
-      if (m.delay > 0) { m.delay -= dt; if (m.delay <= 0) { m.trail = fx.trail(m.src, { color: UNIT_FX.KITSUNE, width: 0.5, length: 0.35, intensity: 2.5, hot: 0.6 }); sndLimited('pl.missile', m.pos); } continue; }
-      m.t += dt;
-      v1.subVectors(m.to, m.pos); const L = v1.length();
-      const speed = 60 + 80 * Math.min(1, m.t);
-      v1.multiplyScalar(speed / Math.max(0.01, L));
-      m.vel.lerp(v1, 1 - Math.exp(-dt * (2 + 6 * m.t)));
-      m.pos.addScaledVector(m.vel, dt);
-      if (L < 3 || m.t > 3 || m.pos.y < ctx.level.groundY(m.pos.x, m.pos.z)) {
-        m.on = false; m.trail?.stop(); m.trail = null;
-        fx.sparks(m.pos, UP, { count: 16, speed: 18, spread: 1.4, size: 0.18, life: 0.5, color: STEEL, color2: UNIT_FX.KITSUNE });
-        fx.dust(groundAt(m.pos, v2), { radius: 3, count: 7, life: 1.2, color: DUST });
-        fx.debris(m.pos, { count: 3, speed: 8, size: 0.4, color: 0x2a2630 });
-        sndLimited('pl.slag', m.pos, { size: 0.6 });
-      }
-    }
-  }
+  /** fight integrator: hit-stop freezes whole ticks (main.ts listens to cam.hitstop), so the sim stays deterministic */
+  const stopEv = { frames: 0, at: new THREE.Vector3() };
+  function hitStop(sec: number): void { if (calm()) return; stopEv.frames = Math.max(1, Math.round(sec * 60)); E.emit('cam.hitstop', stopEv); }
 
   // ---------------------------------------------------------------------------------------------- post look
   function applyPost(): void {
@@ -165,24 +98,14 @@ export function createFxCam(ctx: PlayCtx): FxCamLike {
     if (e.phase === 'start' || e.phase === 'approach' || e.phase === 'fight') fx.post.letterbox(0);
     bedTick = 0;
   });
-  E.on('fire', (e) => {
-    const c = UNIT_FX[e.from], k = Math.max(0.2, Math.min(1, e.power));
-    v2.subVectors(e.to, e.at).normalize();
-    muzzle(e.at, v2, c, k);
-    if (e.from === 'BEHEMOTH') lob(e.at, e.to, c);
-    else if (e.from === 'PHOENIX') { tracer(e.at, e.to, c, 0.9, 300, 0.18); v3.copy(e.to).addScaledVector(v2, -3); tracer(e.at, v3, c, 0.7, 300, 0.16); }
-    else if (e.from === 'LADON') fx.sparks(e.to, v2.negate(), { count: 10, speed: 14, spread: 1, size: 0.16, life: 0.35, color: STEEL, color2: c });
-    else tracer(e.at, e.to, c, 0.6 + 0.6 * k, e.from === 'ASPIDOCHELONE' ? 220 : 300, e.from === 'ASPIDOCHELONE' ? 0.55 : 0.26);
-    if (e.from === 'ASPIDOCHELONE') { fx.steam(e.at, v2.set(0, 0.4, 0).add(v1.subVectors(e.to, e.at).normalize()), { count: 5, speed: 6, size: 1.4, life: 1.2, color: 0x8e8e98 }); fx.light(e.at, { color: c, intensity: 60, range: 18, life: 0.12 }); }
-    sndLimited(WEAPON_CUE[e.from], e.at, { gain: e.from === ctx.game.active ? 1 : 0.6 });
-  });
+  // fight integrator (round 2, R5 / R14): every projectile, muzzle flash, impact, wound and the hook cable are drawn by
+  // src/play/weapons now; 'fire' and 'hit' here only play sounds (no tracers, so nothing is doubled)
+  E.on('fire', (e) => { sndLimited(WEAPON_CUE[e.from], e.at, { gain: e.from === ctx.game.active ? 1 : 0.6 }); });
   E.on('hit', (e) => {
     const k = Math.max(0.15, Math.min(1, e.amount / 20));
-    slagHit(e.at, k, e.core);
-    if (e.core) fx.ring(e.at, { radius: 3 + 3 * k, color: EMBER_ORANGE, life: 0.3, intensity: 2.5 });
     sndLimited('pl.slag', e.at, { size: k, gain: 0.8 });
-    if (e.from === 'CHIMERA') shake(0.08, e.at);
   });
+  E.on('cam.shake', (e) => { if (!calm()) cam.shake(e.amount); });
   E.on('damage', (e) => {
     const k = Math.max(0.2, Math.min(1, e.amount / 30));
     fx.sparks(e.at, UP, { count: Math.round(8 + 16 * k), speed: 16, spread: 1.4, size: 0.16, life: 0.5, color: STEEL, color2: 0x6a7f9f });
@@ -206,17 +129,10 @@ export function createFxCam(ctx: PlayCtx): FxCamLike {
   });
   E.on('special', (e) => {
     switch (e.kind) {
-      case 'salvo': salvo(e.at, e.to ?? ctx.ember.aimPoint(v2)); break;
-      case 'ram':
-        fx.dust(groundAt(e.at, v2), { radius: 4, count: 12, life: 1.4, color: SPOIL }); fx.debris(e.at, { count: 8, speed: 12 });
-        fx.sparks(e.at, UP, { count: 14, speed: 14, spread: 1.2, size: 0.16, color: STEEL, color2: UNIT_FX.BEHEMOTH });
-        snd('clank', e.at, { size: 1 }); shake(0.3, e.at); break;
-      case 'hook':
-        if (e.to) { fx.arc(e.at, e.to, { color: UNIT_FX.LADON, life: 0.45, jitter: 0.03, width: 0.18, branches: 0 }); fx.sparks(e.to, UP, { count: 12, speed: 12, size: 0.15, color: STEEL, color2: UNIT_FX.LADON }); }
-        snd('pl.hook', e.at); break;
-      case 'drones':
-        for (let i = 0; i < 5; i++) { v2.set(e.at.x + fx.rng.range(-2, 2), e.at.y + fx.rng.range(0, 2), e.at.z + fx.rng.range(-2, 2)); fx.glint(v2, { size: 0.8, color: UNIT_FX.PHOENIX, intensity: 2.5, life: 0.6 }); }
-        snd('pl.drones', e.at); break;
+      case 'salvo': sndLimited('pl.missile', e.at); break;
+      case 'ram': snd('clank', e.at, { size: 1 }); break;
+      case 'hook': snd('pl.hook', e.at); break;
+      case 'drones': snd('pl.drones', e.at); break;
       case 'shell':
         fx.ring(groundAt(e.at, v2), { ground: true, radius: 20, color: UNIT_FX.ASPIDOCHELONE, life: 0.9, width: 2.2, intensity: 2 });
         fx.ring(v2.set(e.at.x, e.at.y + 4, e.at.z), { radius: 9, color: STEEL, life: 0.5, intensity: 2 });
@@ -357,12 +273,6 @@ export function createFxCam(ctx: PlayCtx): FxCamLike {
     ctx.cue('powerOn', { gain: 0.7 }); ctx.cue('stab', { delay: 0.25, gain: 0.85 });
   });
   E.on('combine.cover', (e) => {
-    const u = unitOfKey(e.key), c = e.perfect ? STEEL : UNIT_FX[u];
-    v2.subVectors(e.to, e.from).normalize();
-    muzzle(e.from, v2, c, e.perfect ? 0.8 : 0.5);
-    if (e.key.startsWith('beh.mortar')) lob(e.from, e.to, c);
-    else if (e.key.startsWith('kit.tail')) tracer(e.from, e.to, c, 1.2, 160, 0.4);
-    else tracer(e.from, e.to, c, e.perfect ? 1.4 : 1, 300, e.key.startsWith('asp') ? 0.45 : 0.26);
     if (coverSnd <= 0) {
       coverSnd = 0.07;
       const cue: SfxCue = e.key.startsWith('beh') ? 'pl.mortar' : e.key.startsWith('asp') ? 'pl.cannon' : e.key.startsWith('phx') ? 'pl.chin' : e.key.startsWith('kit.tail') ? 'pl.missile' : 'pl.gun';
@@ -381,13 +291,7 @@ export function createFxCam(ctx: PlayCtx): FxCamLike {
     snd('pl.step', e.at, { size: 0.9 });
     if (cam.kind === 'CHIMERA') shake(0.12, null);
   });
-  E.on('chimera.fire', (e) => {
-    v2.subVectors(e.to, e.at).normalize();
-    muzzle(e.at, v2, STEEL, 1);
-    tracer(e.at, e.to, STEEL, 1.3, 260, 0.5);
-    v3.set(e.at.x + 2, e.at.y, e.at.z); tracer(v3, e.to, STEEL, 1, 260, 0.4);
-    snd('pl.cannon', e.at, { gain: 0.8 });
-  });
+  E.on('chimera.fire', (e) => { snd('pl.cannon', e.at, { gain: 0.8 }); });
   fx.post.speedLineStyle?.(0.25, 0.5); // fixer 2: outer 25 % of the screen at half opacity (the Ridgeback and HUD stay clear)
   E.on('chimera.charge', (e) => { snd('pl.charge', e.at); fx.post.speedLines(0.6, null, STEEL); chargeTick = 0; });
   E.on('chimera.pin', (e) => {
@@ -413,7 +317,7 @@ export function createFxCam(ctx: PlayCtx): FxCamLike {
     fx.light(e.at, { color: 0xdfefff, intensity: 220, range: 60, life: 0.5 });
     fx.post.chroma(1); fx.post.radial(0.6, e.at);
     snd('pl.crack', e.at);
-    shake(1.2, null); ctx.director.hitStop(0.16, 0.03);
+    shake(1.2, null); hitStop(0.07);
   });
   E.on('win', () => { ctx.cue('pl.win', { delay: 0.8 }); });
   E.on('lose', () => { ctx.cue('pl.lose'); });
@@ -517,7 +421,6 @@ export function createFxCam(ctx: PlayCtx): FxCamLike {
         }
       }
       for (let i = boosts.length - 1; i >= 0; i--) { boosts[i].left -= dt; if (boosts[i].left <= 0) { boosts[i].trail.stop(); boosts.splice(i, 1); } }
-      updateMissiles(dt);
       // damage vignette eases back to the base
       vig = Math.max(0, vig - dt * 0.6);
       fx.post.vignette(0.18 + vig);
@@ -528,7 +431,6 @@ export function createFxCam(ctx: PlayCtx): FxCamLike {
     },
     reset() {
       cam.reset(); postDirty = true; vig = 0; guardOn = false; tellLeft = 0; deathT = -1; lockIdx = 0; heatBand = 0;
-      for (const m of missiles) { m.on = false; m.trail = null; }
       for (const b of boosts) b.trail.stop();
       boosts.length = 0;
     },

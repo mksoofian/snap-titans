@@ -3,11 +3,11 @@
  * Ridgeback's aim point and hit-test its body; damage feeds the LINK meter (double while the core is open).
  * Tuned for a first-time player: about 5 to 8 minutes, a loss only by ignoring the prompts.
  */
-import type { MachineId } from '../types';
+import type { MachineId, WeaponKind } from '../types';
 
 export const RULES = {
   /** damage dealt that fills LINK from 0 to 1 (about 90-120 s of squad fighting with the Ridgeback up half the time) */
-  linkDamage: 4400,
+  linkDamage: 3200,
   loseDisabled: 3,
   phoenixAlt: 12,
   /** legacy turn rate (rad/s); per machine handling is in HANDLING */
@@ -77,4 +77,45 @@ export const KEY_NAMES: Record<MachineId, { j: string; k: string }> = {
   LADON: { j: 'crusher', k: 'hook' },
   PHOENIX: { j: 'chin gun', k: 'repair drones' },
   ASPIDOCHELONE: { j: 'bow cannon', k: 'raise shell' },
+};
+
+/**
+ * Fight rules (fight integrator, 29 Nov: R8, R12). Core health: the Ridgeback dies when it is empty, by any means.
+ * Vehicles hurt the core only while it is OPEN (breach, slam, a taut hook, a stagger or trip, toppled); a share of each
+ * hit by what it struck (the weapons module already gives core hits x1.5 and plates x0.5).
+ */
+export const FIGHT = {
+  coreMax: 5600,
+  coreShare: { core: 1, body: 0.4, plate: 0.15 } as Record<string, number>,
+  /** a taut hook holds the core open, but only this share of the open-core damage gets through */
+  hookShare: 0.55,
+  /** CHIMERA hits the core harder (its weapons are bigger, and it is the best tool) */
+  chimeraShare: 3.5,
+  /** breaker strike: share of core health, cooldown (s) */
+  strikeShare: 0.35, strikeCd: 10,
+  /** topple: seconds lying; footing lost per point of damage while hooked, per second of a full sideways pull at full
+   *  tension, per second near a dug trench line, per Behemoth ram; regained per second unhooked */
+  toppleTime: 8, footFire: 0.0005, footPull: 0.035, footTrench: 0.9, footRam: 0.3, footDig: 0.05, footRegain: 0.12,
+  /** cable: tension = (stretch + slack) / span (+ the Ridgeback's heave); over snapAt for snapHold s snaps it; under
+   *  slackAt the cable is slack (it can dive and drag Ladon) */
+  slack: 1.5, span: 6, snapAt: 1, snapHold: 1.1, slackAt: 0.22, towRate: 1.6, towMax: 4.5,
+  /** AI Ladon: hooks from this far (m) and keeps this stretch while towing */
+  aiHookRange: 82, aiTowStretch: 2.6,
+  /** AI accuracy: miss sigma (m) = base + per metre of range */
+  aiMiss0: 1.2, aiMissPerM: 0.035,
+} as const;
+
+/** each machine's real weapons through src/play/weapons (R5): main fire kind, seconds between trigger pulls, damage per
+ *  projectile (blast centre), AI firing range (m). Asp also lobs drums between bow cannon rounds. */
+export const ARMS: Record<MachineId, { fire: WeaponKind; gap: number; damage: number; aiRange: number }> = {
+  KITSUNE: { fire: 'autocannon', gap: 1 / 8, damage: 3, aiRange: 160 },
+  BEHEMOTH: { fire: 'mortar', gap: 1.3, damage: 15, aiRange: 150 },
+  LADON: { fire: 'crusher', gap: 0.8, damage: 20, aiRange: 14 },
+  PHOENIX: { fire: 'chin', gap: 1 / 10, damage: 2.4, aiRange: 160 },
+  ASPIDOCHELONE: { fire: 'bowcannon', gap: 2.4, damage: 40, aiRange: 200 },
+};
+export const DRUM = { gap: 1.6, damage: 14 };
+/** CHIMERA's guns (R9 weapons through the weapons module): seconds between shots and damage */
+export const CHIMERA_ARMS: Record<string, { gap: number; damage: number }> = {
+  gunpod: { gap: 0.2, damage: 7 }, mortar: { gap: 1.1, damage: 22 }, salvo: { gap: 7, damage: 12 }, lance: { gap: 1.4, damage: 34 },
 };

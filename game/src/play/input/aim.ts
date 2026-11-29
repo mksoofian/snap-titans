@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import type { AimArc, AimState, PlayCtx, WeaponKind } from '../types';
 import { SIGHTS } from '../ui/sights';
+import { HIGH_ARC, predictArc, solveLob, type ArcPrediction } from '../weapons/specs';
 
 /** the Ridgeback body box in its own frame (the same box the game's shots hit-test) and the core sphere */
 const BODY = { hx: 7, h: 15, hz: 18.5 }, CORE_R = 3.6, PLATE_Y = 9.5, PLATE_X = 4.5;
@@ -58,7 +59,14 @@ export function solveArc(from: THREE.Vector3, to: THREE.Vector3, speed: number, 
   return x / Math.max(1e-6, vh);
 }
 
+const arcDir = new THREE.Vector3(), arcPred: ArcPrediction = { point: new THREE.Vector3(), time: 0, apex: new THREE.Vector3(), landed: false };
 const lo = new THREE.Vector3(), ld = new THREE.Vector3(), core = new THREE.Vector3(), prevEmber = new THREE.Vector3(), tmp = new THREE.Vector3();
+let gyCtx: PlayCtx | null = null, gyFn: (x: number, z: number) => number = () => 0;
+/** the level's ground as a function, made once per context (no closure per tick) */
+function groundOf(ctx: PlayCtx): (x: number, z: number) => number {
+  if (gyCtx !== ctx) { gyCtx = ctx; gyFn = (x, z) => ctx.level.groundY(x, z); }
+  return gyFn;
+}
 let prevHas = false, offT = 0, lockAcc = 0;
 
 let T0 = 0, T1 = MAX_T;
@@ -145,8 +153,16 @@ export function resolveAim(ctx: PlayCtx, aim: AimState, dt: number, primary: Wea
     if (!wantsLock || offT > LOCK_LOSE) { aim.lock.t = 0; aim.lock.count = 0; aim.lock.on = false; lockAcc = 0; }
   }
   // 5 the arc of an arcing weapon (current first, else the secondary)
-  const A = S1 && S1.gravity > 0 && S1.sight === 'ring' ? S1 : S2 && S2.gravity > 0 && S2.sight === 'ring' ? S2 : null;
-  if (A) lobFlight(aim.muzzle, aim.point, A.speed, A.gravity, aim.arc); else aim.arc.valid = false;
+  // fight integrator: the weapons module's own solver and integrator (the ring lands where the shell will land)
+  const ak: WeaponKind | '' = S1 && S1.gravity > 0 && S1.sight === 'ring' ? aim.weapon : S2 && S2.gravity > 0 && S2.sight === 'ring' ? aim.weapon2 : '';
+  if (ak) {
+    const A = SIGHTS[ak];
+    solveLob(aim.muzzle, aim.point, A.speed, A.gravity, HIGH_ARC[ak] ?? true, arcDir);
+    predictArc(ak, aim.muzzle, arcDir, groundOf(ctx), arcPred, undefined, 12);
+    const arc = aim.arc;
+    arc.from.copy(aim.muzzle); arc.vel.copy(arcDir).multiplyScalar(A.speed); arc.gravity = A.gravity;
+    arc.landing.copy(arcPred.point); arc.time = arcPred.time; arc.speed = A.speed; arc.valid = true;
+  } else aim.arc.valid = false;
   // 6 the target's velocity (smoothed) and the lead mark for the current weapon's flight time
   if (up) {
     if (prevHas && dt > 0) {

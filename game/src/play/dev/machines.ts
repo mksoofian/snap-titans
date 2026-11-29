@@ -108,8 +108,8 @@ async function boot(): Promise<void> {
   }
   const info = document.getElementById('info')!;
   const bad = Object.entries(fit).filter(([, d]) => d > 0.1);
-  const st = (window as unknown as { __machines: { stats: { tris: number; meshes: number; glb: Record<string, string> } } }).__machines.stats;
-  info.textContent = `tris ${st.tris}  meshes ${st.meshes}  glb ${JSON.stringify(st.glb)}\nfit > 0.10 m: ${bad.length ? bad.map(([k, d]) => `${k} ${d}`).join(', ') : 'none'}`;
+  const st = (window as unknown as { __machines: { stats: { tris: number; meshes: number; glb: Record<string, string>; whole: Record<string, string>; wholeTris: number } } }).__machines.stats;
+  info.textContent = `tris ${st.tris}  meshes ${st.meshes}  glb ${JSON.stringify(st.glb)}\nwhole (R4, ?whole=0 hides) ${st.wholeTris} tris ${JSON.stringify(st.whole)}\nfit > 0.10 m: ${bad.length ? bad.map(([k, d]) => `${k} ${d}`).join(', ') : 'none'}`;
   const shot = (o: { cam?: string; id?: string }): void => {
     const cam = o.cam ?? q.get('cam') ?? 'threeq';
     const id = (o.id ?? only) as MachineId;

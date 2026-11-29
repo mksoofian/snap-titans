@@ -33,4 +33,16 @@ export const INFO = {
   tellKind: '' as string, tellLeft: 0,
   /** fixer 2: hold-Enter skip progress 0..1 during the build (the HUD draws a ring on the skip prompt) */
   skipHold: 0,
+  // ---- fight integrator 29 Nov (R7, R8, R12) ----
+  /** one live word per machine (FIRING HOOKED REPAIRING DIGGING MOVING DOWN) and a hit flash timer (s) */
+  squadWord: { KITSUNE: 'MOVING', BEHEMOTH: 'MOVING', LADON: 'MOVING', PHOENIX: 'MOVING', ASPIDOCHELONE: 'MOVING' } as Record<MachineId, string>,
+  squadFlash: { KITSUNE: 0, BEHEMOTH: 0, LADON: 0, PHOENIX: 0, ASPIDOCHELONE: 0 } as Record<MachineId, number>,
+  /** the Ridgeback's core health (R8) */
+  coreHp: 1000, coreMax: 1000,
+  /** Ladon's cable (R12): on, tension (0..1.4; > 1 for a while snaps), footing of the Ridgeback (1..0: 0 topples) */
+  tow: { on: false, tension: 0, footing: 1, braced: false, over: 0 },
+  /** tests: the bot never calls CHIMERA (URL flag nochimera=1, or set __gameInfo.noChimera = true) */
+  noChimera: false,
+  /** last breaker strike refusal and how long it shows (s) */
+  strikeWhy: '', strikeWhyT: 0,
 };

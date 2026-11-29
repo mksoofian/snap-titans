@@ -12,9 +12,9 @@ export const HUD_CSS = `
 #hud .panel { background:var(--panel); border:1px solid var(--line); box-shadow: inset 0 0 0 1px rgba(0,0,0,.35); }
 #hud .tick { position:absolute; width:.5em; height:.5em; border-color:var(--steel); border-style:solid; }
 #hud .vig { position:absolute; inset:0; opacity:0; background: radial-gradient(ellipse at center, rgba(0,0,0,0) 55%, rgba(255,40,60,.55) 100%); }
-#hud .squad { position:absolute; left:1.1em; top:1em; width:17.5em; padding:.45em .6em .5em; }
+#hud .squad { position:absolute; left:1.1em; top:1em; width:21.5em; padding:.45em .6em .5em; }
 #hud .squad h3, #hud .emb h3, #hud .bld h3 { margin:0 0 .3em; font-size:.72em; color:var(--dim); letter-spacing:.18em; font-weight:600; }
-#hud .row { display:grid; grid-template-columns:1.3em 1fr 4.6em 1.7em; align-items:center; gap:.35em; height:1.55em; opacity:.82; }
+#hud .row { display:grid; grid-template-columns:1.3em 1fr 4.2em 4.6em 1.7em; align-items:center; gap:.35em; height:1.55em; opacity:.82; }
 #hud .row.on { opacity:1; }
 #hud .row .k { font-size:.8em; text-align:center; border:1px solid var(--line); line-height:1.3em; color:var(--dim); }
 #hud .row.on .k { background:var(--ice); color:#0b1220; border-color:var(--ice); }
@@ -34,9 +34,9 @@ export const HUD_CSS = `
 #hud .emb .nm { display:flex; justify-content:space-between; font-size:.9em; }
 #hud .emb .nm b { color:var(--dim); font-weight:600; font-size:.8em; }
 #hud .emb .heat { margin-top:.35em; height:.5em; }
-#hud .emb .heat i { background:linear-gradient(90deg,#7a3a12,var(--ember)); }
+#hud .emb .heat i { background:linear-gradient(90deg,#5a2030,var(--alarm)); }
 #hud .emb .core { margin-top:.4em; font-size:.8em; color:var(--dim); display:flex; justify-content:space-between; }
-#hud .emb .core.open { color:var(--ember); text-shadow:0 0 .5em rgba(255,138,42,.6); }
+#hud .emb .core.open { color:#ff5a6a; text-shadow:0 0 .5em rgba(255,60,80,.6); }
 #hud .emb .tell { margin-top:.3em; font-size:.8em; color:var(--alarm); min-height:1.1em; }
 #hud .link { position:absolute; left:1.1em; bottom:1em; width:17em; padding:.45em .6em .55em; }
 #hud .link .lt { display:flex; justify-content:space-between; font-size:.8em; color:var(--dim); }
@@ -99,4 +99,26 @@ export const HUD_CSS = `
 #hud .ctl kbd.pad { color:var(--good); }
 #hud .go { margin-top:1.5em; font-size:1em; letter-spacing:.3em; animation: hudblink 1.4s steps(2) infinite; }
 @keyframes hudblink { 50% { opacity:.35; } }
+
+#hud .row .w { font-size:.66em; letter-spacing:.08em; text-align:center; color:var(--dim); border:1px solid transparent; line-height:1.5em; }
+#hud .row .w.FIRING { color:var(--ice); border-color:var(--line); }
+#hud .row .w.HOOKED { color:#0b1220; background:#3fd497; }
+#hud .row .w.REPAIRING { color:#0b1220; background:#ffd640; }
+#hud .row .w.DIGGING { color:var(--ice); border-color:var(--steel); }
+#hud .row .w.DOWN { color:#fff; background:var(--alarm); }
+#hud .row.fl .w { box-shadow:0 0 .6em rgba(232,240,250,.95); color:#0b1220; background:var(--ice); }
+#hud .emb .lt2 { margin-top:.4em; font-size:.8em; color:var(--dim); display:flex; justify-content:space-between; }
+#hud .emb .chb { margin-top:.2em; height:.55em; }
+#hud .emb .chb i { background:var(--ice); }
+#hud .emb .chb.open i { background:#ff5a6a; box-shadow:0 0 .5em rgba(255,60,80,.8); }
+#hud .emb .ftb i { background:#3fd497; }
+#hud .emb .ftb.low i { background:var(--alarm); }
+#hud .tow { position:absolute; right:1.1em; bottom:4.2em; width:19em; padding:.4em .7em .5em; display:none; }
+#hud .tow .lt { display:flex; justify-content:space-between; font-size:.78em; color:var(--dim); letter-spacing:.1em; }
+#hud .tow .tb { position:relative; height:.7em; margin-top:.25em; background:linear-gradient(90deg, rgba(120,150,190,.18) 0 18%, rgba(63,212,151,.28) 18% 72%, rgba(255,51,70,.35) 72% 100%); }
+#hud .tow .tb i { position:absolute; top:-.2em; bottom:-.2em; width:.25em; margin-left:-.12em; background:var(--ice); box-shadow:0 0 .4em #fff; }
+#hud .tow .zl { display:flex; justify-content:space-between; font-size:.62em; color:var(--dim); margin-top:.15em; letter-spacing:.08em; }
+#hud .tow.bad .lt b { color:var(--alarm); }
+#hud .dn { position:absolute; left:0; top:0; font-weight:700; font-size:1.05em; text-shadow:0 1px 3px #000, 0 0 2px #000; display:none; will-change:transform; }
+#hud .dn.sh { font-size:.72em; opacity:.75; font-weight:600; }
 `;

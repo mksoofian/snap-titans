@@ -23,14 +23,19 @@ export function createHud(ctx: PlayCtx): HudLike {
   }
   const root = (document.getElementById('hud') ?? document.body.appendChild(document.createElement('div'))) as HTMLElement;
   root.id = 'hud';
-  const rows = UNIT_ORDER.map((id, i) => `<div class="row" data-id="${id}"><span class="k">${i + 1}</span><span class="n">${NAMES[id]}</span><span class="bar"><i></i></span><span class="cd"></span></div>`).join('');
+  const rows = UNIT_ORDER.map((id, i) => `<div class="row" data-id="${id}"><span class="k">${i + 1}</span><span class="n">${NAMES[id]}</span><span class="bar"><i></i></span><span class="w">MOVING</span><span class="cd"></span></div>`).join('');
   root.innerHTML = `
   <div class="vig"></div>
   <div class="mks"></div>
   <div class="squad panel"><h3>Squad</h3>${rows}</div>
   <div class="top"><div class="obj"></div><div class="hint"></div></div>
   <div class="emb panel"><div class="nm"><span>Ridgeback</span><b class="es"></b></div><div class="bar heat"><i></i></div>
-    <div class="core"><span>Core</span><span class="cv mono"></span></div><div class="tell"></div></div>
+    <div class="core"><span>Core</span><span class="cv mono"></span></div>
+    <div class="lt2"><span>Core health</span><b class="chv mono"></b></div><div class="bar chb"><i></i></div>
+    <div class="ftw"><div class="lt2"><span>Footing</span><b class="ftv mono"></b></div><div class="bar ftb"><i></i></div></div>
+    <div class="tell"></div></div>
+  <div class="tow panel"><div class="lt"><span>CABLE TENSION</span><b class="tv"></b></div><div class="tb"><i></i></div>
+    <div class="zl"><span>SLACK: it dives</span><span>TAUT: holds and tows</span><span>SNAP</span></div></div>
   <div class="link panel"><div class="lt"><span>LINK</span><b class="lv mono"></b></div><div class="bar"><i></i><s></s></div>
     <div class="pips"><b>TRENCH</b><span></span><span></span><span></span><span></span></div></div>
   <div class="bld panel"><h3>CHIMERA forming</h3><div class="lt"><span>Integrity</span><b class="iv mono"></b></div><div class="bar integ"><i></i><s></s></div>
@@ -45,9 +50,9 @@ export function createHud(ctx: PlayCtx): HudLike {
   <div class="name"><h1>CHIMERA</h1><div class="rule"></div><p>five machines, one beast</p></div>
   <div class="card"></div>
   <div class="start"><div class="sheet"><h1>SNAP TITANS</h1><h2>Rubble Slope &middot; Saltmere old quarter</h2>
-    <div class="brief"><p>A Ridgeback is burrowing under the rail yard. Our guns can hurt it, but not crack its core.</p>
-    <p>Fight it to fill the LINK meter while Behemoth digs a trench round the concrete deck.</p>
-    <p>Then call CHIMERA on the deck, bite the core open and land the breaker strike.</p></div>
+    <div class="brief"><p>A Ridgeback is burrowing under the rail yard. Empty its core to kill it: the core only takes real damage while it is open.</p>
+    <p>It opens when it breaches or slams, when Ladon's hook holds it, when it staggers on Behemoth's trench, and for a long time when you topple it.</p>
+    <p>LINK fills as you fight. With the trench dug you may call CHIMERA: bigger guns, the bite and the breaker strike.</p></div>
     <div class="ctl">${controls()}</div><div class="go">Press Enter to deploy</div></div></div>
   <div class="pause"><div class="sheet"><h1>PAUSED</h1><h2>P or Esc to resume</h2><div class="ctl">${controls()}</div></div></div>`;
   const q = <T extends HTMLElement = HTMLElement>(s: string): T => root.querySelector(s) as T;
@@ -59,6 +64,8 @@ export function createHud(ctx: PlayCtx): HudLike {
     prompt: q('.prompt'), call: q('.call'), keys: q('.keys'), ring: q('.ring'), ringO: q('.ring .o'), tapres: q('.tapres'),
     strike: q('.strike'), msg: q('.msg'), name: q('.name'), card: q('.card'), start: q('.start'), pause: q('.pause'), mks: q('.mks'),
     emb: q('.emb'), bl: q('.bl'), callK: q('.call kbd'), strikeK: q('.strike span'),
+    chv: q('.chv'), chb: q('.chb'), chbi: q('.chb i'), ftw: q('.ftw'), ftv: q('.ftv'), ftb: q('.ftb'), ftbi: q('.ftb i'),
+    tow: q('.tow'), tv: q('.tv'), tbi: q('.tb i'),
   };
   // fixer 2: cam=wide is the pass-through check view: no ring or lock text over the forming beast
   const wideCam = ctx.flags.get('cam') === 'wide';
@@ -68,7 +75,7 @@ export function createHud(ctx: PlayCtx): HudLike {
   const placed: number[] = [];
   const rowEls = UNIT_ORDER.map((id) => {
     const r = root.querySelector(`.row[data-id="${id}"]`) as HTMLElement;
-    return { r, bar: r.querySelector('.bar i') as HTMLElement, cd: r.querySelector('.cd') as HTMLElement, n: r.querySelector('.n') as HTMLElement };
+    return { r, bar: r.querySelector('.bar i') as HTMLElement, cd: r.querySelector('.cd') as HTMLElement, n: r.querySelector('.n') as HTMLElement, w: r.querySelector('.w') as HTMLElement, wc: 'MOVING' };
   });
   // key prompt slots (built once, text/classes changed only when they differ)
   const keyEls: { box: HTMLElement; kbd: HTMLElement; txt: HTMLElement; fill: HTMLElement }[] = [];
@@ -94,7 +101,42 @@ export function createHud(ctx: PlayCtx): HudLike {
   let msgT = 0, nameT = 0, cardBad = false, dev: 'keys' | 'pad' = 'keys';
   const K = (a: Parameters<typeof keyName>[0]): string => keyName(a, dev);
   const v = new THREE.Vector3();
-  ctx.events.on('phase', (e) => { if (e.phase === 'chimera') nameT = RULES.nameCard; });
+  ctx.events.on('phase', (e) => { if (e.phase === 'chimera' && e.prev === 'build') nameT = RULES.nameCard; });
+  // R7: damage numbers on the Ridgeback in the dealing machine's colour (never orange); rapid hits from one machine add
+  // into its latest number
+  const DN_COL: Record<string, string> = { KITSUNE: '#5a8cff', BEHEMOTH: '#e03a4e', LADON: '#3fd497', PHOENIX: '#ffd640', ASPIDOCHELONE: '#a585ff', CHIMERA: '#e8f0fa' };
+  const DN = 16;
+  const dns = Array.from({ length: DN }, () => {
+    const e2 = document.createElement('div'); e2.className = 'dn'; root.appendChild(e2);
+    return { el: e2, on: false, at: new THREE.Vector3(), age: 0, amt: 0, shown: -1, owner: '', shut: false };
+  });
+  function damageNumber(at: THREE.Vector3, amount: number, from: string): void {
+    const shut = from.endsWith(':shut');
+    let owner = from;
+    if (shut) { for (const k in DN_COL) if (from.startsWith(k)) owner = k; }
+    let d = dns[0];
+    for (const x of dns) if (x.on && x.owner === owner && x.shut === shut && x.age < 0.35) { x.amt += amount; x.at.lerp(at, 0.3); return; }
+    for (const x of dns) { if (!x.on) { d = x; break; } if (x.age > d.age) d = x; }
+    d.on = true; d.at.copy(at); d.age = 0; d.amt = amount; d.owner = owner; d.shut = shut; d.shown = -1;
+    d.el.className = shut ? 'dn sh' : 'dn';
+    d.el.style.color = DN_COL[owner] ?? '#e8f0fa';
+  }
+  function updateNumbers(dt: number): void {
+    const W = root.clientWidth, H = root.clientHeight;
+    for (const d of dns) {
+      if (!d.on) continue;
+      d.age += dt;
+      if (d.age > 1.1) { d.on = false; sty(d.el, 'display', 'none'); continue; }
+      v.copy(d.at); v.y += 2 + d.age * 3;
+      v.project(ctx.camera);
+      if (v.z > 1) { sty(d.el, 'display', 'none'); continue; }
+      const n = Math.max(1, Math.round(d.amt));
+      if (n !== d.shown) { d.shown = n; d.el.textContent = String(n); }
+      sty(d.el, 'display', 'block');
+      sty(d.el, 'transform', `translate(${((v.x * 0.5 + 0.5) * W).toFixed(0)}px, ${((-v.y * 0.5 + 0.5) * H).toFixed(0)}px) translate(-50%, -100%)`);
+      sty(d.el, 'opacity', (d.age < 0.8 ? 1 : 1 - (d.age - 0.8) / 0.3).toFixed(2));
+    }
+  }
 
   function marker(i: number, kind: string, label: string, x: number, y: number, z: number): number {
     if (i >= MK) return i;
@@ -158,7 +200,10 @@ export function createHud(ctx: PlayCtx): HudLike {
         cls(r.r, 'down', u.disabled);
         cls(r.r, 'low', !u.disabled && u.hp < 35);
         sty(r.bar, 'width', pct(u.hp / u.maxHp));
-        txt(r.n, u.disabled ? `${NAMES[id]} DOWN` : NAMES[id]);
+        txt(r.n, NAMES[id]);
+        const w = INFO.squadWord[id] ?? 'MOVING';
+        if (w !== r.wc) { r.w.classList.remove(r.wc); r.w.classList.add(w); r.wc = w; r.w.textContent = w; }
+        cls(r.r, 'fl', INFO.squadFlash[id] > 0.12);
         const p = u.specialMax > 0 ? 1 - u.specialCd / u.specialMax : 1;
         cls(r.cd, 'rd', u.specialCd <= 0);
         r.cd.style.setProperty('--p', `${Math.round(p * 360)}deg`);
@@ -174,7 +219,22 @@ export function createHud(ctx: PlayCtx): HudLike {
       const open = e.coreOpen > 0;
       cls(el.core, 'open', open);
       txt(el.cv, open ? `OPEN ${e.coreOpen.toFixed(1)} s` : e.state === 'dead' ? 'CRACKED' : 'SHUT');
-      txt(el.tell, e.state === 'tell' ? `SURFACING ${INFO.tellLeft.toFixed(1)} s` : e.state === 'slam' ? 'RIDGE SLAM INCOMING' : (open && phase === 'fight') ? 'needs CHIMERA' : '');
+      txt(el.tell, e.state === 'tell' ? `SURFACING ${INFO.tellLeft.toFixed(1)} s` : e.state === 'slam' ? 'RIDGE SLAM INCOMING' : (e.toppled ?? 0) > 0 ? `TOPPLED ${(e.toppled ?? 0).toFixed(1)} s` : (e.staggered ?? 0) > 0 ? 'STAGGERED' : '');
+      // R8 core health; R12 footing while a hook holds; the cable tension meter
+      const cm = INFO.coreMax || 1, ch = Math.max(0, INFO.coreHp);
+      txt(el.chv, `${Math.ceil(ch)} / ${cm}`);
+      sty(el.chbi, 'width', pct(ch / cm));
+      cls(el.chb, 'open', open || (e.toppled ?? 0) > 0);
+      const T = INFO.tow, hooked = T.on && (phase === 'fight' || phase === 'approach' || phase === 'call');
+      show(el.ftw, hooked);
+      show(el.tow, hooked);
+      if (hooked) {
+        sty(el.ftbi, 'width', pct(T.footing)); cls(el.ftb, 'low', T.footing < 0.3);
+        txt(el.ftv, `${Math.round(T.footing * 100)}%`);
+        sty(el.tbi, 'left', pct(Math.min(1, T.tension / 1.4)));
+        const word = T.tension > 1 ? 'TOO HIGH' : T.tension < 0.22 ? 'SLACK' : T.braced ? 'TAUT, BRACED' : 'TAUT';
+        txt(el.tv, word); cls(el.tow, 'bad', T.tension > 1 || T.tension < 0.22);
+      }
       // LINK and trench
       show(el.link, vehicles);
       txt(el.lv, `${Math.floor(s.link * 100)}%`);
@@ -268,7 +328,9 @@ export function createHud(ctx: PlayCtx): HudLike {
       sty(el.name, 'opacity', na.toFixed(2));
       show(el.name, na > 0); // fixer 2: a hidden name card no longer sits in the page text
       cls(el.card, 'bad', cardBad);
+      updateNumbers(dt);
     },
+    damageNumber,
     late(dt: number) { sights.draw(dt); },
     message(text, seconds = 2) { txt(el.msg, text); msgT = seconds; },
     card(title, lines = []) {

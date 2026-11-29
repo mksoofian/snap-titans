@@ -117,6 +117,10 @@ export interface PlayEvents {
   'cam.shake': { amount: number; at: THREE.Vector3; distance: number };
   /** weapons -> camera owner: freeze the sim for `frames` frames (2..4) on a heavy solid hit */
   'cam.hitstop': { frames: number; at: THREE.Vector3 };
+  /** fight integrator 29 Nov (R12): the Ridgeback lost its footing (seconds lying, side it rolled to) */
+  'ember.topple': { at: THREE.Vector3; seconds: number; side: number };
+  /** fight integrator 29 Nov (R7): a squad machine's live state word changed or it landed a hit */
+  'squad.word': { id: string; word: string };
 }
 export type PlayEventName = keyof PlayEvents;
 type Handler<K extends PlayEventName> = (e: PlayEvents[K]) => void;

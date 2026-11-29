@@ -83,7 +83,7 @@ export function botTick(ctx: PlayCtx, game: GameLike, dt: number): void {
         goal.set(0, 0, -55);
         steer(p, u.yaw, routed(ctx, p, goal, dt), 6);
       }
-      if (game.phase === 'fight' && game.link >= 1 && level.trenchDone >= 4) input.tap('enter');
+      if (game.phase === 'fight' && game.link >= 1 && level.trenchDone >= 4 && !INFO.noChimera) input.tap('enter');
       break;
     }
     case 'build': {
@@ -99,10 +99,11 @@ export function botTick(ctx: PlayCtx, game: GameLike, dt: number): void {
         ember.corePos(v2);
         const reach = RULES.strikeReach * (1 + RULES.perfectReach * combine.perfects);
         const dCore = head.distanceTo(v2);
-        if (ember.coreOpen > 0.25 && dCore <= reach - 2) { input.tap('enter'); break; }
+        // R8: the strike needs the core open AND it held (the bite pins it 3 s)
+        if (ember.coreOpen > 0.25 && dCore <= reach - 2 && game.state.prompt === 'ENTER: BREAKER STRIKE') { input.tap('enter'); break; }
         goal.set(ember.pos.x, 0, ember.pos.z);
         const d = steer(chimera.pos, chimera.yaw, goal, 16);
-        if (d < 30 && chimera.chargeCd <= 0 && !chimera.charging && ember.coreOpen <= 0) input.tap('k');
+        if (d < 30 && chimera.chargeCd <= 0 && !chimera.charging && game.state.prompt !== 'ENTER: BREAKER STRIKE') input.tap('k');
         ember.aimPoint(v2);
         aimAt(ctx, v2, 130, head);
         keys.j = true;

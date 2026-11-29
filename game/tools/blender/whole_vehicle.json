@@ -1,0 +1,135 @@
+{
+ "kitsune": {
+  "file": "kitsune-whole.glb",
+  "scale": 7.478,
+  "size_m": [
+   4.229,
+   4.376,
+   7.478
+  ],
+  "footprint_m": [
+   5.204,
+   6.292,
+   7.478
+  ],
+  "ratio_to_footprint": [
+   0.81,
+   0.7,
+   1.0
+  ],
+  "tris": 20653,
+  "texture_px": 1024,
+  "tint": [
+   [
+    0.24,
+    0.42,
+    0.85
+   ],
+   0.35
+  ],
+  "bytes": 1664964
+ },
+ "behemoth": {
+  "file": "behemoth-whole.glb",
+  "scale": 11.3339,
+  "size_m": [
+   7.696,
+   6.704,
+   11.016
+  ],
+  "footprint_m": [
+   10.0,
+   5.6,
+   11.016
+  ],
+  "ratio_to_footprint": [
+   0.77,
+   1.2,
+   1.0
+  ],
+  "tris": 21878,
+  "texture_px": 1024,
+  "tint": null,
+  "bytes": 1636784
+ },
+ "ladon": {
+  "file": "ladon-whole.glb",
+  "scale": 9.7952,
+  "size_m": [
+   5.6,
+   5.715,
+   9.795
+  ],
+  "footprint_m": [
+   3.5,
+   7.244,
+   11.998
+  ],
+  "ratio_to_footprint": [
+   1.6,
+   0.79,
+   0.82
+  ],
+  "tris": 20594,
+  "texture_px": 1024,
+  "tint": null,
+  "bytes": 1642512
+ },
+ "phoenix": {
+  "file": "phoenix-whole.glb",
+  "scale": 12.7647,
+  "size_m": [
+   10.266,
+   5.92,
+   12.765
+  ],
+  "footprint_m": [
+   14.0,
+   3.7,
+   13.0
+  ],
+  "ratio_to_footprint": [
+   0.73,
+   1.6,
+   0.98
+  ],
+  "tris": 20402,
+  "texture_px": 1024,
+  "tint": [
+   [
+    0.86,
+    0.66,
+    0.2
+   ],
+   0.8
+  ],
+  "bytes": 1732864
+ },
+ "aspidochelone": {
+  "file": "aspidochelone-whole.glb",
+  "scale": 16.6004,
+  "size_m": [
+   9.684,
+   9.937,
+   16.224
+  ],
+  "footprint_m": [
+   7.747,
+   8.3,
+   18.0
+  ],
+  "ratio_to_footprint": [
+   1.25,
+   1.2,
+   0.9
+  ],
+  "tris": 20028,
+  "texture_px": 1024,
+  "tint": null,
+  "bytes": 1498484
+ },
+ "total": {
+  "tris": 103555,
+  "bytes": 8175608
+ }
+}

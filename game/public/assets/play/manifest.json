@@ -4,5 +4,12 @@
     "ridgeback": {
       "file": "ridgeback.glb"
     }
+  },
+  "whole": {
+    "KITSUNE": { "file": "kitsune-whole.glb" },
+    "BEHEMOTH": { "file": "behemoth-whole.glb" },
+    "LADON": { "file": "ladon-whole.glb" },
+    "PHOENIX": { "file": "phoenix-whole.glb" },
+    "ASPIDOCHELONE": { "file": "aspidochelone-whole.glb" }
   }
 }

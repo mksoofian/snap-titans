@@ -138,7 +138,8 @@ export function createBoxTarget(o: BoxTargetOpts): WeaponTarget {
  */
 export function emberTarget(ember: EmberLike, id = 'ridgeback'): WeaponTarget {
   return createBoxTarget({
-    id, frame: ember.root, size: [12, 15, 35], plateAbove: 10.5,
+    // fight integrator: the body frame (flinch, roll, topple) so wounds and a lodged harpoon follow the body
+    id, frame: ember.bodyFrame ?? ember.root, size: [12, 15, 35], plateAbove: 10.5,
     core: { world: (out) => ember.corePos(out), radius: 2.6, open: () => ember.coreOpen > 0 },
     alive: () => ember.exposed && ember.state !== 'dead',
     aim: (out) => ember.aimPoint(out),

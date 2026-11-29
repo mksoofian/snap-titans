@@ -12,7 +12,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { PIECE_BY_ID, VEHICLES } from '../../sandbox/data';
-import { keyOf } from '../../sandbox/measure';
+import { bounds, keyOf, placeForm } from '../../sandbox/measure';
 import { RigMaterial } from '../../gfx/materials';
 import { ModelMaterial } from '../../gfx/modelMaterial';
 import { UNIT_ORDER, type MachineId, type MachineUnit, type MachinesLike, type ModuleKey, type ModuleRef, type PlayCtx } from '../types';
@@ -23,6 +23,7 @@ import { behBlade, behCore, behHorn, behMortar, behTrack } from './behemoth';
 import { ladBoom, ladCarriage, ladCore, ladGrab, ladStab } from './ladon';
 import { phxCore, phxFan, phxGun, phxRotor, phxTail } from './phoenix';
 import { aspCore, aspCradle, aspGun, aspStern, aspWing } from './aspidochelone';
+import { loadWhole, WHOLE_SPOTS, type WholeModel } from './whole';
 
 const DEG = Math.PI / 180;
 const BUILD: Record<string, (s: ModuleSpec) => void> = {
@@ -54,6 +55,13 @@ interface UnitLife {
   rotorFold: number;
   sag: number;
   smokeT: number;
+  /** R4 whole model (null: code-built only), shown while wholeOn; at the footprint centre `foot` in the chassis */
+  whole: WholeModel | null;
+  wholeOn: boolean;
+  foot: THREE.Vector3;
+  /** main muzzle and anchors of the whole model, chassis frame */
+  wMuzzle: THREE.Vector3;
+  wAnchors: Record<string, THREE.Vector3>;
 }
 
 export function createMachines(ctx: PlayCtx): MachinesLike {
@@ -73,7 +81,15 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
     root.add(chassis);
     const mat = new RigMaterial(GLOW);
     mat.setGlow(1);
-    const L: UnitLife = { mat, chassis, rigs: [], dist: 0, rotorAng: 0, rotorFold: 0, sag: 0, smokeT: 0 };
+    const fb = bounds(placeForm(VEHICLES[id]));
+    const foot = new THREE.Vector3((fb.min[0] + fb.max[0]) / 2, 0, (fb.min[2] + fb.max[2]) / 2);
+    const sp = WHOLE_SPOTS[id];
+    const wAnchors: Record<string, THREE.Vector3> = {};
+    for (const k in sp.anchors) wAnchors[k] = new THREE.Vector3(...sp.anchors[k]).add(foot);
+    const L: UnitLife = {
+      mat, chassis, rigs: [], dist: 0, rotorAng: 0, rotorFold: 0, sag: 0, smokeT: 0,
+      whole: null, wholeOn: false, foot, wMuzzle: new THREE.Vector3(...sp.muzzle).add(foot), wAnchors,
+    };
     life[id] = L;
     for (const pl of VEHICLES[id]) {
       const piece = PIECE_BY_ID[pl.piece];
@@ -113,6 +129,11 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
           k = Math.min(1, Math.max(0, (root.position.y - g) / 12));
         }
         spin(L, dt, isPhx ? k : 1, speed, isPhx);
+        if (L.whole?.rotorDisc) {
+          const rate = Math.min(1, k / 0.15);
+          L.whole.rotorDisc.visible = rate > 0.02;
+          (L.whole.rotorDisc.material as THREE.MeshBasicMaterial).opacity = 0.09 * rate;
+        }
         // chassis: Phoenix bob and lean; disabled sag
         const target = unit.disabled ? 1 : 0;
         L.sag += Math.max(-dt * 1.5, Math.min(dt * 1.5, target - L.sag));
@@ -135,6 +156,7 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
         } else L.smokeT = 0;
       },
       muzzle(out) {
+        if (L.wholeOn) { chassis.updateWorldMatrix(true, false); return chassis.localToWorld(out.copy(L.wMuzzle)); }
         mainRig.obj.updateWorldMatrix(true, false);
         return mainRig.obj.localToWorld(out.copy(mainLocal));
       },
@@ -178,11 +200,22 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
     r.pivot.rotation.x = deg * DEG;
   };
 
+  /** R4: whole model <-> code-built modules for one machine, in one frame (both ride the same chassis) */
+  const showWhole = (id: MachineId, on: boolean): void => {
+    const L = life[id];
+    if (!L || !L.whole) return;
+    L.wholeOn = on;
+    L.whole.group.visible = on;
+    for (const r of L.rigs) r.obj.visible = !on;
+  };
+
   const api: MachinesLike = {
-    units, modules,
+    units, modules, showWhole,
+    wholeShown: (id) => !!life[id]?.wholeOn,
     takeModule(key, parent) {
       const m = modules[key];
       const r = rigs[key];
+      if (life[m.unit].wholeOn) showWhole(m.unit, false); // the call: the modules take over before the first one moves
       parent.attach(m.obj);
       units[m.unit].inVehicle = false;
       if (r.extra) r.extra.visible = false;
@@ -212,7 +245,7 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
         const r = rigs[key];
         if (r.extra) r.extra.visible = true;
       }
-      for (const id of UNIT_ORDER) units[id].inVehicle = true;
+      for (const id of UNIT_ORDER) { units[id].inVehicle = true; showWhole(id, true); }
     },
     update(dt, t) {
       for (const id of UNIT_ORDER) {
@@ -245,6 +278,8 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
     anchor(id, name, out) {
       const L = life[id];
       if (!L) return false;
+      const wa = L.wholeOn ? L.wAnchors[name] : undefined;
+      if (wa) { L.chassis.updateWorldMatrix(true, false); L.chassis.localToWorld(out.copy(wa)); return true; }
       for (const r of L.rigs) {
         const a = r.anchors[name];
         if (!a) continue;
@@ -256,9 +291,11 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
     },
   };
 
-  const stats = { tris, meshes, glb: {} as Record<string, string> };
-  api.modelsReady = loadModels(ctx, rigs, life, stats).catch((e) => { console.info('machines: real models skipped:', String(e)); });
-  (window as unknown as { __machines: unknown }).__machines = { stats, ready: api.modelsReady, rigs };
+  const stats = { tris, meshes, glb: {} as Record<string, string>, whole: {} as Record<string, string>, wholeTris: 0 };
+  api.modelsReady = loadModels(ctx, rigs, life, stats).catch((e) => { console.info('machines: real models skipped:', String(e)); })
+    .then(() => loadWholes(ctx, life, stats, showWhole))
+    .catch((e) => { console.info('machines: whole models skipped:', String(e)); });
+  (window as unknown as { __machines: unknown }).__machines = { stats, ready: api.modelsReady, rigs, api, life };
   return api;
 }
 
@@ -339,4 +376,32 @@ async function loadModels(ctx: PlayCtx, rigs: Record<string, ModuleRig>, life: R
       stats.glb[id] = 'error';
     }
   }
+}
+
+// ------------------------------------------------------------------------------------------------------------------
+// R4 whole models (manifest.json "whole"): one per machine, on the chassis at the footprint centre
+// ------------------------------------------------------------------------------------------------------------------
+async function loadWholes(ctx: PlayCtx, life: Record<MachineId, UnitLife>, stats: { whole: Record<string, string>; wholeTris: number }, show: (id: MachineId, on: boolean) => void): Promise<void> {
+  if (ctx.flags.get('blockout') === '1' || ctx.flags.get('whole') === '0') return;
+  const list = ctx.manifest?.whole ?? {};
+  await Promise.all(UNIT_ORDER.map(async (id) => {
+    const file = list[id]?.file;
+    if (!file) return;
+    const L = life[id];
+    try {
+      const w = await loadWhole(file, id, L.mat.cel);
+      if (!w) { console.info(`machines: ${file} missing, code-built ${id}`); stats.whole[id] = 'missing'; return; }
+      w.group.position.copy(L.foot);
+      L.chassis.add(w.group);
+      L.whole = w;
+      stats.whole[id] = `${file}: ${w.tris} tris`;
+      stats.wholeTris += w.tris;
+      // shown only while the machine is whole in its vehicle (a model arriving mid-build waits for returnAll)
+      const home = L.rigs.every((r) => r.obj.parent === L.chassis);
+      show(id, home);
+    } catch (e) {
+      console.info(`machines: ${file} not used (${String(e)}), code-built ${id}`);
+      stats.whole[id] = 'error';
+    }
+  }));
 }

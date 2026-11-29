@@ -14,9 +14,9 @@
  */
 import * as THREE from 'three';
 import { LEVEL, UNIT_ORDER, type WeaponKind, type GameLike, type GotoName, type LevelSolid, type MachineId, type MachineUnit, type Phase, type PlayCtx, type PlayState, type Site } from '../types';
-import { GRAVITY, HANDLING, HOP_COOLDOWN, KEY_NAMES, RULES, SLOTS, SPECIAL, SPEED, WEAPON } from './rules';
+import { ARMS, CHIMERA_ARMS, DRUM, FIGHT, GRAVITY, HANDLING, HOP_COOLDOWN, KEY_NAMES, RULES, SLOTS, SPECIAL, SPEED, WEAPON } from './rules';
+import { createWeapons, emberTarget, WEAPON_SPECS, type FireOpts, type HookInfo, type WeaponHit } from '../weapons';
 import { botTick } from './bot';
-import { createShots, type Shot } from './shots';
 import { bodySeg, fitBodies, rectDepth, segSeg } from './bodies';
 import { INFO } from './info';
 import { buildGrid, findPath } from './nav';
@@ -37,6 +37,8 @@ const COVER: Record<string, { gap: number; damage: number; speed: number; lob: n
   'kit.tail': { gap: 0.45, damage: 6, speed: 90, lob: 8 },
 };
 const COVER_DEFAULT = { gap: 0.5, damage: 6, speed: 120, lob: 0 };
+/** fight integrator: the weapon each gun module family fires in the build (R5 looks; damage from COVER) */
+const COVER_KIND: Record<string, WeaponKind> = { 'asp.gun': 'gunpod', 'beh.mortar': 'mortar', 'phx.gun': 'chin', 'kit.mask': 'autocannon', 'kit.tail': 'rocket' };
 const BUILD_HIT = 25, BUILD_FLOOR = 200, STAGGER_HITS = 12;
 /** the call drive: target time to park everyone, hard limit (R1 b: 5 s or less), boost top speed (m/s; 0.92 m a step) */
 const CALL_PARK = 2.4, CALL_MAX = 4.9, CALL_TOP = 62;
@@ -105,9 +107,49 @@ export function createGame(ctx: PlayCtx): GameLike {
   const near: LevelSolid[] = [];
   const wagonSolids: LevelSolid[] = [];
 
-  const shots = createShots(ctx, onShotHit);
+  // ------------------------------------------------------------------ weapons (fight integrator 29 Nov: R5, R7, R14)
+  // Every shot of the vehicle phase, the build's covering fire and CHIMERA's guns go through src/play/weapons: real
+  // muzzle, the player's sight (ctx.aim) or the AI's own aim with lead and misses. Damage, LINK, heat, core and footing
+  // come from its hit results (what was hit: core, plate, body, ground).
+  const emberT = emberTarget(ember);
+  const weapons = createWeapons({
+    scene: ctx.scene, groundY: (x, z) => level.groundY(x, z), targets: [emberT], fx: ctx.fx, events, listener: ctx.camera,
+    seed: `weapons:${ctx.flags.get('seed') ?? 'rubble-slope'}`, onHit: (h) => onWeaponHit(h),
+  });
+  (ctx as unknown as { weapons: typeof weapons }).weapons = weapons;
+  const COVER_OWNER: Record<string, string> = {}, COVER_UNIT: Record<string, MachineId> = {};
+  for (const id of UNIT_ORDER) { COVER_OWNER[id] = `cover:${id}`; COVER_UNIT[`cover:${id}`] = id; }
+  const aimIn: { point: THREE.Vector3 | null; dir: THREE.Vector3 | null } = { point: null, dir: null };
+  const fo: FireOpts = {};
+  /** the shared fire options, cleared (no allocation per shot) */
+  function fo0(): FireOpts {
+    fo.lock = null; fo.anchor = undefined; fo.rack = undefined; fo.up = undefined; fo.damage = undefined; fo.spread = undefined;
+    fo.scale = undefined; fo.reach = undefined; fo.hold = undefined;
+    return fo;
+  }
+  const m0 = new THREE.Vector3(), m1 = new THREE.Vector3(), aimPt = new THREE.Vector3(), UPV = new THREE.Vector3(0, 1, 0), hookAnchorV = new THREE.Vector3();
+  const lastFire: Record<MachineId, number> = { KITSUNE: -9, BEHEMOTH: -9, LADON: -9, PHOENIX: -9, ASPIDOCHELONE: -9 };
+  const repairT: Record<MachineId, number> = { KITSUNE: 0, BEHEMOTH: 0, LADON: 0, PHOENIX: 0, ASPIDOCHELONE: 0 };
+  const digT: Record<MachineId, number> = { KITSUNE: 0, BEHEMOTH: 0, LADON: 0, PHOENIX: 0, ASPIDOCHELONE: 0 };
+  let aspCannonCd = 0, drumCd = 0;
+  const chimCd: Record<string, number> = { gunpod: 0, mortar: 0, salvo: 0, lance: 0 };
+  let chimGun = 0, strikeCd = 0, heldT = 0;
+  const POD_KEYS = ['asp.gun#0', 'asp.gun#1'], MORTAR_KEYS = ['beh.mortar#0', 'beh.mortar#1'];
+  /** R12: the hook and the tow (one cable: Ladon's) */
+  const tow = { on: false, id: 0, L0: 0, tension: 0, footing: 1, over: 0, braced: false, stretch: 0, flying: 0 };
+  const hookOut: HookInfo = { state: 'flying', point: new THREE.Vector3(), anchor: new THREE.Vector3(), length: 0, target: null, what: 'nothing' };
+  const prevEmberPos = new THREE.Vector3();
+  /** teach each move once per run, with one short line that says WHY (R8) */
+  const taught: Record<string, boolean> = {};
+  function teach(key: string, text: string, sec = 3.4): void { if (taught[key]) return; taught[key] = true; hud.message(text, sec); }
+  function anchorOf(u: MachineUnit, name: string, out: THREE.Vector3): THREE.Vector3 {
+    if (!(machines.anchor && machines.anchor(u.id, name, out))) u.muzzle(out);
+    return out;
+  }
+  const hookAnchorFn = (): THREE.Vector3 => anchorOf(units.LADON, 'hook', hookAnchorV);
   /** tests: window.__gameInfo (INFO: callDrive, enterToChimera, buildIntegrity, staggers, coverHits ...) */
   (globalThis as unknown as { __gameInfo?: typeof INFO }).__gameInfo = INFO;
+  if (ctx.flags.get('nochimera') === '1') INFO.noChimera = true;
 
   const st: PlayState = {
     phase, time: 0, phaseTime: 0, active, hp: { KITSUNE: 100, BEHEMOTH: 100, LADON: 100, PHOENIX: 100, ASPIDOCHELONE: 100 },
@@ -186,68 +228,142 @@ export function createGame(ctx: PlayCtx): GameLike {
   events.on('combine.tap', (e) => { INFO.tapResult = e.perfect ? 1 : -1; INFO.tapAge = 0; if (e.perfect) INFO.perfectT = 2; });
 
   // ------------------------------------------------------------------ weapons
-  function dealToEmber(from: MachineId | 'CHIMERA', amount: number, at: THREE.Vector3): void {
-    if (ember.state === 'dead') return;
-    const core = ember.coreOpen > 0;
+  /** R8: the core takes damage only while it is open (breach, slam, a taut hook, a stagger or trip, toppled) */
+  const towHeld = (): boolean => tow.on && tow.tension >= FIGHT.slackAt;
+  function coreOpenNow(): boolean { return ember.coreOpen > 0 || (ember.toppled ?? 0) > 0 || (ember.staggered ?? 0) > 0 || towHeld(); }
+  function dealToEmber(from: MachineId | 'CHIMERA', amount: number, at: THREE.Vector3, what: string = 'body', kind = ''): void {
+    if (ember.state === 'dead' || amount <= 0) return;
+    const open = coreOpenNow();
     ember.hit(amount, at, from);
-    events.emit('hit', { from, at, amount, core });
-    if (phase === 'approach' || phase === 'fight' || phase === 'call') {
-      link = Math.min(1, link + (amount / RULES.linkDamage) * (core ? 2 : 1));
-      if (link >= 1 && !linkFull) { linkFull = true; events.emit('link.full', { link }); hud.message('LINK full', 2); events.emit('ui', { kind: 'ready' }); }
+    events.emit('hit', { from, at, amount, core: open && what === 'core' });
+    const fightPh = phase === 'approach' || phase === 'fight' || phase === 'call';
+    if (fightPh) {
+      link = Math.min(1, link + (amount / RULES.linkDamage) * (open ? 2 : 1));
+      if (link >= 1 && !linkFull) {
+        linkFull = true; events.emit('link.full', { link }); events.emit('ui', { kind: 'ready' });
+        teach('link', 'LINK full: CHIMERA is ready when the trench is dug. Calling it is your choice: the squad can finish it too', 4);
+      }
       if (link >= ck.link + 0.25) ck.link = Math.floor(link * 4) / 4;
     }
-  }
-  function onShotHit(s: Shot, at: THREE.Vector3): void {
-    if (s.kind === 1) {
-      // covering fire (R3 a): counts as in the fight at 60 % (doubled for 2 s after a Perfect tap), adds heat
-      ember.hit(s.damage, at, ownerOf(s.from));
-      events.emit('hit', { from: ownerOf(s.from), at, amount: s.damage, core: ember.coreOpen > 0 });
-      INFO.coverHits++;
-      if (ember.state === 'tell' || ember.state === 'slam') {
-        INFO.tellHits++;
-        if (INFO.tellHits >= STAGGER_HITS && !tellCancelled) {
-          tellCancelled = true; INFO.staggers++;
-          const did = ember.stagger ? ember.stagger() : false;
-          if (!did && !ember.stagger) events.emit('ember.stagger', { at: ember.pos, hits: INFO.tellHits });
-          hud.message('STAGGERED', 1.2);
-        }
-      }
-      return;
+    if (from !== 'CHIMERA') INFO.squadFlash[from] = 0.3;
+    let coreDmg = 0;
+    if (open && (fightPh || phase === 'chimera' || phase === 'strike')) {
+      coreDmg = amount * (FIGHT.coreShare[what] ?? FIGHT.coreShare.body);
+      if (!(ember.coreOpen > 0) && !((ember.toppled ?? 0) > 0) && !((ember.staggered ?? 0) > 0)) coreDmg *= FIGHT.hookShare;
+      if (from === 'CHIMERA') coreDmg *= FIGHT.chimeraShare;
+      damageCore(coreDmg);
     }
-    dealToEmber(s.from as MachineId | 'CHIMERA', s.damage, at);
+    hud.damageNumber?.(at, coreDmg > 0 ? coreDmg : amount, coreDmg > 0 ? from : `${from === 'CHIMERA' ? 'CHIMERA' : from}:shut`);
+    if (tow.on) tow.footing -= amount * FIGHT.footFire + (kind === 'ram' ? FIGHT.footRam : 0);
+    // R14: heavy hits make it flinch toward the hit side
+    if (amount >= 12 && ember.flinch) {
+      const c = Math.cos(ember.yaw), sn = Math.sin(ember.yaw);
+      const lx = (at.x - ember.pos.x) * c - (at.z - ember.pos.z) * sn;
+      ember.flinch(lx >= 0 ? 1 : -1, Math.min(1, amount / 40));
+    }
+  }
+  function damageCore(d: number): void {
+    if (d <= 0 || ember.state === 'dead') return;
+    ember.coreHp = Math.max(0, (ember.coreHp ?? FIGHT.coreMax) - d);
+    INFO.coreHp = ember.coreHp; INFO.coreMax = ember.coreMax ?? FIGHT.coreMax;
+    if (ember.coreHp <= 0) emberDown();
+  }
+  /** the core is empty: it dies, whatever killed it (R8) */
+  function emberDown(): void {
+    if (ember.state === 'dead') return;
+    if (tow.on) { weapons.release(tow.id); tow.on = false; }
+    if (phase === 'strike') return; // the strike's own beat kills it
+    ember.kill();
+    if (phase === 'approach' || phase === 'fight' || phase === 'call' || phase === 'chimera') win();
+  }
+  function onWeaponHit(h: WeaponHit): void {
+    const cu = COVER_UNIT[h.owner];
+    if (cu) { coverHit(h, cu); return; }
+    if (h.target !== emberT.id || h.damage <= 0) return;
+    dealToEmber(h.owner as MachineId | 'CHIMERA', h.damage, h.at, h.what, h.kind);
+  }
+  /** covering fire (R3 a): counts as in the fight at 60 % (doubled for 2 s after a Perfect tap), adds heat; shells
+   *  that land on the bulge of a tell count toward the stagger */
+  function coverHit(h: WeaponHit, unit: MachineId): void {
+    const onBody = h.target === emberT.id && h.damage > 0;
+    const nearTell = ember.state === 'tell' && (h.what === 'ground' || h.what === 'nothing') && Math.hypot(h.at.x - ember.target.x, h.at.z - ember.target.z) < 10 + h.radius;
+    if (!onBody && !nearTell) return;
+    const dmg = onBody ? h.damage : WEAPON_SPECS[h.kind].damage * 0.5;
+    ember.hit(dmg, h.at, unit);
+    events.emit('hit', { from: unit, at: h.at, amount: dmg, core: false });
+    hud.damageNumber?.(h.at, dmg, unit);
+    INFO.coverHits++;
+    if (ember.state === 'tell' || ember.state === 'slam') {
+      INFO.tellHits++;
+      if (INFO.tellHits >= STAGGER_HITS && !tellCancelled) {
+        tellCancelled = true; INFO.staggers++;
+        const did = ember.stagger ? ember.stagger() : false;
+        if (!did && !ember.stagger) events.emit('ember.stagger', { at: ember.pos, hits: INFO.tellHits });
+        hud.message('STAGGERED', 1.2);
+      }
+    }
   }
   const ownerOf = (key: string): MachineId => (machines.modules[key]?.unit ?? 'KITSUNE');
 
-  function tryFire(u: MachineUnit): void {
-    if (u.disabled || fireCd[u.id] > 0 || !ember.exposed || !u.inVehicle) return;
-    const w = WEAPON[u.id];
-    ember.aimPoint(v1);
-    if (u.root.position.distanceTo(v1) > w.range) return;
-    fireCd[u.id] = w.gap;
-    u.muzzle(v2);
-    events.emit('fire', { from: u.id, at: v2, to: v1, power: w.power });
-    for (let i = 0; i < w.count; i++) {
-      v3.set(v1.x + rng.gauss() * w.spread * 20, v1.y + rng.gauss() * w.spread * 12, v1.z + rng.gauss() * w.spread * 20);
-      shots.spawn(u.id, 0, v2, v3, w.speed, w.damage, w.lob);
+  /** pull a machine's trigger at a world point (player: the sight; AI: its own aim). One source for every machine. */
+  function pull(u: MachineUnit, point: THREE.Vector3, spread: number | undefined): boolean {
+    if (u.disabled || !u.inVehicle || fireCd[u.id] > 0) return false;
+    const A = ARMS[u.id];
+    fireCd[u.id] = A.gap;
+    u.muzzle(m0);
+    aimIn.point = point; aimIn.dir = null;
+    const o = fo0(); o.damage = A.damage; o.spread = spread;
+    switch (u.id) {
+      case 'BEHEMOTH': {
+        // the two stack mortars, side by side
+        const c = Math.cos(u.yaw), sn = Math.sin(u.yaw);
+        for (let i = -1; i <= 1; i += 2) { m1.set(m0.x + c * 0.9 * i, m0.y, m0.z - sn * 0.9 * i); weapons.fire('mortar', m1, aimIn, u.id, o); }
+        break;
+      }
+      case 'LADON': {
+        anchorOf(u, 'jaw', m0);
+        m1.subVectors(point, m0); if (m1.lengthSq() < 1e-6) m1.set(Math.sin(u.yaw), 0, Math.cos(u.yaw)); m1.normalize();
+        o.reach = 10; o.spread = undefined;
+        weapons.fire('crusher', m0, m1, u.id, o);
+        break;
+      }
+      case 'ASPIDOCHELONE': {
+        // the bow cannon when it is loaded, drums lobbed in between
+        if (aspCannonCd <= 0) { aspCannonCd = A.gap; weapons.fire('bowcannon', m0, aimIn, u.id, o); }
+        else if (drumCd <= 0) { drumCd = DRUM.gap; o.damage = DRUM.damage; m1.copy(m0); m1.y += 1.2; weapons.fire('drum', m1, aimIn, u.id, o); }
+        else { fireCd[u.id] = 0.05; return false; }
+        fireCd[u.id] = 0.3;
+        break;
+      }
+      default: weapons.fire(A.fire, m0, aimIn, u.id, o);
     }
+    lastFire[u.id] = time;
+    events.emit('fire', { from: u.id, at: m0, to: point, power: WEAPON[u.id].power });
+    return true;
   }
-  /** R11: the player's weapon fires where the sight points, at any distance, any time (no auto-aim, no range gate).
-   *  Melee reach (Ladon's crusher) still ends at its reach; arcing shells land on the sight's ground ring. */
+  /** the AI's own aim: the body, led by its velocity for the flight time, with a miss that grows with range (R7, R11) */
+  function aiAim(u: MachineUnit, speed: number, out: THREE.Vector3): THREE.Vector3 {
+    ember.aimPoint(out);
+    const d = u.root.position.distanceTo(out);
+    if (speed > 0) out.addScaledVector(aim.targetVel, Math.min(6, d / speed));
+    const miss = FIGHT.aiMiss0 + d * FIGHT.aiMissPerM;
+    out.x += rng.gauss() * miss; out.y += rng.gauss() * miss * 0.5; out.z += rng.gauss() * miss;
+    return out;
+  }
+  function tryFire(u: MachineUnit): void {
+    if (u.disabled || fireCd[u.id] > 0 || !ember.exposed || !u.inVehicle || ember.state === 'dead') return;
+    const A = ARMS[u.id];
+    if (Math.hypot(u.root.position.x - ember.pos.x, u.root.position.z - ember.pos.z) > A.aiRange + 18) return;
+    // a steady, visible rhythm: rapid guns fire 1.2 s bursts with 0.6 s pauses
+    if (A.gap < 0.3 && ((time + UNIT_ORDER.indexOf(u.id) * 0.37) % 1.8) > 1.2) return;
+    aiAim(u, WEAPON_SPECS[A.fire].speed, aimPt);
+    pull(u, aimPt, undefined);
+  }
+  /** R11: the player's weapon fires where the sight points, at any distance, any time (no auto-aim, no range gate) */
   function fireAimed(u: MachineUnit): void {
-    if (u.disabled || fireCd[u.id] > 0 || !u.inVehicle) return;
-    const w = WEAPON[u.id], S = SIGHTS[MACHINE_WEAPONS[u.id][0]];
-    fireCd[u.id] = w.gap;
-    u.muzzle(v2);
-    v1.copy(aim.point);
-    const d = v2.distanceTo(v1);
-    if (S.reach > 0 && d > S.reach) v1.sub(v2).multiplyScalar(S.reach / d).add(v2);
-    aim.spread = Math.min(S.spreadMax, aim.spread + S.spreadMax * 0.12);
-    events.emit('fire', { from: u.id, at: v2, to: v1, power: w.power });
-    const sp = Math.max(S.spread0, aim.spread) * Math.min(d, 400);
-    for (let i = 0; i < w.count; i++) {
-      v3.set(v1.x + rng.gauss() * sp, v1.y + rng.gauss() * sp * 0.6, v1.z + rng.gauss() * sp);
-      shots.spawn(u.id, 0, v2, v3, w.speed, w.damage, w.lob);
-    }
+    const S = SIGHTS[MACHINE_WEAPONS[u.id][0]];
+    aimPt.copy(aim.point);
+    if (pull(u, aimPt, Math.max(S.spread0, aim.spread))) aim.spread = Math.min(S.spreadMax, aim.spread + S.spreadMax * 0.12);
   }
   function nearestMarker(u: MachineUnit): number {
     let best = -1, bd = Infinity;
@@ -265,66 +381,45 @@ export function createGame(ctx: PlayCtx): GameLike {
     const mine = u.id === active && (phase === 'fight' || phase === 'approach' || phase === 'call');
     switch (u.id) {
       case 'KITSUNE': {
+        // R11: a salvo locked by the lock box curves onto the Ridgeback; without a lock the nine fly straight
+        if (!mine && (!ember.exposed || p.distanceTo(ember.pos) > SPECIAL.salvoRange)) return;
         u.specialCd = u.specialMax;
-        if (mine) {
-          // R11: rockets locked by the lock box curve onto the Ridgeback; the rest fly straight at the sight
-          const locked = aim.lock.count;
-          events.emit('special', { id: u.id, kind: 'salvo', at: p, to: aim.point });
-          u.muzzle(v2); v2.y += 1.2;
-          ember.aimPoint(o1);
-          for (let i = 0; i < SPECIAL.salvoCount; i++) {
-            const a = (i - 4) * 0.5;
-            if (i < locked && ember.exposed) {
-              v3.set(o1.x + Math.cos(a * 1.7) * 3 * Math.sign(a || 1), o1.y + 2 + (i % 3), o1.z + Math.sin(a * 1.3) * 3);
-              shots.spawn(u.id, 0, v2, v3, 70 + i * 3, SPECIAL.salvoDamage / SPECIAL.salvoCount, 6 + (i % 3) * 3);
-            } else {
-              v3.set(aim.point.x + (i - 4) * 1.2, aim.point.y + (i % 3) * 0.6, aim.point.z + (i - 4) * 0.4);
-              shots.spawn(u.id, 0, v2, v3, 80 + i * 2, SPECIAL.salvoDamage / SPECIAL.salvoCount, 0);
-            }
-          }
-          aim.lock.count = 0; aim.lock.t = 0;
-          break;
-        }
-        ember.aimPoint(v1);
-        events.emit('special', { id: u.id, kind: 'salvo', at: p, to: v1 });
-        if (ember.exposed && p.distanceTo(v1) <= SPECIAL.salvoRange) {
-          u.muzzle(v2); v2.y += 1.2;
-          for (let i = 0; i < SPECIAL.salvoCount; i++) {
-            const a = (i - 4) * 0.5;
-            v3.set(v1.x + Math.cos(a * 1.7) * 3 * Math.sign(a || 1), v1.y + 2 + (i % 3), v1.z + Math.sin(a * 1.3) * 3);
-            shots.spawn(u.id, 0, v2, v3, 70 + i * 3, SPECIAL.salvoDamage / SPECIAL.salvoCount, 6 + (i % 3) * 3);
-          }
-        }
+        anchorOf(u, 'salvo', m0);
+        const o = fo0(); o.damage = SPECIAL.salvoDamage / SPECIAL.salvoCount; o.up = UPV;
+        if (mine) { aimPt.copy(aim.point); o.lock = aim.lock.count >= 3 && ember.exposed ? emberT : null; aim.lock.count = 0; aim.lock.t = 0; }
+        else { aiAim(u, 120, aimPt); o.lock = emberT; }
+        aimIn.point = aimPt; aimIn.dir = null;
+        weapons.fire('salvo', m0, aimIn, u.id, o);
+        lastFire[u.id] = time;
+        events.emit('special', { id: u.id, kind: 'salvo', at: p, to: aimPt });
         break;
       }
-      case 'BEHEMOTH':
+      case 'BEHEMOTH': {
         u.specialCd = u.specialMax;
+        anchorOf(u, 'blade', m0);
+        m1.set(Math.sin(u.yaw), 0, Math.cos(u.yaw));
+        const o = fo0(); o.damage = SPECIAL.ramDamage; o.reach = 12;
+        weapons.fire('ram', m0, m1, u.id, o);
+        lastFire[u.id] = time;
         events.emit('special', { id: u.id, kind: 'ram', at: p });
-        if (ember.exposed && Math.hypot(ember.pos.x - p.x, ember.pos.z - p.z) <= SPECIAL.ramRange + 10) dealToEmber(u.id, SPECIAL.ramDamage, ember.aimPoint(v1));
         break;
-      case 'LADON':
-        if (mine) {
-          // R11: the hook goes where the sight is; it holds only on the Ridgeback within cable reach (the line sight
-          // is solid then). A miss costs a short cooldown.
-          if (aim.holds && ember.exposed) {
-            u.specialCd = u.specialMax;
-            ember.pin(SPECIAL.hookPin);
-            events.emit('special', { id: u.id, kind: 'hook', at: p, to: aim.point });
-          } else {
-            u.specialCd = 3;
-            u.muzzle(v2);
-            v1.subVectors(aim.point, v2); const dd = v1.length();
-            v1.multiplyScalar(Math.min(dd, SIGHTS.hook.reach) / Math.max(1e-3, dd)).add(v2);
-            events.emit('special', { id: u.id, kind: 'hook', at: p, to: v1 });
-            hud.message(dd > SIGHTS.hook.reach ? 'Hook: out of cable' : 'Hook: no grip there', 1.2);
-          }
-          break;
-        }
-        if (!ember.exposed || Math.hypot(ember.pos.x - p.x, ember.pos.z - p.z) > SPECIAL.hookRange) return;
+      }
+      case 'LADON': {
+        // R12: a second press lets the cable go
+        if (tow.on) { if (mine) { weapons.release(tow.id); tow.on = false; u.specialCd = 2; hud.message('Hook released', 1); } return; }
+        if (tow.flying > 0) return;
+        if (!mine && !ember.exposed) return;
         u.specialCd = u.specialMax;
-        ember.pin(SPECIAL.hookPin);
-        events.emit('special', { id: u.id, kind: 'hook', at: p, to: ember.aimPoint(v1) });
+        anchorOf(u, 'hook', m0);
+        if (mine) aimPt.copy(aim.point); else aiAim(u, WEAPON_SPECS.hook.speed, aimPt);
+        aimIn.point = aimPt; aimIn.dir = null;
+        const o = fo0(); o.anchor = hookAnchorFn; o.reach = WEAPON_SPECS.hook.reach;
+        weapons.fire('hook', m0, aimIn, u.id, o);
+        tow.flying = 3;
+        lastFire[u.id] = time;
+        events.emit('special', { id: u.id, kind: 'hook', at: p, to: aimPt });
         break;
+      }
       case 'PHOENIX': {
         let best: MachineUnit | null = null, bestScore = -1;
         for (const id of UNIT_ORDER) {
@@ -339,6 +434,12 @@ export function createGame(ctx: PlayCtx): GameLike {
         const revived = best.disabled;
         best.hp = revived ? SPECIAL.droneRevive : Math.min(best.maxHp, best.hp + SPECIAL.droneHeal);
         best.disabled = false;
+        // the gold drones fly out to it and back (never read as a weapon)
+        anchorOf(u, 'drones', m0);
+        aimIn.point = best.root.position; aimIn.dir = null;
+        const o = fo0(); o.anchor = u.root;
+        weapons.fire('drones', m0, aimIn, u.id, o);
+        repairT.PHOENIX = 3.5;
         events.emit('special', { id: u.id, kind: 'drones', at: p, to: best.root.position });
         events.emit('repair', { from: u.id, to: best.id, at: best.root.position, revived });
         break;
@@ -349,6 +450,102 @@ export function createGame(ctx: PlayCtx): GameLike {
         events.emit('special', { id: u.id, kind: 'shell', at: p });
         break;
     }
+  }
+  // ------------------------------------------------------------------ hook, tow, topple (R12)
+  events.on('weapon.hook', (e) => {
+    if (e.owner !== 'LADON') return;
+    if (e.state === 'lodged') {
+      tow.flying = 0;
+      if (e.target === emberT.id && ember.exposed) {
+        tow.on = true; tow.id = e.id; tow.over = 0; tow.tension = 0.4;
+        tow.L0 = Math.max(6, hookAnchorFn().distanceTo(e.at) - 1);
+        INFO.squadFlash.LADON = 0.4;
+        teach('hook', active === 'LADON' ? 'HOOKED: back away to pull it. Drag it sideways or across the trench to topple it. Too hard snaps the cable'
+          : 'Ladon hooked it: a taut cable holds it up and keeps the core open. Pull it sideways to topple it', 4);
+      } else { weapons.release(e.id); if (active === 'LADON') hud.message('Hook: no grip there', 1.2); units.LADON.specialCd = Math.min(units.LADON.specialCd, 3); }
+    } else if (e.state === 'missed') {
+      tow.flying = 0; units.LADON.specialCd = Math.min(units.LADON.specialCd, 3);
+      if (active === 'LADON') hud.message(`Hook: out of cable (${WEAPON_SPECS.hook.reach} m)`, 1.2);
+    } else if (e.id === tow.id) {
+      if (e.state === 'snapped' && tow.on) hud.message('The cable SNAPPED: too much tension', 1.6);
+      tow.on = false; tow.id = 0;
+    }
+  });
+  events.on('ember.topple', () => {
+    hud.message('TOPPLED! Belly up: its core is open for a long time. Everyone fire', 3);
+    taught.topple = true;
+  });
+  /** a dug trench segment's line within r metres of (x, z) */
+  function nearDugTrench(x: number, z: number, r: number): boolean {
+    const L = LEVEL.trenchLine;
+    for (const sg of level.trench) {
+      if (!sg.done) continue;
+      const ns = sg.side === 'N' || sg.side === 'S';
+      const c = ns ? (sg.side === 'N' ? L : -L) : (sg.side === 'E' ? L : -L);
+      const a = ns ? z : x, o = ns ? x : z;
+      if (Math.abs(o) <= L + 6 && Math.abs(a - c) < r) return true;
+    }
+    return false;
+  }
+  function towTick(dt: number): void {
+    tow.flying = Math.max(0, tow.flying - dt);
+    const L = units.LADON;
+    INFO.tow.on = tow.on;
+    if (!tow.on) {
+      tow.footing = Math.min(1, tow.footing + FIGHT.footRegain * dt);
+      tow.tension += (0 - tow.tension) * (1 - Math.exp(-dt * 4));
+      INFO.tow.tension = tow.tension; INFO.tow.footing = tow.footing; INFO.tow.braced = false;
+      prevEmberPos.copy(ember.pos);
+      return;
+    }
+    const info = weapons.hookInfo(tow.id, hookOut);
+    if (!info || info.state !== 'lodged' || ember.state === 'dead' || L.disabled || !L.inVehicle) {
+      if (info) weapons.release(tow.id);
+      tow.on = false; tow.id = 0; INFO.tow.on = false; return;
+    }
+    // it went under with the cable slack: the harpoon tears out
+    if (!ember.exposed) { weapons.release(tow.id); tow.on = false; tow.id = 0; INFO.tow.on = false; hud.message('It dived: the hook tore out', 1.4); return; }
+    const ax = info.anchor.x, az = info.anchor.z, px = info.point.x, pz = info.point.z;
+    const dist = Math.hypot(ax - px, az - pz);
+    tow.stretch = dist - tow.L0;
+    // the Ridgeback heaves back against the cable (a tug of war); braced (stabilisers down) Ladon holds its ground
+    const heave = Math.max(0, Math.sin(time * 1.9) * 0.6 + Math.sin(time * 0.7 + 1) * 0.4);
+    tow.braced = active === 'LADON' && controls.down('brace');
+    const want = Math.max(0, (tow.stretch + FIGHT.slack) / FIGHT.span) + heave * (tow.braced ? 0.35 : 0.2);
+    tow.tension += (want - tow.tension) * (1 - Math.exp(-dt * 6));
+    if (tow.tension > FIGHT.snapAt) tow.over += dt; else tow.over = Math.max(0, tow.over - dt * 0.6);
+    if (tow.over >= FIGHT.snapHold) { weapons.release(tow.id, true); tow.on = false; tow.id = 0; INFO.tow.on = false; return; }
+    const ux = dist > 0.01 ? (ax - px) / dist : 0, uz = dist > 0.01 ? (az - pz) / dist : 0;
+    if (tow.tension >= FIGHT.slackAt) {
+      // taut: it cannot dive, and the pull drags it off its line and turns its head toward the pull
+      ember.hold?.(0.4);
+      const m = Math.min(FIGHT.towMax * dt, Math.max(0, tow.stretch) * FIGHT.towRate * dt);
+      const want2 = Math.atan2(ux, uz);
+      let dy = want2 - ember.yaw; while (dy > Math.PI) dy -= 2 * Math.PI; while (dy < -Math.PI) dy += 2 * Math.PI;
+      const moved = ember.tow ? ember.tow(ux * m, uz * m, Math.max(-0.35 * dt, Math.min(0.35 * dt, dy)) * tow.tension) : false;
+      if (!moved && m > 0.01 && level.isHard(ember.pos.x + ux * 3, ember.pos.z + uz * 3)) tow.footing -= FIGHT.footTrench * dt;
+      // the heave drags an unbraced Ladon back toward it
+      if (!tow.braced) { const k = heave * tow.tension * 1.4 * dt; L.root.position.x -= ux * k; L.root.position.z -= uz * k; }
+      // footing: a sideways pull (across its heading) under fire, or across a dug trench, takes its legs away
+      const fx = Math.sin(ember.yaw), fz = Math.cos(ember.yaw);
+      const lateral = Math.abs(fx * uz - fz * ux);
+      tow.footing -= dt * FIGHT.footPull * Math.min(1, tow.tension) * lateral;
+    } else if (ember.state === 'dive') {
+      // slack while it dives: Ladon is dragged after it
+      L.root.position.x -= ux * 6 * dt; L.root.position.z -= uz * 6 * dt;
+    }
+    if (nearDugTrench(ember.pos.x, ember.pos.z, 6)) tow.footing -= FIGHT.footTrench * dt * Math.max(0.3, Math.min(1, tow.tension));
+    // the squad's digging near it counts too
+    if (digT.BEHEMOTH > 0 && units.BEHEMOTH.root.position.distanceTo(ember.pos) < 45) tow.footing -= FIGHT.footDig * dt;
+    if (tow.footing <= 0 && ember.topple && ember.exposed) {
+      const c = Math.cos(ember.yaw), sn = Math.sin(ember.yaw);
+      const side = (ux * c - uz * sn) >= 0 ? 1 : -1;
+      ember.topple(FIGHT.toppleTime, side);
+      tow.footing = 1;
+    }
+    tow.footing = Math.max(0, tow.footing);
+    INFO.tow.tension = tow.tension; INFO.tow.footing = tow.footing; INFO.tow.braced = tow.braced; INFO.tow.over = tow.over;
+    prevEmberPos.copy(ember.pos);
   }
 
   // ------------------------------------------------------------------ movement and contact (R2)
@@ -560,8 +757,9 @@ export function createGame(ctx: PlayCtx): GameLike {
     if (u.disabled) { u.speed *= Math.exp(-dt * 4); return; }
     slotOf(slot, goal);
     let standoff: number = RULES.standoff;
-    if (INFO.prepos) {
-      // R1 b: LINK >= 80 % and the trench dug: wait near my start pose
+    if (INFO.prepos && !(ember.exposed && Math.hypot(ember.pos.x, ember.pos.z) < 75)) {
+      // R1 b: LINK >= 80 % and the trench dug: wait near my start pose (fight integrator: unless the Ridgeback is up
+      // near the deck, since calling CHIMERA is a choice now and the squad must keep fighting)
       goal.copy(call[u.id].prep);
     }
     if (u.id === 'BEHEMOTH' && phase === 'fight' && level.trenchDone < 4) {
@@ -571,7 +769,7 @@ export function createGame(ctx: PlayCtx): GameLike {
         goal.copy(s.pos);
         if (Math.hypot(s.pos.x - u.root.position.x, s.pos.z - u.root.position.z) <= LEVEL.digRange && !(ember.state === 'tell' && ember.target.distanceTo(u.root.position) < RULES.tellFlee)) {
           u.speed *= Math.exp(-dt * 6);
-          level.dig(s.side, dt);
+          level.dig(s.side, dt); digT.BEHEMOTH = 0.3;
           tryFire(u);
           return;
         }
@@ -583,7 +781,25 @@ export function createGame(ctx: PlayCtx): GameLike {
         if (o !== u && (o.disabled || o.hp < 60)) { goal.copy(o.root.position); if (o.root.position.distanceTo(u.root.position) < SPECIAL.droneRange * 0.5) special(u); break; }
       }
     }
-    if (u.id === 'LADON') { standoff = RULES.ladonStandoff; if (ember.exposed) special(u); }
+    if (u.id === 'LADON') {
+      // R12: AI Ladon hooks from up to 80 m, then tows it sideways (across its heading) to take its footing
+      standoff = u.specialCd <= 0 ? 40 : RULES.ladonStandoff;
+      // calling CHIMERA is near (LINK 80 %, trench dug): no towing it away from the deck
+      const farOff = INFO.prepos && Math.hypot(ember.pos.x, ember.pos.z) > 75;
+      if (farOff && tow.on && active !== 'LADON') { weapons.release(tow.id); tow.on = false; }
+      if (tow.on && weapons.hookInfo(tow.id, hookOut)) {
+        const fx = Math.sin(ember.yaw), fz = Math.cos(ember.yaw);
+        let sx = fz, sz = -fx;
+        if ((u.root.position.x - hookOut.point.x) * sx + (u.root.position.z - hookOut.point.z) * sz < 0) { sx = -sx; sz = -sz; }
+        const r = tow.L0 + FIGHT.aiTowStretch;
+        goal.set(hookOut.point.x + sx * r, 0, hookOut.point.z + sz * r);
+        level.clampToArena(goal);
+        steer(u, goal, dt, SPEED.LADON * 0.6);
+        if (Math.hypot(ember.pos.x - u.root.position.x, ember.pos.z - u.root.position.z) < 26) tryFire(u);
+        return;
+      }
+      if (!farOff && ember.exposed && u.specialCd <= 0 && tow.flying <= 0 && Math.hypot(ember.pos.x - u.root.position.x, ember.pos.z - u.root.position.z) <= FIGHT.aiHookRange) special(u);
+    }
     if (u.id === 'KITSUNE' && ember.exposed) special(u);
     if (u.id === 'ASPIDOCHELONE' && ember.exposed && ember.state === 'slam') special(u);
     if (u.id === 'BEHEMOTH' && ember.exposed && Math.hypot(ember.pos.x - u.root.position.x, ember.pos.z - u.root.position.z) < SPECIAL.ramRange + 8) special(u);
@@ -600,7 +816,10 @@ export function createGame(ctx: PlayCtx): GameLike {
   function playerUnit(u: MachineUnit, dt: number): void {
     if (u.disabled) { u.speed *= Math.exp(-dt * 4); return; }
     const h = HANDLING[u.id];
-    const mx = controls.moveX, my = controls.moveY, mag = Math.min(1, Math.hypot(mx, my));
+    // R12: Ladon's stabilisers (brace) while hooked: grip, but no driving or steering
+    const planted = u.id === 'LADON' && tow.on && controls.down('brace');
+    const mx = planted ? 0 : controls.moveX, my = planted ? 0 : controls.moveY, mag = Math.min(1, Math.hypot(mx, my));
+    if (planted) u.speed *= Math.exp(-dt * 10);
     let want = 0, diff = 0;
     if (mag > 0.08) {
       const cy = Math.cos(aim.yaw), sy = Math.sin(aim.yaw);
@@ -624,7 +843,7 @@ export function createGame(ctx: PlayCtx): GameLike {
       const i = nearestMarker(u);
       const s = i >= 0 ? level.trench[i] : null;
       const nearM = s && Math.hypot(s.pos.x - u.root.position.x, s.pos.z - u.root.position.z) <= LEVEL.digRange;
-      if (nearM && s && (controls.down('special') || controls.down('grab'))) { level.dig(s.side, dt); u.speed *= Math.exp(-dt * 8); }
+      if (nearM && s && (controls.down('special') || controls.down('grab'))) { level.dig(s.side, dt); digT.BEHEMOTH = 0.3; u.speed *= Math.exp(-dt * 8); }
       else if (controls.hit('special')) special(u);
     } else if (controls.hit('special')) special(u);
   }
@@ -651,7 +870,12 @@ export function createGame(ctx: PlayCtx): GameLike {
     }
   }
   function resetAll(): void {
-    level.reset(); machines.reset(); ember.reset(); chimera.reset(); combine.reset(); hud.reset(); fxcam.reset(); shots.reset();
+    level.reset(); machines.reset(); ember.reset(); chimera.reset(); combine.reset(); hud.reset(); fxcam.reset(); weapons.reset();
+    ember.coreMax = FIGHT.coreMax; ember.coreHp = FIGHT.coreMax; INFO.coreHp = FIGHT.coreMax; INFO.coreMax = FIGHT.coreMax;
+    tow.on = false; tow.id = 0; tow.tension = 0; tow.footing = 1; tow.over = 0; tow.flying = 0; INFO.tow.on = false;
+    aspCannonCd = 0; drumCd = 0; strikeCd = 0; heldT = 0; chimGun = 0; for (const k in chimCd) chimCd[k] = 0;
+    for (const k in taught) delete taught[k];
+    for (const id of UNIT_ORDER) { lastFire[id] = -9; repairT[id] = 0; digT[id] = 0; INFO.squadFlash[id] = 0; INFO.squadWord[id] = 'MOVING'; }
     ctx.fx.reset('play'); ctx.director.release(); ctx.director.reset();
     winCard = false;
     link = 0; linkFull = false; damageTaken = 0; result = 'none'; struck = false; pulses = 0; shellT = 0;
@@ -678,6 +902,7 @@ export function createGame(ctx: PlayCtx): GameLike {
     events.emit('combine.call', { site: site.pos });
     events.emit('ui', { kind: 'ready' });
     keysTurned = 0;
+    for (let i = 0; i < UNIT_ORDER.length; i++) { callBlockT[i] = 0; callYieldT[i] = 0; callYieldTo[i] = -1; }
     computeCallPoses();
     for (const id of UNIT_ORDER) {
       const u = units[id], c = call[id];
@@ -720,7 +945,12 @@ export function createGame(ctx: PlayCtx): GameLike {
           const uj = units[UNIT_ORDER[j]];
           if (!uj.inVehicle || flying(uj.id)) continue;
           const pi = ui.root.position, pj = uj.root.position;
-          if (rectDepth(bodies[ui.id], pi.x, pi.z, ui.yaw, bodies[uj.id], pj.x, pj.z, uj.yaw, GUARD_PAD) <= 0) continue;
+          const depthNow = rectDepth(bodies[ui.id], pi.x, pi.z, ui.yaw, bodies[uj.id], pj.x, pj.z, uj.yaw, GUARD_PAD);
+          if (depthNow <= 0) continue;
+          // fight integrator (fix b): two machines that already touched when the call began (the fight's capsules let
+          // footprint corners meet) froze for the whole drive, since every move was undone. A move that does not
+          // deepen the overlap is allowed, so they come apart.
+          if (depthNow <= rectDepth(bodies[ui.id], callPrev[i].x, callPrev[i].z, callPrevYaw[i], bodies[uj.id], callPrev[j].x, callPrev[j].z, callPrevYaw[j], GUARD_PAD) + 1e-4) continue;
           any = true;
           const dx = pj.x - pi.x, dz = pj.z - pi.z, dl = Math.hypot(dx, dz) || 1;
           const appI = ((pi.x - callPrev[i].x) * dx + (pi.z - callPrev[i].z) * dz) / dl;
@@ -756,12 +986,57 @@ export function createGame(ctx: PlayCtx): GameLike {
       if (!any) break;
     }
   }
+  /** fight integrator 29 Nov (fix b): in cold runs two machines whose call routes cross (Kitsune and Aspidochelone side
+   *  by side east of the deck), or a machine whose route runs over a machine already parked (Ladon over the Phoenix's
+   *  spot), jammed in the footprint guard and never parked, so the build started at the deadline under the white flash.
+   *  Now a machine blocked for 0.25 s gives way: to a lower-numbered machine still driving it steps aside, perpendicular
+   *  to that machine's route; round a parked one it slides along its edge toward its own spot; for 0.7 s, then drives on. */
+  const callBlockT = UNIT_ORDER.map(() => 0), callYieldT = UNIT_ORDER.map(() => 0), callYieldTo = UNIT_ORDER.map(() => -1);
+  function callYield(i: number, dt: number): boolean {
+    const u = units[UNIT_ORDER[i]], p = u.root.position;
+    if (callYieldT[i] <= 0 && callBlockT[i] > 0.25) {
+      let best = -1, bd = Infinity;
+      for (let j = 0; j < UNIT_ORDER.length; j++) {
+        const o = units[UNIT_ORDER[j]];
+        if (j === i || !o.inVehicle || flying(o.id)) continue;
+        if (!call[o.id].parked && j > i) continue;
+        const d = Math.hypot(o.root.position.x - p.x, o.root.position.z - p.z) - bodies[o.id].reach - bodies[u.id].reach;
+        if (d < 4 && d < bd) { bd = d; best = j; }
+      }
+      if (best >= 0) { callYieldT[i] = 0.7; callYieldTo[i] = best; callBlockT[i] = 0; }
+    }
+    if (callYieldT[i] <= 0) return false;
+    callYieldT[i] -= dt;
+    const o = units[UNIT_ORDER[callYieldTo[i]]], oc = call[o.id], me = call[u.id];
+    let sx: number, sz: number;
+    if (oc.parked) {
+      let nx = p.x - o.root.position.x, nz = p.z - o.root.position.z;
+      const nl = Math.hypot(nx, nz) || 1; nx /= nl; nz /= nl;
+      sx = -nz; sz = nx;
+      if ((me.to.x - p.x) * sx + (me.to.z - p.z) * sz < 0) { sx = -sx; sz = -sz; }
+      sx += nx * 0.4; sz += nz * 0.4;
+      const l = Math.hypot(sx, sz) || 1; sx /= l; sz /= l;
+    } else {
+      let gx = oc.to.x - o.root.position.x, gz = oc.to.z - o.root.position.z;
+      const gl = Math.hypot(gx, gz) || 1; gx /= gl; gz /= gl;
+      sx = -gz; sz = gx;
+      if ((p.x - o.root.position.x) * sx + (p.z - o.root.position.z) * sz < 0) { sx = -sx; sz = -sz; }
+    }
+    u.speed = 10;
+    p.x += sx * 10 * dt; p.z += sz * 10 * dt;
+    // face along the side-step (a machine does not crab sideways)
+    const want = Math.atan2(sx, sz);
+    u.yaw = wrap(u.yaw + clamp(wrap(want - u.yaw), -3 * dt, 3 * dt));
+    return true;
+  }
   function callDrive(dt: number): void {
     const left = Math.max(0.6, CALL_PARK - phaseTime);
     for (let i = 0; i < UNIT_ORDER.length; i++) { callPrev[i].copy(units[UNIT_ORDER[i]].root.position); callPrevYaw[i] = units[UNIT_ORDER[i]].yaw; }
-    for (const id of UNIT_ORDER) {
+    for (let ui = 0; ui < UNIT_ORDER.length; ui++) {
+      const id = UNIT_ORDER[ui];
       const u = units[id], c = call[id], p = u.root.position;
       if (c.parked) { u.speed = 0; continue; }
+      if (id !== 'PHOENIX' && callYield(ui, dt)) continue;
       // next waypoint of the route; the last one is the start pose
       while (c.wp < c.path.length / 2 - 1 && Math.hypot(c.path[c.wp * 2] - p.x, c.path[c.wp * 2 + 1] - p.z) < 5) c.wp++;
       const last = c.wp >= c.path.length / 2 - 1;
@@ -782,7 +1057,11 @@ export function createGame(ctx: PlayCtx): GameLike {
         const want = wrap(travel + wrap(c.toYaw - travel) * blend);
         u.yaw = wrap(u.yaw + clamp(wrap(want - u.yaw), -3 * dt, 3 * dt));
         const g = level.groundY(p.x, p.z);
-        const alt = RULES.phoenixAlt * smooth(d / 18);
+        // fight integrator (fix b): it hovers over its spot while a ground machine is still driving past it (its spot is
+        // on Ladon's route from the east), then settles
+        let busy = false;
+        if (phaseTime < 2.6) for (const oid of UNIT_ORDER) { if (oid === 'PHOENIX' || call[oid].parked) continue; const q = units[oid].root.position; if (Math.hypot(q.x - c.to.x, q.z - c.to.z) < 22) busy = true; }
+        const alt = busy ? Math.max(RULES.phoenixAlt * 0.6, RULES.phoenixAlt * smooth(d / 18)) : RULES.phoenixAlt * smooth(d / 18);
         const curAlt = p.y - g;
         p.y = g + Math.max(alt, curAlt - 9 * dt); // never drops faster than 9 m/s
         u.speed = sp;
@@ -828,6 +1107,12 @@ export function createGame(ctx: PlayCtx): GameLike {
     }
     footprintGuard();
     for (const id of UNIT_ORDER) if (id !== 'PHOENIX') place(units[id]);
+    // blocked: barely moved this tick while not parked and not yet at its spot
+    for (let i = 0; i < UNIT_ORDER.length; i++) {
+      const id = UNIT_ORDER[i], c = call[id], p = units[id].root.position;
+      const moved = Math.hypot(p.x - callPrev[i].x, p.z - callPrev[i].z), far = Math.hypot(c.to.x - p.x, c.to.z - p.z);
+      if (!c.parked && far > 3 && moved < 0.05 && callYieldT[i] <= 0) callBlockT[i] += dt; else callBlockT[i] = Math.max(0, callBlockT[i] - dt);
+    }
   }
   function startBuild(): void {
     setPhase('build');
@@ -885,14 +1170,16 @@ export function createGame(ctx: PlayCtx): GameLike {
     for (const key of ctx.planInfo.gunKeys) {
       coverCd[key] = (coverCd[key] ?? 0) - dt;
       if (coverCd[key] > 0) continue;
-      const spec = COVER[key.split('#')[0]] ?? COVER_DEFAULT;
+      const fam = key.split('#')[0];
+      const spec = COVER[fam] ?? COVER_DEFAULT;
       if (!muzzleOf(key, v2, v3)) { coverCd[key] = 0.1; continue; }
       coverCd[key] = spec.gap;
       o1.set(v1.x + rng.gauss() * 1.2, v1.y + rng.gauss() * 0.8, v1.z + rng.gauss() * 1.2);
-      const s = shots.spawn(key, 1, v2, o1, spec.speed, spec.damage * mult, spec.lob);
-      s.perfect = INFO.perfectT > 0;
-      if (!up) { s.groundHit = true; s.ground.copy(v1); }
-      events.emit('combine.cover', { key, from: v2, to: o1, hit: true, amount: s.damage, perfect: s.perfect });
+      const unit = ownerOf(key), kind = COVER_KIND[fam] ?? 'gunpod';
+      aimIn.point = o1; aimIn.dir = null;
+      const o = fo0(); o.damage = spec.damage * mult; o.lock = kind === 'rocket' && up ? emberT : null;
+      weapons.fire(kind, v2, aimIn, COVER_OWNER[unit], o);
+      events.emit('combine.cover', { key, from: v2, to: o1, hit: true, amount: spec.damage * mult, perfect: INFO.perfectT > 0 });
     }
   }
   /** a gun module's world muzzle: the combine's answer, else the module's own muzzle point, else its box centre */
@@ -936,6 +1223,24 @@ export function createGame(ctx: PlayCtx): GameLike {
     fxcam.playWin(ember.corePos(v1));
   }
 
+  /** R7: one live word per machine for the squad rows, and a flash when it lands a hit */
+  function squadWords(dt: number): void {
+    for (const id of UNIT_ORDER) {
+      const u = units[id];
+      repairT[id] = Math.max(0, repairT[id] - dt); digT[id] = Math.max(0, digT[id] - dt);
+      INFO.squadFlash[id] = Math.max(0, INFO.squadFlash[id] - dt);
+      const w = u.disabled ? 'DOWN' : id === 'LADON' && tow.on ? 'HOOKED' : repairT[id] > 0 ? 'REPAIRING' : digT[id] > 0 ? 'DIGGING'
+        : time - lastFire[id] < 0.9 ? 'FIRING' : 'MOVING';
+      if (INFO.squadWord[id] !== w) { INFO.squadWord[id] = w; events.emit('squad.word', { id, word: w }); }
+    }
+  }
+  /** R8: teach each move the first time it matters, with WHY */
+  function teachTick(): void {
+    if (phase !== 'fight') return;
+    if (ember.exposed && ember.coreOpen > 0 && !taught.core) teach('core', 'CORE OPEN: only an open core takes real damage. Hit it now', 3.2);
+    else if (taught.core && ember.exposed && !tow.on && units.LADON.specialCd <= 0 && active !== 'LADON' && !taught.hookTip) teach('hookTip', "Ladon's hook (3) holds it up and keeps the core open longer", 3.2);
+    else if (level.trenchDone >= 1 && !taught.trench) teach('trench', 'Trench dug: it cannot burrow across that line. It trips on it and comes up staggered', 3.6);
+  }
   function vehiclePlay(dt: number): void {
     shellT = Math.max(0, shellT - dt);
     INFO.prepos = phase === 'fight' && link >= 0.8 && level.trenchDone >= 4;
@@ -947,6 +1252,10 @@ export function createGame(ctx: PlayCtx): GameLike {
       if (id === active) playerUnit(u, dt); else aiUnit(u, ai++, dt);
       hopTick(u, dt);
     }
+    aspCannonCd = Math.max(0, aspCannonCd - dt); drumCd = Math.max(0, drumCd - dt);
+    towTick(dt);
+    squadWords(dt);
+    teachTick();
     resolveContacts();
     for (const id of UNIT_ORDER) place(units[id]);
     let pick = -1;
@@ -963,6 +1272,29 @@ export function createGame(ctx: PlayCtx): GameLike {
     if (down >= RULES.loseDisabled) lose('Three machines are down.');
   }
 
+  /** CHIMERA's guns through the weapons module (gun pods, mortars, nine-tail salvo, chin lance; the tusk charge on fire
+   *  when the ram is picked). Each from its real gun module's muzzle where the combine can say, else the head. */
+  function chimeraShoot(head: THREE.Vector3): void {
+    const kind = CHIMERA_WEAPONS[chimeraWeapon];
+    if (kind === 'ram') { if (chimera.charge()) biteDone = false; return; }
+    const C = CHIMERA_ARMS[kind];
+    if (!C || chimCd[kind] > 0) return;
+    chimCd[kind] = C.gap;
+    const S = SIGHTS[kind];
+    let key = '';
+    if (kind === 'gunpod') { key = POD_KEYS[chimGun & 1]; chimGun++; chimera.fire(aim.point); }
+    else if (kind === 'mortar') { key = MORTAR_KEYS[chimGun & 1]; chimGun++; }
+    else if (kind === 'salvo') key = 'kit.tail#0';
+    else if (kind === 'lance') key = 'phx.gun#0';
+    v1.copy(aim.point);
+    if (!(key && combine.gunMuzzle && combine.gunMuzzle(key, m0, m1))) { m0.copy(head); m0.y += 1.5; }
+    aimIn.point = aim.point; aimIn.dir = null;
+    const o = fo0(); o.damage = C.damage; o.spread = Math.max(S.spread0, aim.spread);
+    if (kind === 'salvo') { o.lock = aim.lock.count >= 3 && ember.exposed ? emberT : null; o.up = UPV; aim.lock.count = 0; aim.lock.t = 0; }
+    if (kind === 'lance') m1.subVectors(aim.point, m0).normalize();
+    weapons.fire(kind, m0, kind === 'lance' ? m1 : aimIn, 'CHIMERA', o);
+    aim.spread = Math.min(S.spreadMax, aim.spread + S.spreadMax * 0.15);
+  }
   function chimeraPlay(dt: number): void {
     const head = chimera.headPos(v1);
     chimera.brace(controls.down('brace') || input.down('space'));
@@ -981,36 +1313,33 @@ export function createGame(ctx: PlayCtx): GameLike {
     // R9 / R11: next / prev weapon (the sight follows); every weapon fires where the sight points, at any distance
     const ws = (controls.hit('next') ? 1 : 0) - (controls.hit('prev') ? 1 : 0);
     if (ws !== 0) { chimeraWeapon = (chimeraWeapon + ws + CHIMERA_WEAPONS.length) % CHIMERA_WEAPONS.length; hud.message(SIGHTS[CHIMERA_WEAPONS[chimeraWeapon]].label.toUpperCase(), 0.8); }
-    if (controls.down('fire') && chimera.fire(aim.point)) {
-      const S = SIGHTS[aim.weapon || 'gunpod'];
-      aim.spread = Math.min(S.spreadMax, aim.spread + S.spreadMax * 0.15);
-      for (let i = 0; i < 2; i++) {
-        v3.set(head.x + (i ? 2.5 : -2.5), head.y + 1.5, head.z);
-        const sp = Math.max(S.spread0, aim.spread) * Math.min(400, v3.distanceTo(aim.point));
-        o1.set(aim.point.x + rng.gauss() * sp, aim.point.y + rng.gauss() * sp * 0.6, aim.point.z + rng.gauss() * sp);
-        shots.spawn('CHIMERA', 2, v3, o1, S.sight === 'ring' ? S.speed : 130, RULES.chimeraFireDamage / 2, S.sight === 'ring' ? S.gravity / 2 : 0);
-      }
-    }
+    for (const k in chimCd) chimCd[k] = Math.max(0, chimCd[k] - dt);
+    strikeCd = Math.max(0, strikeCd - dt); heldT = Math.max(0, heldT - dt);
+    if (controls.down('fire')) chimeraShoot(head);
     if ((controls.hit('special') || controls.hit('grab')) && chimera.charge()) biteDone = false;
     if (chimera.charging && !biteDone && ember.exposed && Math.hypot(ember.pos.x - head.x, ember.pos.z - head.z) <= RULES.biteRange) {
       biteDone = true;
-      ember.pin(3); ember.forceOpen(4);
-      dealToEmber('CHIMERA', RULES.biteDamage, head);
+      ember.pin(3); ember.forceOpen(4); heldT = 3;
+      dealToEmber('CHIMERA', RULES.biteDamage, head, 'body', 'ram');
       events.emit('chimera.pin', { at: head });
+      teach('bite', 'BITTEN: it is pinned and its core is open. Now the breaker strike', 2.5);
     }
     if (controls.hit('call')) {
+      // R8: the breaker strike is a finisher: core open AND held (bitten, pinned or toppled); a third of its core
       const reach = RULES.strikeReach * (1 + RULES.perfectReach * combine.perfects);
       ember.corePos(v2);
-      if (ember.coreOpen > 0 && head.distanceTo(v2) <= reach) {
+      const open = ember.coreOpen > 0 || (ember.toppled ?? 0) > 0, held = heldT > 0 || (ember.toppled ?? 0) > 0;
+      const why = !ember.exposed ? 'It is underground' : !open ? 'Core is shut: bite it open first' : !held ? 'Pin it first: charge in and bite' : strikeCd > 0 ? `Strike recharging ${strikeCd.toFixed(0)} s` : head.distanceTo(v2) > reach ? 'Too far: get the head on it' : '';
+      if (!why) {
         setPhase('strike');
         strikeAt = chimera.strike(v2);
         struck = false; pulses = 0;
         fxcam.playStrike(v2);
       } else {
-        const reason = ember.coreOpen > 0 ? 'too far' : 'core shut';
-        events.emit('strike.miss', { reason });
+        events.emit('strike.miss', { reason: why });
         events.emit('ui', { kind: 'buzz' });
-        hud.message(ember.coreOpen > 0 ? 'Not yet: get closer' : 'Not yet: the core is shut', 1.2);
+        hud.message(why, 1.4);
+        INFO.strikeWhy = why; INFO.strikeWhyT = 1.4;
       }
     }
     if (chimera.integrity <= 0) lose('CHIMERA has fallen.');
@@ -1051,7 +1380,7 @@ export function createGame(ctx: PlayCtx): GameLike {
       if (phase === 'lose') retry(); else api.goto('approach');
       return;
     }
-    INFO.hurtAge += dt; INFO.tapAge += dt; INFO.tellLeft = Math.max(0, INFO.tellLeft - dt);
+    INFO.hurtAge += dt; INFO.tapAge += dt; INFO.tellLeft = Math.max(0, INFO.tellLeft - dt); INFO.strikeWhyT = Math.max(0, INFO.strikeWhyT - dt);
     if (paused) { syncState(); return; }
     time += dt; phaseTime += dt;
     level.update(dt, time);
@@ -1116,9 +1445,14 @@ export function createGame(ctx: PlayCtx): GameLike {
         if (!struck && phaseTime >= strikeAt) {
           struck = true;
           events.emit('strike.hit', { at: ember.corePos(v1) });
-          ember.kill();
+          // R8: a finisher, not the win: it tears out a share of the core; the kill comes when the core is empty
+          damageCore(FIGHT.strikeShare * (ember.coreMax ?? FIGHT.coreMax));
+          strikeCd = FIGHT.strikeCd;
+          if ((ember.coreHp ?? 1) <= 0) { if (tow.on) { weapons.release(tow.id); tow.on = false; } ember.kill(); }
+          else hud.message(`BREAKER STRIKE: core ${Math.ceil(100 * (ember.coreHp ?? 0) / (ember.coreMax ?? FIGHT.coreMax))}% left`, 2);
         }
-        if (struck && phaseTime >= strikeAt + RULES.winHold) win();
+        if (struck && ember.state === 'dead' && phaseTime >= strikeAt + RULES.winHold) win();
+        else if (struck && ember.state !== 'dead' && phaseTime >= strikeAt + 0.8) { setPhase('chimera'); fxcam.chase(chimera.root, 'chimera'); }
         break;
       case 'win':
         if (winCard && phaseTime >= 2.5) { winCard = false; hud.card('FIRST KILL', winLines); }
@@ -1126,7 +1460,7 @@ export function createGame(ctx: PlayCtx): GameLike {
       case 'lose':
         break;
     }
-    shots.update(dt);
+    weapons.update(dt);
     machines.update(dt, time);
     if (phase !== 'start') ember.update(dt, time);
     syncState();
@@ -1151,8 +1485,8 @@ export function createGame(ctx: PlayCtx): GameLike {
       case 'start': return 'Enter: start';
       case 'approach': return 'Drive north to the deck (move, Q / E switch)';
       case 'fight':
-        if (link >= 1 && level.trenchDone >= 4) return callFar() ? 'Drive back to the deck to call CHIMERA' : 'Enter: call CHIMERA';
-        if (ember.exposed && ember.coreOpen > 0) return 'CORE OPEN: needs CHIMERA';
+        if (link >= 1 && level.trenchDone >= 4 && !INFO.noChimera) return callFar() ? 'Drive back to the deck to call CHIMERA' : 'Enter: call CHIMERA';
+        if (ember.exposed && coreOpenNow()) return 'CORE OPEN: hit it now';
         if (level.trenchDone < 4) return `Fight to fill LINK. Behemoth digs the trench (${level.trenchDone}/4): hold special at a marker`;
         return 'Fight to fill LINK (aim and fire, special)';
       case 'call': return 'CHIMERA: turning keys';
@@ -1160,9 +1494,10 @@ export function createGame(ctx: PlayCtx): GameLike {
       case 'chimera': {
         ember.corePos(v3);
         const reach = RULES.strikeReach * (1 + RULES.perfectReach * combine.perfects);
-        if (ember.coreOpen > 0 && chimera.headPos(v2).distanceTo(v3) <= reach) return 'ENTER: BREAKER STRIKE';
-        if (ember.coreOpen > 0) return 'Core open: close in!';
-        return 'Walk, aim and fire, charge (the bite opens the core), brace';
+        const open = ember.coreOpen > 0 || (ember.toppled ?? 0) > 0, held = heldT > 0 || (ember.toppled ?? 0) > 0;
+        if (open && held && strikeCd <= 0 && chimera.headPos(v2).distanceTo(v3) <= reach) return 'ENTER: BREAKER STRIKE';
+        if (open) return 'Core open: pin it and strike, or fire!';
+        return 'Walk, aim and fire, charge (the bite pins it and opens the core), brace';
       }
       case 'strike': return '';
       case 'win': return '';
@@ -1170,7 +1505,11 @@ export function createGame(ctx: PlayCtx): GameLike {
     }
   }
   /** the objective line and the one-line hint (always says what to do next) */
+  let objTick = 0, objPhase: Phase | '' = '';
   function objective(): void {
+    // fight integrator (fix c): the hint strings are rebuilt ten times a second (and on a phase change), not every tick
+    if (++objTick < 6 && phase === objPhase) return;
+    objTick = 0; objPhase = phase;
     const u = units[active];
     const K = (a: PromptAction): string => keyName(a, controls.device);
     let o = '', h = '';
@@ -1178,12 +1517,13 @@ export function createGame(ctx: PlayCtx): GameLike {
       case 'start': o = 'Briefing'; h = 'Press Enter to deploy'; break;
       case 'approach': o = 'Reach the rail yard deck'; h = 'Drive north with W. The squad follows you'; break;
       case 'fight': {
-        if (link >= 1 && level.trenchDone >= 4) { o = 'CALL CHIMERA'; h = callFar() ? `Too far out: bring ${active} back within ${CALL_FAR} m of the deck` : `Press ${controls.device === 'pad' ? 'and hold Y' : 'Enter'}: the five machines combine on the deck`; break; }
-        o = `Fill LINK ${Math.floor(link * 100)}%  |  Trench ${level.trenchDone}/4`;
+        if (link >= 1 && level.trenchDone >= 4 && !INFO.noChimera && !(ember.exposed && coreOpenNow())) { o = 'CALL CHIMERA (or finish it with the squad)'; h = callFar() ? `Too far out: bring ${active} back within ${CALL_FAR} m of the deck` : `Press ${controls.device === 'pad' ? 'and hold Y' : 'Enter'}: the five machines combine on the deck`; break; }
+        o = `Kill the Ridgeback  |  LINK ${Math.floor(link * 100)}%  |  Trench ${level.trenchDone}/4`;
         if (u.disabled) h = `Your machine is down: switch with ${K('switch')} (Phoenix repairs with ${K('special')})`;
         else if (ember.state === 'tell' && Math.hypot(ember.target.x - u.root.position.x, ember.target.z - u.root.position.z) < RULES.tellFlee + 6) h = `The ground is bulging under you: drive away or hop (${K('hop')})`;
         else if (ember.state === 'slam' && Math.hypot(ember.pos.x - u.root.position.x, ember.pos.z - u.root.position.z) < RULES.slamFlee) h = `Spine plates up: back off or hop (${K('hop')})`;
-        else if (ember.exposed && ember.coreOpen > 0) h = `Core open: put the sight on it and fire (${K('fire')}) for double LINK`;
+        else if (active === 'LADON' && tow.on) h = tow.braced ? 'Stabilisers down: grip, no steering. Release brace to tow' : `Back away to pull, sideways or across the trench to topple. ${K('brace')} stabilisers, ${K('special')} let go`;
+        else if (ember.exposed && coreOpenNow()) h = `Core open: put the sight on the core and fire (${K('fire')}): this is when it gets hurt`;
         else if (ember.exposed) h = `It is up: aim with the sight, ${K('fire')} fire, ${K('special')} ${KEY_NAMES[active].k}`;
         else if (link >= 1) h = `LINK full. Behemoth is digging: help it, or hold ${K('special')} at a marker`;
         else if (INFO.prepos) h = 'Squad moving to the deck. Keep firing to finish LINK';
@@ -1198,7 +1538,7 @@ export function createGame(ctx: PlayCtx): GameLike {
         else h = `Hold ${K('fire')}: every gun fires at the Ridgeback`;
         break;
       }
-      case 'chimera': o = 'Crack the core'; h = ember.coreOpen > 0 ? `Core open: get the head within reach, then ${K('call')}` : ember.exposed ? `Charge it with ${K('special')}: the bite opens the core` : ember.state === 'tell' ? `It is coming up: brace (${K('brace')}) or move` : `It is burrowing: brace with ${K('brace')} when the ground bulges`; break;
+      case 'chimera': o = `Crack the core  |  ${Math.ceil(100 * (ember.coreHp ?? 0) / (ember.coreMax ?? FIGHT.coreMax))}%`; h = ember.coreOpen > 0 ? (heldT > 0 ? `Pinned with the core open: ${K('call')} breaker strike` : `Core open: bite to pin it (${K('special')}), then ${K('call')}`) : ember.exposed ? `Charge it with ${K('special')}: the bite opens the core` : ember.state === 'tell' ? `It is coming up: brace (${K('brace')}) or move` : `It is burrowing: brace with ${K('brace')} when the ground bulges`; break;
       case 'strike': o = 'BREAKER STRIKE'; h = ''; break;
       case 'win': o = 'Ridgeback destroyed'; h = winCard ? 'R: play again' : ''; break;
       case 'lose': o = 'The line broke'; h = ''; break;

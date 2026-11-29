@@ -34,8 +34,19 @@
   `__play.keys` still drives everything. A fake pad: override `navigator.getGamepads` in an `--eval` (see
   `.work/round2/controls/pad.js`).
 
+## Fight (round 2, fight integrator, 29 Nov: R5 R7 R8 R12 R14)
+- Every vehicle shot, the build's covering fire and CHIMERA's guns go through `src/play/weapons` (game/index.ts `pull`,
+  `special`, `coverFire`, `chimeraShoot`); damage, LINK, core and footing come from `weapon.hit` (core / plate / body /
+  ground). fxcam draws no tracers any more (sounds only). Hit-stop freezes whole ticks (main.ts, `cam.hitstop`).
+- Core health `FIGHT.coreMax` 5600 (game/rules.ts). Hits reach the core only while it is open (breach, slam, taut hook
+  x0.55, stagger / trench trip, toppled): core x1, body x0.4, plate x0.15; CHIMERA x3.5. Dies at 0 by any means.
+- Breaker strike: core open AND held (bite 3 s or toppled), 35 % of core, 10 s cooldown, says why when refused.
+- Ladon's hook lodges and stays; tension meter (slack < 0.22, snap > 1 for 1.1 s), footing meter; sideways pull, fire,
+  a dug trench line and digging take footing; at 0 it topples for 8 s (core open). Brace = stabilisers. Special = let go.
+- A dug trench segment blocks burrowing across its line: forced up there, it trips (2.6 s stagger, core open).
+
 ## URL flags
-`manual=1` (no rAF loop), `w`, `h`, `dpr`, `phase=<start|approach|fight|ready|build|chimera|win|lose>`, `bot=1`,
+`nochimera=1` (the bot never calls CHIMERA; also `__gameInfo.noChimera = true`), `manual=1` (no rAF loop), `w`, `h`, `dpr`, `phase=<start|approach|fight|ready|build|chimera|win|lose>`, `bot=1`,
 `seed=<text>`, `cam=wide` (one fixed three-quarter camera for the call and build), `blockout=1` (code-built machines).
 
 ## Test API (`window.__play`)

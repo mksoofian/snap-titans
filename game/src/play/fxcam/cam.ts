@@ -19,14 +19,17 @@ type Mode = 'chase' | 'call' | 'build' | 'strike' | 'breach' | 'win';
 /** round 2 (R6): over-the-shoulder chase per machine. back / up: orbit distance and lift (m); side: shoulder offset to
  *  the right (m) so the machine never hides its own shots; look: pivot height above the root (m); pitch: resting pitch
  *  (rad, the sight lands on the ground ahead). The helicopter sits higher with a steeper rest pitch; the submarine wider. */
-interface ChaseSpec { back: number; up: number; side: number; look: number; fov: number; pitch: number }
+/** fight integrator 29 Nov (fix a): the camera orbits the MACHINE so it always sits in the lower third, a little left of
+ *  the sight, whatever the aim pitch: mid = the body's centre height above the root (m), alpha = how far below the sight
+ *  (rad) it sits on screen. back = distance to it, side = shoulder offset to the right (the shots fly past on the right). */
+interface ChaseSpec { back: number; up: number; side: number; look: number; fov: number; pitch: number; mid: number; alpha: number }
 const CHASE: Record<MachineId | 'CHIMERA', ChaseSpec> = {
-  KITSUNE: { back: 15, up: 3.4, side: 4.2, look: 3.6, fov: 60, pitch: -0.1 },
-  BEHEMOTH: { back: 18, up: 4.4, side: 5.8, look: 4.8, fov: 58, pitch: -0.1 },
-  LADON: { back: 18, up: 4.8, side: 5.8, look: 5, fov: 58, pitch: -0.1 },
-  PHOENIX: { back: 18, up: 3.5, side: 4.8, look: 1.2, fov: 60, pitch: -0.2 },
-  ASPIDOCHELONE: { back: 24, up: 7.2, side: 7.4, look: 6.6, fov: 60, pitch: -0.12 },
-  CHIMERA: { back: 40, up: 6, side: 10, look: 9, fov: 58, pitch: -0.08 },
+  KITSUNE: { back: 12.5, up: 3.4, side: 3.2, look: 3.6, fov: 60, pitch: -0.1, mid: 1.5, alpha: 0.2 },
+  BEHEMOTH: { back: 16, up: 4.4, side: 4.2, look: 4.8, fov: 58, pitch: -0.1, mid: 2.4, alpha: 0.2 },
+  LADON: { back: 16, up: 4.8, side: 4.2, look: 5, fov: 58, pitch: -0.1, mid: 2.4, alpha: 0.2 },
+  PHOENIX: { back: 19, up: 3.5, side: 6, look: 1.2, fov: 60, pitch: -0.2, mid: 1.8, alpha: 0.27 },
+  ASPIDOCHELONE: { back: 19, up: 7.2, side: 5, look: 6.6, fov: 60, pitch: -0.12, mid: 2.8, alpha: 0.19 },
+  CHIMERA: { back: 36, up: 6, side: 8, look: 9, fov: 58, pitch: -0.08, mid: 7, alpha: 0.17 },
 };
 const FAR = [1, 1.45];
 const PITCH_MIN = -1.05, PITCH_MAX = 0.42;
@@ -319,13 +322,15 @@ export class PlayCam {
     this.fireK += ((firing ? 1 : 0) - this.fireK) * (1 - Math.exp(-dt * 4));
     const up = em.exposed && em.state !== 'dead' && Math.hypot(em.pos.x - tp.x, em.pos.z - tp.z) < 170;
     this.surfK += ((up ? 1 : 0) - this.surfK) * (1 - Math.exp(-dt * 1.5));
-    const pull = (1 + 0.14 * this.fireK + 0.16 * this.surfK + this.lockK) * (1 + 0.12 * sk);
-    const back = S.back * far * pull, lift = S.up * far * (1 + 0.1 * this.surfK + 0.15 * this.lockK);
+    const pull = Math.min(1.3, (1 + 0.1 * this.fireK + 0.1 * this.surfK + 0.6 * this.lockK) * (1 + 0.08 * sk));
+    const back = S.back * far * pull;
     const sy = Math.sin(this.camYaw), cy = Math.cos(this.camYaw), sp = Math.sin(this.camPitch), cp = Math.cos(this.camPitch);
     const F = this.fwd.set(sy * cp, sp, cy * cp);
-    const px = this.pivot.x, py = this.pivot.y + S.look, pz = this.pivot.z;
-    // right of the camera = (-cos yaw, 0, sin yaw)
-    P.set(px - F.x * back - cy * S.side * far, py - F.y * back + lift, pz - F.z * back + sy * S.side * far);
+    const px = this.pivot.x, py = this.pivot.y + S.mid, pz = this.pivot.z;
+    // the line from the camera to the machine is the sight line turned down by alpha: the machine stays at the same
+    // screen spot (lower third) at any pitch; right of the camera = (-cos yaw, 0, sin yaw)
+    const pd = Math.max(-1.2, this.camPitch - S.alpha), cd = Math.cos(pd), sd = Math.sin(pd);
+    P.set(px - sy * cd * back - cy * S.side * far, py - sd * back, pz - cy * cd * back + sy * S.side * far);
     // lean: rise a touch during a nearby tell
     this.leanT = Math.max(0, this.leanT - dt);
     const want = this.leanT > 0 && this.leanAt.distanceToSquared(tp) < 160 * 160 ? 1 : 0;

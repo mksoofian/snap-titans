@@ -10,6 +10,7 @@
  */
 import * as THREE from 'three';
 import type { MachineId, PlayCtx, SightKind, WeaponKind } from '../types';
+import { WEAPON_SPECS as W } from '../weapons/specs';
 
 export interface SightSpec {
   sight: SightKind;
@@ -24,19 +25,21 @@ export interface SightSpec {
   spreadMax: number;
   label: string;
 }
+/** fight integrator 29 Nov: muzzle speed, gravity and cable reach come from the weapons module (one source of truth:
+ *  src/play/weapons/specs.ts); rockets accelerate, so their sight speed is the average over a 100 m flight */
 export const SIGHTS: Record<WeaponKind, SightSpec> = {
-  autocannon: { sight: 'cross', speed: 150, gravity: 0, reach: 0, spread0: 0.008, spreadMax: 0.04, label: 'roof gun' },
-  chin: { sight: 'cross', speed: 170, gravity: 0, reach: 0, spread0: 0.01, spreadMax: 0.045, label: 'chin gun' },
-  gunpod: { sight: 'cross', speed: 130, gravity: 0, reach: 0, spread0: 0.012, spreadMax: 0.05, label: 'gun pods' },
-  lance: { sight: 'cross', speed: 260, gravity: 0, reach: 0, spread0: 0.004, spreadMax: 0.012, label: 'chin lance' },
-  rocket: { sight: 'lockbox', speed: 80, gravity: 0, reach: 0, spread0: 0.02, spreadMax: 0.02, label: 'rocket' },
-  salvo: { sight: 'lockbox', speed: 80, gravity: 0, reach: 0, spread0: 0.02, spreadMax: 0.02, label: 'tail salvo' },
-  mortar: { sight: 'ring', speed: 60, gravity: 36, reach: 0, spread0: 0.02, spreadMax: 0.05, label: 'mortars' },
-  drum: { sight: 'ring', speed: 34, gravity: 24, reach: 0, spread0: 0.02, spreadMax: 0.04, label: 'drums' },
-  bowcannon: { sight: 'ladder', speed: 110, gravity: 6, reach: 0, spread0: 0.01, spreadMax: 0.03, label: 'bow cannon' },
-  hook: { sight: 'line', speed: 90, gravity: 0, reach: 40, spread0: 0, spreadMax: 0, label: 'hook' },
-  crusher: { sight: 'arc', speed: 90, gravity: 0, reach: 26, spread0: 0, spreadMax: 0, label: 'crusher' },
-  ram: { sight: 'arc', speed: 0, gravity: 0, reach: 22, spread0: 0, spreadMax: 0, label: 'ram' },
+  autocannon: { sight: 'cross', speed: W.autocannon.speed, gravity: W.autocannon.gravity, reach: 0, spread0: 0.008, spreadMax: 0.04, label: 'roof gun' },
+  chin: { sight: 'cross', speed: W.chin.speed, gravity: W.chin.gravity, reach: 0, spread0: 0.01, spreadMax: 0.045, label: 'chin gun' },
+  gunpod: { sight: 'cross', speed: W.gunpod.speed, gravity: W.gunpod.gravity, reach: 0, spread0: 0.012, spreadMax: 0.05, label: 'gun pods' },
+  lance: { sight: 'cross', speed: 3000, gravity: 0, reach: W.lance.reach, spread0: 0.004, spreadMax: 0.012, label: 'chin lance' },
+  rocket: { sight: 'lockbox', speed: 110, gravity: 0, reach: 0, spread0: 0.02, spreadMax: 0.02, label: 'rocket' },
+  salvo: { sight: 'lockbox', speed: 110, gravity: 0, reach: 0, spread0: 0.02, spreadMax: 0.02, label: 'tail salvo' },
+  mortar: { sight: 'ring', speed: W.mortar.speed, gravity: W.mortar.gravity, reach: 0, spread0: 0.02, spreadMax: 0.05, label: 'mortars' },
+  drum: { sight: 'ring', speed: W.drum.speed, gravity: W.drum.gravity, reach: 0, spread0: 0.02, spreadMax: 0.04, label: 'drums' },
+  bowcannon: { sight: 'ladder', speed: W.bowcannon.speed, gravity: W.bowcannon.gravity, reach: 0, spread0: 0.01, spreadMax: 0.03, label: 'bow cannon' },
+  hook: { sight: 'line', speed: W.hook.speed, gravity: W.hook.gravity, reach: W.hook.reach, spread0: 0, spreadMax: 0, label: 'hook' },
+  crusher: { sight: 'arc', speed: 0, gravity: 0, reach: 14, spread0: 0, spreadMax: 0, label: 'crusher' },
+  ram: { sight: 'arc', speed: 0, gravity: 0, reach: 16, spread0: 0, spreadMax: 0, label: 'ram' },
   drones: { sight: 'none', speed: 0, gravity: 0, reach: 60, spread0: 0, spreadMax: 0, label: 'drones' },
 };
 /** each machine's [fire, special] weapon ('' = the special is not a weapon) */
@@ -73,8 +76,17 @@ export function createSights(ctx: PlayCtx, parent: HTMLElement): Sights {
     g.lineWidth = (width + 2) * u; g.strokeStyle = SHADOW; g.stroke();
     g.lineWidth = width * u; g.strokeStyle = color; g.stroke();
   }
+  /** fight integrator: font strings built once per pixel size (no string per label per frame) */
+  const fonts: string[] = [];
+  function fontOf(px: number): string {
+    return fonts[px] ?? (fonts[px] = `600 ${px}px "DIN Alternate","Bahnschrift","Roboto Condensed","Arial Narrow",system-ui,sans-serif`);
+  }
+  /** cached label strings keyed by an id and an integer state (built only when the state changes) */
+  const lblKey: Record<string, number> = {}, lblTxt: Record<string, string> = {};
+  /** true when the label `id` must be rebuilt for state `key` (the caller then writes lblTxt[id]) */
+  function stale(id: string, key: number): boolean { if (lblKey[id] === key && lblTxt[id] !== undefined) return false; lblKey[id] = key; return true; }
   function label(s: string, x: number, y: number, color = ICE, align: CanvasTextAlign = 'left', size = 11): void {
-    g.font = `600 ${Math.round(size * u)}px "DIN Alternate","Bahnschrift","Roboto Condensed","Arial Narrow",system-ui,sans-serif`;
+    g.font = fontOf(Math.round(size * u));
     g.textAlign = align; g.textBaseline = 'middle';
     g.lineWidth = 3 * u; g.strokeStyle = SHADOW; g.strokeText(s, x, y);
     g.fillStyle = color; g.fillText(s, x, y);
@@ -92,7 +104,9 @@ export function createSights(ctx: PlayCtx, parent: HTMLElement): Sights {
     const r = Math.round(ctx.aim!.range);
     if (r !== lastRange) { lastRange = r; rangeTxt = `${r} m`; }
     const h = ctx.aim!.hit;
-    label(h === 'core' ? `CORE ${rangeTxt}` : h === 'plate' ? `PLATE ${rangeTxt}` : rangeTxt, x, y, h === 'core' ? CORE : h === 'ground' || h === 'nothing' ? DIMC : ICE);
+    const hk = h === 'core' ? 1 : h === 'plate' ? 2 : 0;
+    if (hk !== 0 && stale('rng', r * 4 + hk)) lblTxt.rng = `${hk === 1 ? 'CORE' : 'PLATE'} ${rangeTxt}`;
+    label(hk === 0 ? rangeTxt : lblTxt.rng, x, y, h === 'core' ? CORE : h === 'ground' || h === 'nothing' ? DIMC : ICE);
   }
 
   // --------------------------------------------------------------------------- sights
@@ -216,7 +230,7 @@ export function createSights(ctx: PlayCtx, parent: HTMLElement): Sights {
     stroke(A.holds ? ICE : DIMC, A.holds ? 2 : 1.3);
     g.setLineDash([]);
     g.beginPath(); g.arc(v.x, v.y, (A.holds ? 6 : 4) * u, 0, Math.PI * 2); stroke(A.holds ? ICE : DIMC, 1.5);
-    label(A.holds ? 'HOOK HOLDS' : d > A.reach ? `OUT OF CABLE ${Math.round(A.reach)} m` : 'NO GRIP', v.x + 10 * u, v.y - 8 * u, A.holds ? ICE : DIMC, 'left', 10);
+    label(A.holds ? 'HOOK HOLDS' : d > A.reach ? (stale('cable', Math.round(A.reach)) ? (lblTxt.cable = `OUT OF CABLE ${Math.round(A.reach)} m`) : lblTxt.cable) : 'NO GRIP', v.x + 10 * u, v.y - 8 * u, A.holds ? ICE : DIMC, 'left', 10);
   }
   function meleeArc(kind: WeaponKind, primary: boolean): void {
     const S = SIGHTS[kind];
@@ -244,7 +258,8 @@ export function createSights(ctx: PlayCtx, parent: HTMLElement): Sights {
     stroke(inReach ? ICE : primary ? STEEL : DIMC, inReach ? 2.4 : 1.4);
     if (primary) {
       g.beginPath(); g.arc(cx, cy, 3 * u, 0, Math.PI * 2); stroke(DIMC, 1.2);
-      label(inReach ? `${S.label.toUpperCase()}: IN REACH` : `${S.label.toUpperCase()} REACH ${S.reach} m`, cx, cy + 40 * u, inReach ? ICE : DIMC, 'center', 10);
+      if (stale(kind, inReach ? 1 : 0)) lblTxt[kind] = inReach ? `${S.label.toUpperCase()}: IN REACH` : `${S.label.toUpperCase()} REACH ${S.reach} m`;
+      label(lblTxt[kind], cx, cy + 40 * u, inReach ? ICE : DIMC, 'center', 10);
     }
   }
   function drawSight(kind: SightKind, weapon: WeaponKind | '', primary: boolean): void {

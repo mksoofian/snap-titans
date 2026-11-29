@@ -139,7 +139,19 @@ async function boot(): Promise<void> {
   size();
   addEventListener('resize', size);
 
+  // fight integrator (R14): hit-stop freezes the sim for WHOLE ticks (deterministic): a 'cam.hitstop' request of n
+  // frames skips the next n game / fx updates (camera, HUD and render go on); held input is kept for the next live tick
+  let freeze = 0;
+  events.on('cam.hitstop', (e) => { freeze = Math.min(6, Math.max(freeze, Math.round(e.frames))); });
   function tick(step: number = STEP): void {
+    if (freeze > 0 && step === STEP) {
+      freeze--;
+      ctx.hud.update(0);
+      ctx.fxcam.update(step);
+      ctx.hud.late?.(0);
+      audio.update(step);
+      return;
+    }
     const k = director.update(step);
     const dt = step * k;
     ctx.time += dt;

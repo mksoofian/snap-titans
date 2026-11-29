@@ -25,8 +25,8 @@ import { noise1 } from '../../core/rng';
 import { buildRidgeback, GLOW, PIV } from './model';
 
 export const RIDGEBACK = {
-  burrowSpeed: 12, tell: 1.6, breachRadius: 14, breachDamage: 35, coreOpen: 4,
-  surfaceMin: 8, surfaceMax: 14, slamRange: 20, slamWindup: 1.4, slamDamage: 30, slamRadius: 8, slamGap: 3,
+  burrowSpeed: 12, tell: 1.6, breachRadius: 15, breachDamage: 42, coreOpen: 4,
+  surfaceMin: 8, surfaceMax: 14, slamRange: 24, slamWindup: 1.4, slamDamage: 40, slamRadius: 10, slamGap: 3,
   dive: 2, fastDive: 0.7, cool: 2, burrowCold: 8, burrowHot: 4, under: -18,
   walk: 2, turn: 0.4,
   /** body half length + margin: the body centre keeps this far beyond the site ring (R2) */
@@ -40,6 +40,8 @@ export const RIDGEBACK = {
 } as const;
 
 const N_CRACK = 72, N_SPOKE = 14, N_DEBRIS = 200;
+/** fight integrator 29 Nov (R8): core health; the game applies damage and tunes it (game/rules.ts FIGHT.coreMax) */
+export const CORE_MAX = 5600;
 const DEAD_DRAIN = 1.6, DEAD_CRUMBLE = 1.9;
 
 export function createEmber(ctx: PlayCtx): EmberLike {
@@ -112,6 +114,8 @@ export function createEmber(ctx: PlayCtx): EmberLike {
   let core = 0, coreAnim = 0, pinT = 0, surfaceDur = 10, surfClock = 0, slamCd = 0, burrowDur = 8, tremorT = 0, heatBand = 0, modeClock = 0;
   let diveDur: number = RIDGEBACK.dive, firstChimera = true, buildStep = 0, cancelled = false, tellHits = 0, staggerT = 0, slamSide = 1, slamAfter = 99;
   let walkPhase = 0, walkAmt = 0, feedAmt = 0, deadT = 0, crumbled = false, clock = 0, heatVis = 0, lastSlamDmg = 0;
+  /** fight integrator 29 Nov (R8, R12, R14): cable hold, topple, flinch spring, trench trip */
+  let holdT = 0, toppleT = 0, toppleSide = 1, toppleAnim = 0, flinchRoll = 0, flinchYaw = 0, tripNext = false, tripped = false;
   const pos = new THREE.Vector3(), target = new THREE.Vector3(), slamAt = new THREE.Vector3(), site = new THREE.Vector3();
   const hurt: Record<string, number> = {};
 
@@ -190,6 +194,39 @@ export function createEmber(ctx: PlayCtx): EmberLike {
     get coreOpen() { return core; },
     get exposed() { return state === 'breach' || state === 'surface' || state === 'slam' || state === 'dive'; },
     get target() { return target; },
+    bodyFrame: rig.pose,
+    coreHp: CORE_MAX, coreMax: CORE_MAX,
+    get toppled() { return toppleT; },
+    get staggered() { return staggerT; },
+    get tripped() { return tripped; },
+    flinch(side, k) {
+      if (state === 'dead' || !api.exposed) return;
+      flinchRoll = Math.max(-0.22, Math.min(0.22, flinchRoll + side * 0.09 * k));
+      flinchYaw = Math.max(-0.12, Math.min(0.12, flinchYaw + side * 0.05 * k));
+    },
+    hold(seconds) {
+      holdT = Math.max(holdT, seconds);
+      // a dive that has just begun is stopped: it heaves back up onto its legs
+      if (state === 'dive' && st < 0.9 && mode === 'hunt') { setState('surface'); surfClock = 0; surfaceDur = 2; }
+    },
+    tow(dx, dz, dyaw) {
+      if (!(state === 'surface' || state === 'slam' || state === 'breach')) return false;
+      const nx = pos.x + dx, nz = pos.z + dz;
+      api.yaw += dyaw;
+      if (ctx.level.isHard(nx, nz)) return false;
+      pos.x = nx; pos.z = nz;
+      walkAmt = Math.max(walkAmt, Math.min(1, Math.hypot(dx, dz) * 30));
+      return true;
+    },
+    topple(seconds, side) {
+      if (state === 'dead' || !api.exposed || toppleT > 0) return;
+      if (state === 'slam') { setState('surface'); slamCd = RIDGEBACK.slamGap; }
+      if (state === 'dive' || state === 'breach') { setState('surface'); surfClock = 0; }
+      toppleT = seconds; toppleSide = side >= 0 ? 1 : -1;
+      surfaceDur = Math.max(surfaceDur, surfClock + seconds + 2);
+      openCore(seconds + 1);
+      ctx.events.emit('ember.topple', { at: pos, seconds, side: toppleSide });
+    },
     corePos(out) {
       root.updateMatrixWorld();
       return out.copy(coreLocal).applyMatrix4(rig.pose.matrixWorld);
@@ -246,6 +283,9 @@ export function createEmber(ctx: PlayCtx): EmberLike {
       if (band !== heatBand) { heatBand = band; ctx.events.emit('ember.heat', { heat: api.heat, band }); }
       for (const k in hurt) hurt[k] *= Math.exp(-dt / 30);
       if (core > 0) { core -= dt; if (core <= 0) { core = 0.0001; shutCore(); } }
+      holdT = Math.max(0, holdT - dt);
+      if (toppleT > 0) { toppleT = Math.max(0, toppleT - dt); if (toppleT > 0 && core < toppleT) core = toppleT; }
+      flinchRoll *= Math.exp(-dt * 7); flinchYaw *= Math.exp(-dt * 7);
       pinT = Math.max(0, pinT - dt);
       slamCd = Math.max(0, slamCd - dt);
       slamAfter += dt;
@@ -258,6 +298,7 @@ export function createEmber(ctx: PlayCtx): EmberLike {
       pose(dt);
     },
     reset() {
+      holdT = 0; toppleT = 0; toppleAnim = 0; flinchRoll = 0; flinchYaw = 0; tripNext = false; tripped = false; api.coreHp = api.coreMax ?? CORE_MAX;
       state = 'burrow'; st = 0; mode = 'hunt'; core = 0; coreAnim = 0; pinT = 0; slamCd = 0; api.heat = 0; heatBand = 0; firstChimera = true;
       cancelled = false; staggerT = 0; slamAfter = 99; deadT = 0; crumbled = false; heatVis = 0; diveDur = RIDGEBACK.dive; walkAmt = 0; feedAmt = 0;
       for (const k in hurt) delete hurt[k];
@@ -297,7 +338,7 @@ export function createEmber(ctx: PlayCtx): EmberLike {
         if (mode === 'chimera') { target.copy(ctx.chimera.pos); target.y = 0; ctx.level.clampToArena(outOfHard(target)); }
         if (guardOn()) outOfSite(target);
         const arrived = burrowMove(target, RIDGEBACK.burrowSpeed * dt);
-        if ((arrived && st >= burrowDur) || forcedUp) { forcedUp = false; target.set(pos.x, 0, pos.z); startTell(); }
+        if ((arrived && st >= burrowDur) || forcedUp) { forcedUp = false; tripNext = trenchBlocked; trenchBlocked = false; target.set(pos.x, 0, pos.z); startTell(); }
         break;
       }
       case 'tell':
@@ -309,10 +350,10 @@ export function createEmber(ctx: PlayCtx): EmberLike {
       case 'surface': {
         surfClock += dt;
         walkAmt = 0; feedAmt = Math.max(0, feedAmt - dt);
-        if (staggerT > 0) break;
-        if (slamCd <= 0 && pinT <= 0 && nearestVictim(slamAt)) startSlam();
-        else if (surfClock >= surfaceDur && pinT <= 0) { diveDur = RIDGEBACK.dive; setState('dive'); }
-        else if (pinT <= 0) {
+        if (staggerT > 0 || toppleT > 0) break;
+        if (slamCd <= 0 && pinT <= 0 && holdT <= 0 && nearestVictim(slamAt)) startSlam();
+        else if (surfClock >= surfaceDur && pinT <= 0 && holdT <= 0) { diveDur = RIDGEBACK.dive; setState('dive'); }
+        else if (pinT <= 0 && holdT <= 0) {
           if (nearestVictim(tmp, 60)) turnToward(tmp, dt * RIDGEBACK.turn);
           else if (mode === 'hunt' && nearestWagon(tmp, 40)) feedOn(tmp, dt);
         }
@@ -333,7 +374,21 @@ export function createEmber(ctx: PlayCtx): EmberLike {
         break;
     }
   }
-  let forcedUp = false;
+  let forcedUp = false, trenchBlocked = false;
+  /** a move from (ax, az) to (bx, bz) crosses (or runs within 4 m along) a dug trench segment's line */
+  function crossesDugTrench(ax: number, az: number, bx: number, bz: number): boolean {
+    const L = LEVEL.trenchLine, T = ctx.level.trench;
+    for (let i = 0; i < T.length; i++) {
+      const sg = T[i];
+      if (!sg.done) continue;
+      const ns = sg.side === 'N' || sg.side === 'S';
+      const lineC = ns ? (sg.side === 'N' ? L : -L) : (sg.side === 'E' ? L : -L);
+      const a = ns ? az : ax, b = ns ? bz : bx, oa = ns ? ax : az, ob = ns ? bx : bz;
+      if (Math.abs((oa + ob) * 0.5) > L + 6) continue;
+      if ((a - lineC) * (b - lineC) <= 0 || Math.abs(b - lineC) < 4) return true;
+    }
+    return false;
+  }
   function startTell(): void {
     setState('tell');
     ctx.events.emit('ember.tell', { kind: 'breach', at: target, seconds: RIDGEBACK.tell });
@@ -355,6 +410,8 @@ export function createEmber(ctx: PlayCtx): EmberLike {
     const ahead = Math.min(6, Math.max(0, d - step)); // never look past the target
     const hx = nx + (d > 0.01 ? (dx / d) * ahead : 0), hz = nz + (d > 0.01 ? (dz / d) * ahead : 0);
     if (ctx.level.isHard(hx, hz)) { if (!guardOn()) forcedUp = true; return false; } // guarded: wait at the edge
+    // R12: a dug trench segment blocks burrowing along / across its line: it is forced up there and trips
+    if (mode === 'hunt' && !guardOn() && crossesDugTrench(pos.x, pos.z, hx, hz)) { forcedUp = true; trenchBlocked = true; return false; }
     const moved = Math.hypot(nx - pos.x, nz - pos.z);
     pos.x = nx; pos.z = nz;
     crackDist += moved;
@@ -418,6 +475,9 @@ export function createEmber(ctx: PlayCtx): EmberLike {
     setState('breach');
     ctx.events.emit('ember.breach', { at: pos, radius: RIDGEBACK.breachRadius, damage });
     openCore(RIDGEBACK.coreOpen);
+    // R12: forced up at a dug trench segment it trips on the cut: a long stagger with the core open
+    tripped = tripNext; tripNext = false;
+    if (tripped && mode === 'hunt') { staggerT = 2.6; openCore(RIDGEBACK.coreOpen + 3); ctx.events.emit('ember.stagger', { at: pos, hits: 0 }); }
     // rubble thrown up round the hole
     for (let i = 0; i < 34; i++) {
       const a = rng.range(0, Math.PI * 2), r = rng.range(2, 9), sp = rng.range(6, 15);
@@ -712,11 +772,15 @@ export function createEmber(ctx: PlayCtx): EmberLike {
     const pinned = pinT > 0 && (state === 'surface' || state === 'slam');
     if (pinned) { roll += 0.12 * Math.sin(clock * 8.5) + 0.05 * Math.sin(clock * 13); pitch += 0.05 * Math.sin(clock * 6.1); }
     if (state === 'surface') pitch += 0.09 * feedAmt;
+    // R12 topple: rolls onto its side (belly and core up), legs kick; R14 flinch toward the hit side
+    toppleAnim += ((toppleT > 0 ? 1 : 0) - toppleAnim) * Math.min(1, dt * (toppleT > 0 ? 3.2 : 1.6));
+    if (toppleAnim > 0.001) { roll += toppleSide * 1.62 * toppleAnim; walkAmt = Math.max(walkAmt, toppleAnim); }
+    roll += flinchRoll;
 
     root.visible = up > 0;
     root.position.set(pos.x, ground + (up > 0 ? lift : RIDGEBACK.under), pos.z);
     root.rotation.y = api.yaw;
-    P.rotation.set(pitch, 0, roll);
+    P.rotation.set(pitch, flinchYaw, roll);
     P.position.y = bob * (up > 0 && state !== 'breach' && state !== 'dive' ? 1 : 0) + Math.max(0, 6.6 * Math.abs(Math.sin(roll)) - 1.6);
     // ridge sections
     for (let i = 0; i < rig.ridge.length; i++) {
