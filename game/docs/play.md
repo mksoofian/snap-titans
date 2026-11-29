@@ -113,6 +113,25 @@
 - Tests: `__gameInfo.chim` (sel, cd, ammo, hold, struggle, buck, wrench, ring, brace, counterT, used{...}, fightT,
   killAt[]). URL `botbad=1` (the bot walks in on gun pods only: never braces or grapples), `botguns=1` (no grapple).
 
+## CHIMERA model (chimera owner, 29 Nov)
+- CHIMERA is drawn with the real Tripo model: `public/assets/play/chimera-model.glb` (77.5k triangles on screen, 9 meshes,
+  one 2048 px atlas, 4.7 MB) made by `tools/blender/chimera_model.py` (headless; decodes the meshopt source with node,
+  turns the body's long axis onto +Z, scale 27, pivots at the joints, decimates, packs the atlas; report and decoded
+  source in `.work/round2/chimera-model/`). Loader and leg / surface helpers: `src/play/chimera/model.ts`.
+- Parts -> rig: body (with the fox head) on `body` in a holder at the chest that leans a little after the sight; crane
+  arm aims with the head and lifts / clamps with the jaw; rotor spins; fan sways with `tail` and flares on a salvo;
+  shield in `carapaceL` (pivot moved to its mount; shell guard swings it out and lights it). Legs: the model has three
+  (LF, RF, LH); RH is LH mirrored. The leg groups move to the model's hips and the gait plants the model's soles
+  (pitch + small roll aimed at the foot target, the rest a slide along the leg's axis, max 1.3 m; ground check on the
+  sole's own corners). One shield only (the right flank has the crane and the long front leg). The kit's jaw and eye
+  pieces are not used. Gun pods, mortars, the lance and the salvo rack moved onto the model's surface (muzzles).
+- Build: the model grows in on the root (legs first, crane last) as a light vertex-cluster version with no shadow while
+  the modules shrink into it; full meshes from the first CHIMERA frame. All 35 modules are hidden under the model.
+- Fallback: URL `chimerakit=1`, or a missing / broken GLB, draws the code-built kit as before.
+- Tests: `ctx.machines.modelsReady` also waits for the model; `chimera.root.userData.kit` ({model, tris, buildTris,
+  bytes, stride}), `chimera.root.userData.feet()` (each foot's world point, swinging). Stills scripts:
+  `.work/round2/chimera-model/{views,moves,build,budget}.sh`.
+
 ## Standing forms (R13, standing forms owner, 29 Nov)
 - V / L3 / D-pad up (`form` action) changes form, any time in the vehicle phase: about 1 s, 1.6 s cooldown, refused
   mid-melee. The Tripo whole models are welded skins, so a standing form is the machine's own code-built modules
