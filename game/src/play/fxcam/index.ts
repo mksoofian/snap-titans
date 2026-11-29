@@ -13,6 +13,7 @@ import type { TrailHandle } from '../../fx/ribbons';
 import type { FxCamLike, MachineId, PlayCtx, Site } from '../types';
 import { PlayCam } from './cam';
 import { updateLods } from '../machines/lod';
+import { TEEN } from '../cast';
 
 /** effect colours per machine (no orange: Behemoth is a cold red, Phoenix a yellow gold) */
 export const UNIT_FX: Record<MachineId, number> = {
@@ -22,7 +23,8 @@ const PREFIX_UNIT: Record<string, MachineId> = { kit: 'KITSUNE', beh: 'BEHEMOTH'
 const EMBER_ORANGE = 0xff7418;
 const STEEL = 0xcfe4ff;
 const WHITE = 0xffffff;
-const DUST = 0x8d8b92, SPOIL = 0x6e655e, ASH = 0x4a474d, SMOKE = 0x2c2b30;
+// daytime harbour (TEEN, level owner): sunlit dust and spoil, grey ash and smoke (the night values read as soot in daylight)
+const DUST = TEEN ? 0xc9c0b1 : 0x8d8b92, SPOIL = TEEN ? 0xa08b70 : 0x6e655e, ASH = TEEN ? 0x8c8782 : 0x4a474d, SMOKE = TEEN ? 0x56565c : 0x2c2b30;
 const WEAPON_CUE: Record<MachineId, SfxCue> = { KITSUNE: 'pl.gun', BEHEMOTH: 'pl.mortar', LADON: 'pl.grab', PHOENIX: 'pl.chin', ASPIDOCHELONE: 'pl.cannon' };
 
 const _c = new THREE.Color();
@@ -70,6 +72,11 @@ export function createFxCam(ctx: PlayCtx): FxCamLike {
   }
 
   // ---------------------------------------------------------------------------------------------- effect helpers
+  /** R17 (kid-friendly owner, TEEN): dust clouds settle in about half the time, so the fight stays readable */
+  function dust(at: THREE.Vector3, o: Parameters<typeof fx.dust>[1] = {}): void {
+    if (TEEN) o.life = (o.life ?? 1.6) * 0.5;
+    fx.dust(at, o);
+  }
   function groundAt(at: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 { return out.set(at.x, ctx.level.groundY(at.x, at.z), at.z); }
   function shake(amount: number, at: THREE.Vector3 | null): void {
     let k = 1;
@@ -89,6 +96,9 @@ export function createFxCam(ctx: PlayCtx): FxCamLike {
     p.saturation(0.88);
     p.vignette(0.18);
     p.letterbox(0, true);
+    // daytime harbour (TEEN, level owner 29 Nov): no cold grade, a warmer softer ink, bloom only on real highlights
+    // (sunlit concrete must not glow; fireballs, muzzle flashes and the Ember's heat still do), a little saturation
+    if (TEEN) { p.ink(true, 0x1c1a22); p.bloomLevel(0.45, 2.2, 0.45); p.tint(0xffffff, 0, true); p.saturation(1.06); }
     postDirty = false;
   }
 
@@ -116,8 +126,8 @@ export function createFxCam(ctx: PlayCtx): FxCamLike {
   });
   E.on('disabled', (e) => {
     fx.sparks(e.at, UP, { count: 30, speed: 20, spread: 1.6, size: 0.2, life: 0.7, color: STEEL, color2: 0x55657f });
-    fx.dust(groundAt(e.at, v2), { radius: 4, count: 10, life: 1.6, color: DUST });
-    fx.steam(e.at, UP, { count: 8, speed: 8, size: 1.6, life: 1.8, color: 0x56555c });
+    dust(groundAt(e.at, v2), { radius: 4, count: 10, life: 1.6, color: DUST });
+    fx.steam(e.at, UP, { count: 8, speed: 8, size: 1.6, life: TEEN ? 0.9 : 1.8, color: TEEN ? 0xb8b6b2 : 0x56555c });
     snd('pl.down', e.at);
   });
   // R13 standing forms: the change is the show (a flash and a servo on the press, sparks and a clank as each module
@@ -134,18 +144,18 @@ export function createFxCam(ctx: PlayCtx): FxCamLike {
       fx.glint(e.at, { size: 2 + 2 * e.k, color: 0xeaf4ff, intensity: 2.5, life: 0.08 });
       sndLimited('clank', e.at, { size: 0.5 + 0.5 * e.k, gain: 0.7 });
     } else if (e.beat === 'end') {
-      fx.dust(groundAt(e.at, v2), { radius: 5, count: 12, life: 1.4, color: DUST });
+      dust(groundAt(e.at, v2), { radius: 5, count: 12, life: 1.4, color: DUST });
       fx.ring(v2, { ground: true, radius: 9, color: 0xd8e2f0, life: 0.5, intensity: 1.2 });
       if (mine) shake(0.3, null);
       snd('clank', e.at, { size: 1, gain: 0.9 });
     } else {
-      fx.dust(groundAt(e.at, v2), { radius: 1.6 + e.k, count: 4, life: 1.0, color: DUST, height: 0.5 });
+      dust(groundAt(e.at, v2), { radius: 1.6 + e.k, count: 4, life: 1.0, color: DUST, height: 0.5 });
       if (mine) shake(0.08 * e.k, null);
       sndLimited('clank', e.at, { size: 0.35, gain: 0.35 * e.k });
     }
   });
   E.on('machine.smoke', (e) => {
-    fx.steam(e.at, v2.set(0.15, 1, 0.05), { count: 2, speed: 3 + 2 * e.k, size: 1.5, life: 2.4, color: SMOKE });
+    fx.steam(e.at, v2.set(0.15, 1, 0.05), { count: 2, speed: 3 + 2 * e.k, size: 1.5, life: TEEN ? 1.1 : 2.4, color: SMOKE });
   });
   E.on('repair', (e) => {
     for (let i = 0; i < 6; i++) { v2.set(e.at.x + fx.rng.range(-2.5, 2.5), e.at.y + fx.rng.range(0.5, 3), e.at.z + fx.rng.range(-2.5, 2.5)); fx.glint(v2, { size: 0.9, color: UNIT_FX.PHOENIX, intensity: 2.5, life: 0.5 }); }
@@ -167,20 +177,20 @@ export function createFxCam(ctx: PlayCtx): FxCamLike {
   });
   E.on('trench.dig', (e) => {
     groundAt(e.at, v2);
-    fx.dust(v2, { radius: 2.4, count: 5, life: 1.2, color: SPOIL, height: 0.8 });
+    dust(v2, { radius: 2.4, count: 5, life: 1.2, color: SPOIL, height: 0.8 });
     fx.debris(v2, { count: 3, speed: 7, size: 0.45, color: 0x4a4038 });
     snd('pl.dig', e.at, { gain: 0.8 });
   });
   E.on('trench.done', (e) => {
     groundAt(e.at, v2);
-    fx.dust(v2, { radius: 6, count: 14, life: 1.8, color: SPOIL });
+    dust(v2, { radius: 6, count: 14, life: 1.8, color: SPOIL });
     fx.ring(v2, { ground: true, radius: 14, color: STEEL, life: 0.7, intensity: 1.2 });
     snd('clank', e.at, { size: 0.9 }); ctx.cue('ui.ready', { gain: 0.8 });
   });
   E.on('link.full', () => { ctx.cue('ui.ready'); fx.post.flash(0.12, STEEL); });
   E.on('ember.tremor', (e) => {
     groundAt(e.at, v2);
-    fx.dust(v2, { radius: 2.2, count: 4, life: 1.1, color: ASH, height: 0.6 });
+    dust(v2, { radius: 2.2, count: 4, life: 1.1, color: ASH, height: 0.6 });
     const P = fx.glow.proto; // a low glow in the crack (the tremor line is the Ember's: orange allowed)
     P.kind = GLOW; P.drag = 0; P.grav = 0; P.bounce = 0; P.lift = 0; P.fadeIn = 0.2; P.fadePow = 1.5; P.alpha = 1; P.bias = 0.2; P.stretch = 0;
     P.life = 1.1; P.size0 = 2.6; P.size1 = 3.4; P.seed = 0.1; col(P, EMBER_ORANGE, 1.4 + e.heat / 120, 0); col(P, EMBER_ORANGE, 0.2, 1);
@@ -194,14 +204,16 @@ export function createFxCam(ctx: PlayCtx): FxCamLike {
     tellAt.copy(e.at); tellLeft = e.seconds; tellKind = e.kind; tellTick = 0;
     cam.threat(e.at, e.seconds);
     if (e.kind === 'breach') fx.ring(groundAt(e.at, v2), { ground: true, radius: 12, color: EMBER_ORANGE, life: e.seconds, width: 3, intensity: 1.4 });
+    // R17 (TEEN): every wind-up marks the ground it will hit (a slam round the Ridgeback, a thrown drum where it lands)
+    else if (TEEN) fx.ring(groundAt(e.at, v2), { ground: true, radius: e.attack === 'throw' ? 10 : 16, color: EMBER_ORANGE, life: e.seconds, width: 2.5, intensity: 1.6 });
     snd('pl.voice', e.at, { dur: e.kind === 'slam' ? 1.2 : 1.5, size: 0.7 });
     if (e.kind === 'breach') snd('pl.tremor', e.at, { size: 1 });
   });
   E.on('ember.breach', (e) => {
     groundAt(e.at, v2);
     const R = e.radius;
-    fx.dust(v2, { radius: R * 0.5, count: 26, life: 2.6, color: DUST, height: 2.6 });         // the column
-    fx.dust(v2, { radius: R * 0.8, count: 18, life: 2.0, color: ASH, height: 0.5 });          // the ground roll
+    dust(v2, { radius: R * 0.5, count: 26, life: 2.6, color: DUST, height: 2.6 });         // the column
+    dust(v2, { radius: R * 0.8, count: 18, life: 2.0, color: ASH, height: 0.5 });          // the ground roll
     fx.debris(v2, { count: 26, speed: 24, size: 1.2, life: 2.2, color: 0x2a2630 });
     fx.ring(v2, { ground: true, radius: R * 1.6, color: EMBER_ORANGE, life: 0.8, width: R * 0.25, intensity: 2.4 });
     fx.ring(v2, { ground: true, radius: R * 2.4, color: 0xb8c2d0, life: 1.0, width: R * 0.12, intensity: 1.0 });
@@ -214,7 +226,7 @@ export function createFxCam(ctx: PlayCtx): FxCamLike {
   E.on('ember.slam', (e) => {
     groundAt(e.at, v2);
     fx.ring(v2, { ground: true, radius: e.radius * 1.3, color: 0xd8e2f0, life: 0.7, width: e.radius * 0.15, intensity: 1.8 });
-    fx.dust(v2, { radius: e.radius * 0.45, count: 22, life: 2.0, color: DUST, height: 1 });
+    dust(v2, { radius: e.radius * 0.45, count: 22, life: 2.0, color: DUST, height: 1 });
     fx.debris(v2, { count: 14, speed: 16, size: 0.9, color: 0x2a2630 });
     radial(0.3, v2);
     snd('pl.slam', e.at, { size: 1 });
@@ -240,7 +252,7 @@ export function createFxCam(ctx: PlayCtx): FxCamLike {
   E.on('ember.death', (e) => {
     deathAt.copy(e.at); deathT = 0;
     fx.debris(e.at, { count: 40, speed: 20, size: 1.6, life: 3, color: 0x2a2630 });
-    fx.dust(groundAt(e.at, v2), { radius: 14, count: 30, life: 3.2, color: ASH, height: 1.5 });
+    dust(groundAt(e.at, v2), { radius: 14, count: 30, life: 3.2, color: ASH, height: 1.5 });
     snd('pl.death', e.at);
     shake(0.8, e.at);
     cam.crumble();
@@ -266,13 +278,14 @@ export function createFxCam(ctx: PlayCtx): FxCamLike {
       }
       ctx.cue('surge', { dur: 0.9 }); ctx.cue('spark', { dur: 0.4 });
     } else if (e.name === 'RISE') {
-      for (const [x, z] of [[-4, -10], [4, -10], [-4, 10], [4, 10], [0, 0]] as const) fx.steam(v2.set(S.x + x, S.y + 5, S.z + z), UP, { count: 8, speed: 14, size: 1.3, life: 1.3 });
+      // R16 (TEEN): no vents in the cutscene: the hero shot follows at once and the steam hid the beast
+      if (!TEEN) for (const [x, z] of [[-4, -10], [4, -10], [-4, 10], [4, 10], [0, 0]] as const) fx.steam(v2.set(S.x + x, S.y + 5, S.z + z), UP, { count: 8, speed: 14, size: 1.3, life: 1.3 });
       ctx.cue('steam', { dur: 1.2 }); ctx.cue('riser', { dur: 1.0, gain: 0.7 });
     }
   });
   E.on('combine.launch', (e) => {
     fx.steam(e.at, v2.set(0, -1, 0), { count: 4, speed: 8, size: 0.9, life: 0.8, color: 0xb8bcc8 });
-    fx.dust(groundAt(e.at, v2), { radius: 1.6, count: 4, life: 0.8, color: DUST });
+    dust(groundAt(e.at, v2), { radius: 1.6, count: 4, life: 0.8, color: DUST });
     sndLimited('pl.launch', e.at, { gain: 0.7 });
   });
   E.on('combine.lock', (e) => {
@@ -287,11 +300,28 @@ export function createFxCam(ctx: PlayCtx): FxCamLike {
     sndLimited('lock', e.at, { size: Math.min(1, s), gain: e.ring ? 1 : 0.55 });
   });
   E.on('combine.stage', (e) => {
+    // R16 (TEEN cutscene): every lock group is one big beat: flash, shock rings, sparks, a light, a thud
+    if (TEEN) { cutBeat(e.at, e.index); return; }
     if (!e.perfect) return;
     fx.sparks(e.at, UP, { count: 40, speed: 26, spread: 1.8, size: 0.2, color: WHITE, color2: STEEL });
     fx.glint(e.at, { size: 6, color: WHITE, intensity: 4, life: 0.3 });
   });
-  E.on('combine.ring', () => { ctx.cue('ui.tick', { gain: 0.7 }); });
+  E.on('combine.ring', () => { if (!TEEN) ctx.cue('ui.tick', { gain: 0.7 }); });
+  // ---- R16 transformation cutscene (cutscene owner): cinematic bars while the world stands still
+  E.on('cut.start', (e) => {
+    fx.post.letterbox(1);
+    ctx.cue('whoosh', { dur: 0.7 }); ctx.cue('surge', { dur: 1.0, gain: 0.7 });
+    if (e.kind === 'titan') { fx.post.flash(0.5, STEEL); ctx.cue('riser', { dur: 3.2, gain: 0.8 }); }
+  });
+  E.on('cut.hero', (e) => {
+    // the giant stands: a ground shock round its feet, a cold flash and a heavy thud (no dust: it hid the hero shot)
+    groundAt(e.at, v2);
+    fx.ring(v2, { ground: true, radius: e.kind === 'titan' ? 46 : 32, color: 0xd8e2f0, life: 0.9, width: 4, intensity: 2.2 });
+    fx.post.flash(e.kind === 'titan' ? 0.9 : 0.22, 0xeaf4ff, e.kind === 'titan' ? 2.5 : 5);
+    snd('stab', e.at, { gain: 1 }); snd('pl.step', e.at, { size: 1 }); ctx.cue('powerOn', { gain: 0.6, delay: 0.1 });
+    shake(0.6, null);
+  });
+  E.on('cut.end', () => { fx.post.letterbox(0); });
   E.on('combine.tap', (e) => { ctx.cue(e.perfect ? 'ui.perfect' : 'ui.tick'); });
   E.on('combine.done', (e) => {
     if (e.skipped) { fx.post.flash(1, WHITE, 2.5); cam.cut(); ctx.cue('whoosh', { dur: 0.5 }); }
@@ -311,7 +341,7 @@ export function createFxCam(ctx: PlayCtx): FxCamLike {
   // ---- CHIMERA
   E.on('chimera.step', (e) => {
     groundAt(e.at, v2);
-    fx.dust(v2, { radius: 3.2, count: 8, life: 1.4, color: DUST, height: 0.6 });
+    dust(v2, { radius: 3.2, count: 8, life: 1.4, color: DUST, height: 0.6 });
     fx.ring(v2, { ground: true, radius: 6, color: 0xb8c2d0, life: 0.45, width: 0.8, intensity: 0.9 });
     snd('pl.step', e.at, { size: 0.9 });
     if (cam.kind === 'CHIMERA') shake(0.12, null);
@@ -344,7 +374,7 @@ export function createFxCam(ctx: PlayCtx): FxCamLike {
     }
   });
   E.on('chimera.buck', (e) => {
-    if (e.answered === null) { fx.dust(groundAt(e.at, v2), { radius: 6, count: 10, life: 1.2, color: DUST, height: 0.8 }); snd('pl.voice', e.at, { dur: 0.6, size: 0.8, pitch: 1.1 }); shake(0.3, null); }
+    if (e.answered === null) { dust(groundAt(e.at, v2), { radius: 6, count: 10, life: 1.2, color: DUST, height: 0.8 }); snd('pl.voice', e.at, { dur: 0.6, size: 0.8, pitch: 1.1 }); shake(0.3, null); }
     else if (e.answered) { snd('hydraulic', e.at, { dur: 0.3, size: 0.6 }); shake(0.2, null); }
     else { snd('pl.metal', e.at, { size: 0.8 }); shake(0.45, null); }
   });
@@ -352,7 +382,7 @@ export function createFxCam(ctx: PlayCtx): FxCamLike {
     // thrown down: a ground shock, a dust wall, plates and slag flying, a flash and a heavy hit-stop (game emits it)
     fx.ring(e.at, { ground: true, radius: 34, color: 0xd8e2f0, life: 0.9, width: 5, intensity: 2.4 });
     fx.ring(e.at, { ground: true, radius: 18, color: 0xb8c2d0, life: 0.6, width: 3, intensity: 2 });
-    fx.dust(e.at, { radius: 16, count: 36, life: 2.6, color: DUST, height: 2.2 });
+    dust(e.at, { radius: 16, count: 36, life: 2.6, color: DUST, height: 2.2 });
     fx.debris(e.at, { count: 40, speed: 26, size: 1.3, life: 2.6, color: 0x2a2630 });
     fx.sparks(e.at, UP, { count: 30, speed: 18, spread: 1.6, size: 0.34, life: 1.1, color: EMBER_ORANGE, color2: 0x5a2008 });
     fx.post.flash(0.16, 0xeaf4ff); radial(0.45, e.at);
@@ -366,7 +396,7 @@ export function createFxCam(ctx: PlayCtx): FxCamLike {
     ctx.cue('ui.perfect'); snd('clank', e.at, { size: 1 }); hitStop(0.08); shake(0.5, null);
   });
   E.on('chimera.thrown', (e) => {
-    fx.dust(groundAt(e.at, v2), { radius: 8, count: 18, life: 1.8, color: DUST, height: 1 });
+    dust(groundAt(e.at, v2), { radius: 8, count: 18, life: 1.8, color: DUST, height: 1 });
     snd('pl.metal', e.at, { size: 1 }); shake(0.7, null);
   });
   E.on('chimera.guard', (e) => { guardOn = e.on; guardTick = 0; if (e.on) { snd('pl.shell', e.at); wingFx(true); } });
@@ -414,6 +444,20 @@ export function createFxCam(ctx: PlayCtx): FxCamLike {
     }
   }
 
+  /** R16: one lock group seats in the cutscene (forelegs, hind legs, body + shield, head + tail + guns) */
+  function cutBeat(at: THREE.Vector3, i: number): void {
+    fx.post.flash(0.3, 0xeaf4ff, 5);
+    fx.post.chroma(0.2);
+    fx.glint(at, { size: 12, color: WHITE, intensity: 4.5, life: 0.3 });
+    fx.ring(at, { radius: 15, color: STEEL, life: 0.5, width: 2.2, intensity: 3 });
+    groundAt(at, v2);
+    fx.ring(v2, { ground: true, radius: 24, color: 0xd8e2f0, life: 0.7, width: 3, intensity: 1.6 });
+    fx.sparks(at, UP, { count: 60, speed: 30, spread: 1.8, size: 0.24, life: 0.7, color: WHITE, color2: STEEL });
+    fx.light(v3.set(at.x, at.y + 3, at.z), { color: 0xcfe4ff, intensity: 140, range: 40, life: 0.35 });
+    snd('stab', at, { gain: 0.85 }); snd('lock', at, { size: 1 }); snd('dockNote', at, { step: Math.min(4, i) });
+    shake(0.55, null);
+  }
+
   /** shell guard shimmer on the two wings */
   function wingFx(big: boolean): void {
     const M = ctx.machines.modules;
@@ -451,6 +495,8 @@ export function createFxCam(ctx: PlayCtx): FxCamLike {
       if (kind === 'chimera') fx.post.letterbox(0);
     },
     playCombine(site: Site, duration: number) { cam.build(site, duration); fx.post.letterbox(0); lockIdx = 0; },
+    playCut(kind, site, duration) { cam.cutscene(kind, site, duration); fx.post.letterbox(1); lockIdx = 0; },
+    cutHero() { cam.cutHero(); },
     playStrike(target) { cam.strike(target); fx.post.letterbox(1); },
     playBreach(at) { cam.breach(at); },
     playWin(at) { cam.win(at); fx.post.letterbox(1); },
@@ -471,7 +517,7 @@ export function createFxCam(ctx: PlayCtx): FxCamLike {
           tellTick = 0.22;
           if (tellKind === 'breach') {
             groundAt(tellAt, v2);
-            fx.dust(v2, { radius: 3.5, count: 4, life: 1, color: ASH, height: 0.5 });
+            dust(v2, { radius: 3.5, count: 4, life: 1, color: ASH, height: 0.5 });
             fx.glint(v3.set(v2.x, v2.y + 0.6, v2.z), { size: 5, color: EMBER_ORANGE, intensity: 1.6, life: 0.3 });
           } else {
             ctx.ember.aimPoint(v2); v2.y += 5;
@@ -482,7 +528,7 @@ export function createFxCam(ctx: PlayCtx): FxCamLike {
       if (guardOn) { guardTick -= dt; if (guardTick <= 0) { guardTick = 0.12; wingFx(false); } }
       if (ctx.chimera.active && ctx.chimera.charging) {
         chargeTick -= dt;
-        if (chargeTick <= 0) { chargeTick = 0.1; fx.dust(groundAt(ctx.chimera.pos, v2), { radius: 3, count: 4, life: 1, color: DUST }); }
+        if (chargeTick <= 0) { chargeTick = 0.1; dust(groundAt(ctx.chimera.pos, v2), { radius: 3, count: 4, life: 1, color: DUST }); }
       } else if (chargeTick > -1) { chargeTick = -1; fx.post.speedLines(0); }
       // death: ash drifting off the crumbling body for a few seconds
       if (deathT >= 0) {

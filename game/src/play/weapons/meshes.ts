@@ -1,6 +1,7 @@
 /**
  * The weapons' own meshes: every kind of thing is ONE InstancedMesh (one draw call however many are alive).
- *   fireball  noisy lobes that burn white -> orange -> dark red and roll into black smoke, then dissolve (opaque, inked)
+ *   fireball  noisy lobes that burn white -> orange -> dark red and roll into black smoke, then dissolve (opaque, inked);
+ *             TEEN (R17): light grey see-through smoke (alpha ~0.4) that is gone within the lobe's ~1.2 s life
  *   wound     a molten-slag blister on the Ember: glowing core and cracks over a dark crust (orange: Ember only)
  *   scorch    a burnt ground mark
  *   shadow    a soft dark disc under a shell in flight
@@ -10,6 +11,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { cel } from '../../gfx/materials';
+import { TEEN } from '../cast';
 
 const NOISE = /* glsl */ `
 float h31(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
@@ -61,10 +63,17 @@ void main() {
   // licks of brighter flame across the surface, darker soot in the folds
   hot *= (0.45 + 0.75 * facing) * (0.7 + 0.6 * smoothstep(0.35, 0.75, n));
   float up = clamp(normalize(vN).y * 0.5 + 0.5, 0.0, 1.0);
-  vec3 smoke = mix(vec3(0.008, 0.008, 0.01), vec3(0.055, 0.052, 0.056), up * (0.3 + 0.7 * n));
+  vec3 smoke = ${TEEN /* daytime harbour (level owner): sunlit dark-grey smoke, not a black hole in a bright scene */
+    ? 'mix(vec3(0.40, 0.40, 0.41), vec3(0.80, 0.79, 0.77), up * (0.3 + 0.7 * n))'
+    : 'mix(vec3(0.008, 0.008, 0.01), vec3(0.055, 0.052, 0.056), up * (0.3 + 0.7 * n))'};
   // a warm under-glow on the smoke while the fire is still in it
   smoke += vec3(0.5, 0.12, 0.02) * (1.0 - up) * (1.0 - smoothstep(0.2, 0.5, t));
-  vec3 col = mix(smoke, hot, fire * (1.0 - smoothstep(0.35, 0.6, t)));
+  float fk = fire * (1.0 - smoothstep(0.35, 0.6, t));
+  vec3 col = mix(smoke, hot, fk);
+  ${TEEN /* R17 (kid-friendly owner): the fire stays solid and bright, the smoke it rolls into is light, see-through
+    (about 0.4) and gone by the end of the lobe's short life */
+    ? 'alpha *= mix(0.4, 1.0, fk) * (1.0 - smoothstep(0.45, 1.0, t));'
+    : ''}
   gl_FragColor = vec4(col, alpha);
 }`;
 

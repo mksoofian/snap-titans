@@ -153,3 +153,48 @@ export const GRAPPLE = {
   /** the Ridgeback's attacks hit CHIMERA this much harder than a machine (it fights CHIMERA as an equal) */
   vsChimera: 1.8, knockBack: 6,
 } as const;
+
+/**
+ * R17 (kid-friendly owner, 29 Nov): the TEEN cast's simpler rules for children of about 6-10 ("drive, shoot, punch,
+ * team up"). Used only when TEEN (cast.ts); `cast=mil` keeps every rule above.
+ * - The monster can always be hurt: every hit takes core health (share by what it struck); the glowing weak spot does
+ *   more, and while its core is open (breach, slam, stagger, toppled) every hit does more again ("HIT IT NOW!").
+ * - TEAM POWER (the old LINK) is the only thing the call needs: no trench, no gathering, no distance.
+ * - A downed machine gets back up by itself; you lose only when all five are down at once, then "Try again" restarts
+ *   the wave you were on.
+ */
+export const KID = {
+  /** damage dealt that fills TEAM POWER from 0 to 1 */
+  linkDamage: 5000,
+  /** every Ridgeback's core health x this */
+  coreScale: 0.6,
+  /** share of each hit that reaches the core health, by what it struck; x openBonus while the core is open */
+  share: { core: 1.7, body: 0.7, plate: 0.45 } as Record<string, number>,
+  openBonus: 1.6,
+  /** CHIMERA's hits on the core x this */
+  chimera: 2.4,
+  /** seconds a downed machine lies before it gets back up, and the health it gets back */
+  reviveS: 5, reviveHp: 60,
+  /** the Ridgeback's hits on the squad and on CHIMERA x this (it already uses the wave's damage tune) */
+  hurtK: 0.75, vsChimera: 1.0,
+  /** CHIMERA: GUARD lets this share of a hit through; POWER (charge and smash): cooldown (s), hit damage, share of the
+   *  monster's core it tears out, stagger (s) */
+  guardK: 0.25, powerCd: 5, powerDamage: 60, powerShare: 0.12, powerStun: 2.4,
+  /** standing Phoenix: one tap fires the lance at this charge (no hold and release) */
+  lanceCharge: 0.7,
+  /** Ladon's harpoon (POWER): yanks the monster (stagger s, damage), then lets go by itself after `hookHold` s */
+  hookStun: 2.2, hookDamage: 30, hookHold: 1.0,
+  /** Behemoth's blade ram (POWER) lunges forward at this speed (m/s) */
+  ramLunge: 24,
+  /** Phoenix's repair drones reach (m) */
+  droneRange: 150,
+} as const;
+/** R17: the kid wave table: monsters at once, total, tune (slow wind-ups, light hits); Scuttler packs from wave 5 */
+export function kidWave(w: number): { queue: number; cap: number; speed: number; tells: number; damage: number; heat: number; swarm: number } {
+  if (w <= 1) return { queue: 1, cap: 1, speed: 0.85, tells: 1.6, damage: 0.4, heat: 0, swarm: 0 };
+  if (w === 2) return { queue: 1, cap: 1, speed: 0.9, tells: 1.5, damage: 0.45, heat: 20, swarm: 0 };
+  if (w === 3) return { queue: 2, cap: 1, speed: 0.95, tells: 1.45, damage: 0.5, heat: 20, swarm: 0 };
+  if (w === 4) return { queue: 2, cap: 2, speed: 0.95, tells: 1.4, damage: 0.5, heat: 25, swarm: 0 };
+  const k = w - 4;
+  return { queue: Math.min(6, 2 + Math.floor(k / 2)), cap: Math.min(3, 2 + Math.floor((w - 5) / 3)), speed: Math.min(1.15, 0.95 + 0.03 * k), tells: Math.max(1.1, 1.4 - 0.04 * k), damage: Math.min(0.8, 0.5 + 0.04 * k), heat: Math.min(60, 25 + 5 * k), swarm: w % 2 === 1 ? Math.min(8, 3 + k) : 0 };
+}

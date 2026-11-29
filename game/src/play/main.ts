@@ -148,6 +148,10 @@ async function boot(): Promise<void> {
   let freeze = 0;
   events.on('cam.hitstop', (e) => { freeze = Math.min(6, Math.max(freeze, Math.round(e.frames))); });
   function tick(step: number = STEP): void {
+    // R16 (cutscene owner): while a transformation cutscene plays the world stands still inside game.update (only the
+    // cutscene advances); here it runs at full speed: no slow-mo time scale and no pending hit-stop
+    const frozen = !!ctx.game.frozen;
+    if (frozen) freeze = 0;
     if (freeze > 0 && step === STEP) {
       freeze--;
       ctx.hud.update(0);
@@ -157,7 +161,7 @@ async function boot(): Promise<void> {
       return;
     }
     const k = director.update(step);
-    const dt = step * k;
+    const dt = frozen ? step : step * k;
     ctx.time += dt;
     events.now = ctx.time;
     ctx.game.update(dt);

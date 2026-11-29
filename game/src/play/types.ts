@@ -472,6 +472,10 @@ export interface FxCamLike {
   reset(): void;
   /** chimera owner 29 Nov (R9): the hold camera (close, side-on, both beasts in frame); null ends it */
   hold?(e: EmberLike | null): void;
+  /** R16 (cutscene owner): the frozen-world transformation cutscene camera. kind 'chimera' (the build at the site,
+   *  `duration` build-clock seconds) or 'titan' (around CHIMERA); hero() switches to the finished giant's hero shot */
+  playCut?(kind: 'chimera' | 'titan', site: Site, duration: number): void;
+  cutHero?(): void;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -515,6 +519,9 @@ export interface GameLike {
   goto(name: GotoName): void;
   restart(): void;
   bot(on: boolean): void;
+  /** R16 (cutscene owner): true while a transformation cutscene plays: the world stands still (main.ts skips the slow-mo
+   *  and hit-stop; the game advances only the cutscene) */
+  readonly frozen?: boolean;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -674,6 +681,10 @@ export interface HudLike {
   damageNumber?(at: THREE.Vector3, amount: number, from: string): void;
   /** (29 Nov, horde owner) a big centred banner for `seconds` (WAVE 3, FIRST KILL) */
   banner?(title: string, sub: string, seconds: number): void;
+  /** (R16, cutscene owner) the giant's name card (CHIMERA, GRAND TITAN) for `seconds` */
+  nameCard?(title: string, sub: string, seconds: number): void;
+  /** (R17, kid-friendly owner, TEEN) a tutorial card: one short sentence with the button glyph for `action` */
+  tip?(text: string, action: string, seconds?: number): void;
 }
 /** (29 Nov, controls owner) optional members on the context, set by main.ts before any factory runs */
 export interface PlayCtx {

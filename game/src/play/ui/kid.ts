@@ -1,0 +1,380 @@
+/**
+ * R17 (kid-friendly owner, 29 Nov): the TEEN cast's HUD for children of about 6-10. A few big, bright, rounded
+ * elements read at a glance on a TV from the couch or on a small laptop; `cast=mil` keeps the instrument HUD.
+ *   top-left      your robot: colour chip, name, a chunky health bar; four team dots (dim and flashing when down)
+ *   top-centre    ONE short goal line (from INFO.goal) with the button glyph it asks for
+ *   top-right     the monster's name and one big health bar; "HIT IT NOW!" while its core is open
+ *   bottom        TEAM POWER (the old LINK) that fills as the team fights, then a big "TEAM UP!" button; under it
+ *                 3-4 big rounded buttons (icon + one word + key / pad glyph) that dim and refill, no numbers
+ *   world         one bouncing arrow over the monster, a screen-edge arrow when it is off screen, big pops on strong
+ *                 hits only, a tutorial card (one sentence + glyph, each shown once), "Getting back up!"
+ * Everything is DOM over the canvas, written only when a value changes; sizes in em off the HUD root size.
+ */
+import * as THREE from 'three';
+import { UNIT_ORDER, type MachineId, type PlayCtx } from '../types';
+import { INFO } from '../game/info';
+
+const NAME: Record<MachineId, string> = { KITSUNE: 'KITSUNE', BEHEMOTH: 'BEHEMOTH', LADON: 'LADON', PHOENIX: 'PHOENIX', ASPIDOCHELONE: 'ASPIDO' };
+export const KID_COL: Record<string, string> = { KITSUNE: '#4f86ff', BEHEMOTH: '#ff4561', LADON: '#2fd08f', PHOENIX: '#ffc928', ASPIDOCHELONE: '#a77bff', CHIMERA: '#36d6ff' };
+
+/** what each action's button shows on keys + mouse and on a pad */
+const KEY: Record<string, string> = { fire: 'CLICK', special: 'R-CLICK', form: 'V', switch: 'Q / E', call: 'ENTER', brace: 'SHIFT', move: 'W A S D', hop: 'SPACE' };
+const PAD: Record<string, string> = { fire: 'RT', special: 'LT', form: 'L3', switch: 'LB / RB', call: 'Y', brace: 'B', move: 'L-STICK', hop: 'A' };
+const PAD_CLS: Record<string, string> = { call: 'py', brace: 'pb', hop: 'pa' };
+
+const I = (d: string): string => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
+export const ICON: Record<string, string> = {
+  fire: I('M12 1.5l2.2 5.6 5.9-1.7-3.3 5.1 4.6 3.9-6 .6.5 6-4-4.5-4 4.5.5-6-6-.6 4.6-3.9L3.9 5.4l5.9 1.7z'),
+  special: I('M13.5 1 4 13.5h6.2L9 23l10-13h-6.3z'),
+  stand: I('M12 1.5a3 3 0 1 1 0 6 3 3 0 0 1 0-6zM8 9h8l3 6-2.4 1-1.6-3v10h-2.5v-6h-1v6H9V13l-1.6 3L5 15z'),
+  drive: I('M3 13l2-6h14l2 6v5h-2.5a2.5 2.5 0 0 1-5 0h-3a2.5 2.5 0 0 1-5 0H3zM7 9l-1 3h12l-1-3z'),
+  switch: I('M7 3l-5 5 5 5V9.5h9V6.5H7zM17 11v3.5H8v3h9V21l5-5z'),
+  brace: I('M12 1.5l9 3.5v6.5c0 5.6-3.8 9.6-9 11-5.2-1.4-9-5.4-9-11V5z'),
+  star: I('M12 1.5l3.1 6.6 7.2.9-5.3 5 1.4 7.1L12 17.6l-6.4 3.5L7 14l-5.3-5 7.2-.9z'),
+  robot: I('M11 1h2v3h5a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h5zM8.5 8a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm7 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM8 18h8v4H8zM1 8h2v6H1zm20 0h2v6h-2z'),
+  monster: I('M12 2c5 0 9 3.6 9 8.5 0 3-1.4 5.2-3 6.6V22l-3-2-3 2-3-2-3 2v-4.9C4.4 15.7 3 13.5 3 10.5 3 5.6 7 2 12 2zM8.5 8.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm7 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4z'),
+  move: I('M12 1l4 4h-3v6h6V8l4 4-4 4v-3h-6v6h3l-4 4-4-4h3v-6H5v3l-4-4 4-4v3h6V5H8z'),
+  titan: I('M12 1l3 4h4v4l3 3-3 3v4h-4l-3 4-3-4H5v-4l-3-3 3-3V5h4z'),
+};
+
+export const KID_CSS = `
+#hud.kid { --ink:#1b2040; --paper:#ffffff; --sun:#ffd23f; --hot:#ff3b5c; --ok:#3ddc6a; font-family: "Arial Rounded MT Bold", "Nunito", "Varela Round", "Trebuchet MS", system-ui, sans-serif; font-weight:800; letter-spacing:.02em; }
+#hud.kid > .squad, #hud.kid > .top, #hud.kid > .emb, #hud.kid > .tow, #hud.kid > .link, #hud.kid > .bld, #hud.kid > .prompt,
+#hud.kid > .call, #hud.kid > .wrow, #hud.kid > .keys, #hud.kid > .ring, #hud.kid > .tapres, #hud.kid > .strike, #hud.kid > .msg,
+#hud.kid > .mks, #hud.kid > .dn { display:none !important; }
+#hud .kui { position:absolute; inset:0; pointer-events:none; }
+#hud.kid svg { width:1em; height:1em; fill:currentColor; display:block; }
+#hud .k-goal, #hud .k-tip, #hud.kid .kbrief { text-transform:none; }
+#hud .kp { background:var(--paper); color:var(--ink); border:.2em solid var(--ink); border-radius:1.1em; box-shadow:0 .3em 0 rgba(27,32,64,.35); }
+#hud .k-me { position:absolute; left:1em; top:1em; display:flex; align-items:center; gap:.6em; padding:.45em .9em .45em .45em; }
+#hud .k-chip { width:3.2em; height:3.2em; border-radius:50%; border:.2em solid var(--ink); display:flex; align-items:center; justify-content:center; color:#fff; font-size:1em; }
+#hud .k-chip svg { width:1.9em; height:1.9em; }
+#hud .k-nm { font-size:1.15em; line-height:1.1; }
+#hud .k-hp { position:relative; width:11em; height:1.15em; margin-top:.3em; background:#e4e8f2; border:.18em solid var(--ink); border-radius:1em; overflow:hidden; }
+#hud .k-hp i { position:absolute; left:0; top:0; bottom:0; border-radius:1em; background:var(--ok); }
+#hud .k-hp.mid i { background:var(--sun); } #hud .k-hp.low i { background:var(--hot); }
+#hud .k-team { display:flex; gap:.45em; margin-top:.4em; }
+#hud .k-dot { width:1.25em; height:1.25em; border-radius:50%; border:.16em solid var(--ink); }
+#hud .k-dot.kdn { opacity:.3; animation:kflash .5s steps(2) infinite; }
+#hud .k-goal { position:absolute; left:50%; top:.9em; transform:translateX(-50%); display:flex; align-items:center; gap:.5em; padding:.3em 1.1em; font-size:1.75em; white-space:nowrap; }
+#hud .k-goal.alert { background:var(--sun); }
+#hud .k-mon { position:absolute; right:1em; top:1em; padding:.45em .7em .55em; min-width:14em; }
+#hud .k-mon .k-mh { display:flex; align-items:center; gap:.45em; font-size:1.15em; }
+#hud .k-mon .k-mh svg { color:var(--hot); width:1.3em; height:1.3em; }
+#hud .k-mon .k-cnt { margin-left:auto; font-size:.85em; background:var(--hot); color:#fff; border-radius:1em; padding:0 .5em; }
+#hud .k-mbar { position:relative; height:1.25em; margin-top:.35em; background:#e4e8f2; border:.18em solid var(--ink); border-radius:1em; overflow:hidden; }
+#hud .k-mbar i { position:absolute; left:0; top:0; bottom:0; border-radius:1em; background:linear-gradient(#ff6a80,#e8294a); }
+#hud .k-now { display:none; margin-top:.45em; text-align:center; font-size:1.25em; color:#fff; background:var(--hot); border:.18em solid var(--ink); border-radius:1em; padding:.1em .5em; animation:kpulse .45s ease-in-out infinite alternate; }
+#hud .k-mon.open .k-now { display:block; }
+#hud .k-mon.open { border-color:var(--hot); }
+#hud .k-bottom { position:absolute; left:50%; bottom:1em; transform:translateX(-50%); display:flex; flex-direction:column; align-items:center; gap:.6em; }
+#hud .k-pow { display:flex; align-items:center; gap:.5em; padding:.3em .8em; }
+#hud .k-pow svg { color:var(--sun); width:1.5em; height:1.5em; stroke:var(--ink); stroke-width:1.5px; }
+#hud .k-pow .k-pl { font-size:.95em; }
+#hud .k-pbar { position:relative; width:15em; height:1.05em; background:#e4e8f2; border:.18em solid var(--ink); border-radius:1em; overflow:hidden; }
+#hud .k-pbar i { position:absolute; left:0; top:0; bottom:0; border-radius:1em; background:linear-gradient(90deg,#ffb800,#ffe066); }
+#hud .k-up { display:none; align-items:center; gap:.5em; padding:.3em 1.2em; font-size:1.7em; background:var(--sun); animation:kpulse .5s ease-in-out infinite alternate; }
+#hud .k-up svg { width:1.2em; height:1.2em; }
+#hud .k-btns { display:flex; gap:.7em; }
+#hud .k-b { position:relative; display:flex; flex-direction:column; align-items:center; justify-content:center; width:6.4em; height:5.2em; overflow:hidden; }
+#hud .k-b .k-ic { font-size:1.9em; color:var(--c, var(--ink)); }
+#hud .k-b .k-w { font-size:.95em; margin-top:.1em; }
+#hud .k-b .k-f { position:absolute; left:0; right:0; bottom:0; background:rgba(27,32,64,.16); }
+#hud .k-b.dim { background:#c9cede; color:#6c7190; }
+#hud .k-b.dim .k-ic { color:#8a8fa8; }
+#hud .k-b.on { transform:translateY(.2em); box-shadow:0 .1em 0 rgba(27,32,64,.35); background:#fff6cf; }
+#hud .k-b.ready { animation:kpop .35s ease-out; }
+#hud .k-k { display:inline-block; font-size:.72em; line-height:1.2; padding:.08em .45em; border-radius:.5em; background:var(--ink); color:#fff; white-space:nowrap; }
+#hud .k-k.pad { border-radius:1em; min-width:1.6em; text-align:center; }
+#hud .k-k.py { background:#e8b400; color:var(--ink); } #hud .k-k.pb { background:#e8394f; } #hud .k-k.pa { background:#2fb35a; }
+#hud .k-goal .k-k, #hud .k-up .k-k, #hud .k-tip .k-k { font-size:.62em; }
+#hud .k-b .k-k { position:absolute; top:.35em; right:.35em; font-size:.62em; }
+#hud .k-tip { position:absolute; left:50%; top:4.6em; transform:translateX(-50%); display:flex; align-items:center; gap:.6em; padding:.45em 1.1em; font-size:1.3em; white-space:nowrap; opacity:0; background:#eaf6ff; }
+#hud .k-tip .k-ic { font-size:1.3em; color:#2a7bff; }
+#hud .k-down { position:absolute; left:50%; top:42%; transform:translate(-50%,-50%); display:none; flex-direction:column; align-items:center; gap:.4em; padding:.6em 1.4em; font-size:1.6em; }
+#hud .k-ring { width:2.4em; height:2.4em; border-radius:50%; background:conic-gradient(var(--ok) var(--p,0deg), #e4e8f2 0); border:.12em solid var(--ink); }
+#hud .k-mk { position:absolute; left:0; top:0; display:none; transform:translate(-50%,-100%); color:var(--hot); will-change:transform; }
+#hud .k-mk .k-ar { width:2.6em; height:2.6em; animation:kbob .6s ease-in-out infinite alternate; filter:drop-shadow(0 0 0 var(--ink)); }
+#hud .k-mk .k-ar svg { width:100%; height:100%; stroke:var(--ink); stroke-width:2px; }
+#hud .k-edge { position:absolute; left:0; top:0; display:none; width:3.2em; height:3.2em; margin:-1.6em 0 0 -1.6em; color:var(--hot); will-change:transform; }
+#hud .k-edge svg { width:100%; height:100%; stroke:var(--ink); stroke-width:1.6px; }
+#hud .k-pop { position:absolute; left:0; top:0; display:none; transform:translate(-50%,-100%); text-align:center; color:#fff; font-size:1.7em; line-height:1; -webkit-text-stroke:.09em var(--ink); paint-order:stroke fill; text-shadow:0 .1em 0 var(--ink); will-change:transform; white-space:nowrap; }
+#hud .k-pop b { display:block; font-size:.62em; color:var(--sun); }
+@keyframes kflash { 50% { opacity:.9; } }
+@keyframes kpulse { from { transform:scale(1); } to { transform:scale(1.07); } }
+#hud .k-goal.alert, #hud .k-up { transform-origin:center; }
+#hud .k-goal.alert { animation:kgoal .45s ease-in-out infinite alternate; }
+@keyframes kgoal { from { transform:translateX(-50%) scale(1); } to { transform:translateX(-50%) scale(1.06); } }
+@keyframes kbob { from { transform:translateY(0); } to { transform:translateY(-.5em); } }
+@keyframes kpop { from { transform:scale(1.15); } to { transform:scale(1); } }
+/* the shared banner, name card and big card in the kid look */
+#hud.kid .banner h1 { font-size:3em; letter-spacing:.08em; color:#fff; -webkit-text-stroke:.07em #1b2040; paint-order:stroke fill; text-shadow:0 .08em 0 #1b2040; }
+#hud.kid .banner p { font-size:1.15em; letter-spacing:.04em; color:#fff; text-transform:none; -webkit-text-stroke:.06em #1b2040; paint-order:stroke fill; }
+#hud.kid .banner .rule { display:none; }
+#hud.kid .card { background:#fff; color:#1b2040; border:.22em solid #1b2040; border-radius:1.4em; box-shadow:0 .4em 0 rgba(27,32,64,.35); padding:1em 2.4em 1.2em; }
+#hud.kid .card h1 { letter-spacing:.06em; color:#ff3b5c; font-size:2.6em; margin-bottom:.25em; }
+#hud.kid .card p { color:#1b2040; font-size:1.2em; text-transform:none; }
+#hud.kid .card p.kgo { display:inline-flex; align-items:center; gap:.5em; margin-top:.8em; padding:.3em 1.2em; font-size:1.5em; background:#ffd23f; border:.18em solid #1b2040; border-radius:1em; letter-spacing:.06em; text-transform:uppercase; animation:kpulse .5s ease-in-out infinite alternate; }
+#hud.kid .sheet { width:30em; text-align:center; background:#fff; color:#1b2040; border:.25em solid #1b2040; border-radius:1.6em; padding:1.2em 1.6em 1.4em; box-shadow:0 .5em 0 rgba(27,32,64,.35); }
+#hud.kid .sheet h1 { color:#2a7bff; letter-spacing:.06em; font-size:2.8em; white-space:nowrap; -webkit-text-stroke:.04em #1b2040; }
+#hud.kid .sheet h2 { color:#ff3b5c; letter-spacing:.08em; font-size:1em; margin:.2em 0 .8em; }
+#hud.kid .start, #hud.kid .pause { background:radial-gradient(ellipse at 50% 45%, rgba(120,190,255,.35), rgba(20,60,120,.6)); }
+#hud.kid .kbrief { font-size:1.15em; text-transform:none; margin:.2em 0; }
+#hud.kid .kctl { display:grid; grid-template-columns:auto 1fr auto auto; gap:.35em .7em; align-items:center; margin:1em auto 0; width:max-content; font-size:1em; text-align:left; }
+#hud.kid .kctl .k-ic { font-size:1.4em; color:#2a7bff; }
+#hud.kid .kctl .k-k { font-size:.75em; }
+#hud.kid .go { animation:kpulse .6s ease-in-out infinite alternate; color:#1b2040; display:inline-block; margin-top:1em; padding:.3em 1.2em; background:#ffd23f; border:.18em solid #1b2040; border-radius:1em; letter-spacing:.06em; }
+`;
+
+export interface KidHud {
+  update(dt: number): void;
+  pop(at: THREE.Vector3, amount: number, from: string): void;
+  tip(text: string, action: string, seconds: number): void;
+  reset(): void;
+}
+
+/** the glyph chip for an action on the device used last */
+export function glyph(action: string, pad: boolean): string {
+  const t = (pad ? PAD : KEY)[action] ?? '';
+  if (!t) return '';
+  return `<span class="k-k${pad ? ` pad ${PAD_CLS[action] ?? ''}` : ''}">${t}</span>`;
+}
+/** the TEEN start / pause sheet: what each button does, both layouts */
+export function kidControls(): string {
+  const rows: [string, string, string][] = [
+    ['move', 'Drive', 'move'], ['fire', 'Shoot', 'fire'], ['special', 'Super move', 'special'],
+    ['stand', 'Stand up / drive', 'form'], ['switch', 'Switch robot', 'switch'], ['star', 'Team up!', 'call'],
+  ];
+  return `<div class="kctl">${rows.map(([ic, w, a]) => `<span class="k-ic">${ICON[ic]}</span><span>${w}</span>${glyph(a, false)}${glyph(a, true)}`).join('')}</div>`;
+}
+
+export function createKidHud(ctx: PlayCtx, root: HTMLElement): KidHud {
+  const ui = document.createElement('div');
+  ui.className = 'kui';
+  ui.innerHTML = `
+  <div class="k-mk"><div class="k-ar"><svg viewBox="0 0 24 24"><path d="M12 22 3 10h5V2h8v8h5z"/></svg></div></div>
+  <div class="k-edge"><svg viewBox="0 0 24 24"><path d="M12 2l9 18-9-5-9 5z"/></svg></div>
+  <div class="k-pops"></div>
+  <div class="k-me kp"><div class="k-chip">${ICON.robot}</div><div><div class="k-nm"></div><div class="k-hp"><i></i></div><div class="k-team"></div></div></div>
+  <div class="k-goal kp"><span class="k-gt"></span><span class="k-gk"></span></div>
+  <div class="k-mon kp"><div class="k-mh">${ICON.monster}<span class="k-mn">RIDGEBACK</span><span class="k-cnt"></span></div><div class="k-mbar"><i></i></div><div class="k-now">HIT IT NOW!</div></div>
+  <div class="k-down kp"><div class="k-ring"></div><div>Getting back up!</div></div>
+  <div class="k-tip kp"><span class="k-ic"></span><span class="k-tt"></span><span class="k-tk"></span></div>
+  <div class="k-bottom"><div class="k-pow kp">${ICON.star}<span class="k-pl">TEAM POWER</span><div class="k-pbar"><i></i></div></div>
+    <div class="k-up kp">${ICON.star}<span>TEAM UP!</span><span class="k-uk"></span></div><div class="k-btns"></div></div>`;
+  root.appendChild(ui);
+  const q = <T extends HTMLElement = HTMLElement>(s: string): T => ui.querySelector(s) as T;
+  const el = {
+    me: q('.k-me'), chip: q('.k-chip'), nm: q('.k-nm'), hp: q('.k-hp'), hpi: q('.k-hp i'), team: q('.k-team'),
+    goal: q('.k-goal'), gt: q('.k-gt'), gk: q('.k-gk'), mon: q('.k-mon'), mn: q('.k-mn'), cnt: q('.k-cnt'), mbi: q('.k-mbar i'),
+    down: q('.k-down'), ring: q('.k-ring'), tip: q('.k-tip'), tic: q('.k-tip .k-ic'), tt: q('.k-tt'), tk: q('.k-tk'),
+    mk: q('.k-mk'), edge: q('.k-edge'), pow: q('.k-pow'), pbi: q('.k-pbar i'), up: q('.k-up'), uk: q('.k-uk'), btns: q('.k-btns'), bottom: q('.k-bottom'),
+  };
+  const dots = UNIT_ORDER.map(() => { const d = document.createElement('span'); d.className = 'k-dot'; el.team.appendChild(d); return d; });
+  const btns = Array.from({ length: 4 }, () => {
+    const b = document.createElement('div'); b.className = 'k-b kp';
+    b.innerHTML = '<div class="k-f"></div><span class="k-k"></span><span class="k-ic"></span><span class="k-w"></span>';
+    el.btns.appendChild(b);
+    return { b, f: b.querySelector('.k-f') as HTMLElement, k: b.querySelector('.k-k') as HTMLElement, ic: b.querySelector('.k-ic') as HTMLElement, w: b.querySelector('.k-w') as HTMLElement, key: '', icon: '', ready: true };
+  });
+  const POPS = 8;
+  const pops = Array.from({ length: POPS }, () => {
+    const e = document.createElement('div'); e.className = 'k-pop'; (ui.querySelector('.k-pops') as HTMLElement).appendChild(e);
+    return { el: e, on: false, shown: false, at: new THREE.Vector3(), age: 0, amt: 0, owner: '', txt: '' };
+  });
+
+  const cache = new Map<object, string>();
+  const txt = (e: HTMLElement, s: string): void => { if (cache.get(e) !== s) { cache.set(e, s); e.textContent = s; } };
+  const html = (e: HTMLElement, s: string): void => { if (cache.get(e) !== s) { cache.set(e, s); e.innerHTML = s; } };
+  const sty = (e: HTMLElement, k: string, v: string): void => { const st = e.style as unknown as Record<string, string>; if (st[k] !== v) st[k] = v; };
+  const cls = (e: HTMLElement, c: string, on: boolean): void => { if (e.classList.contains(c) !== on) e.classList.toggle(c, on); };
+  const show = (e: HTMLElement, on: boolean, disp = 'block'): void => sty(e, 'display', on ? disp : 'none');
+  const pct = (x: number): string => `${(Math.max(0, Math.min(1, x)) * 100).toFixed(1)}%`;
+  const v = new THREE.Vector3();
+  let pad = false, tipT = 0, tipMax = 1;
+
+  function button(i: number, icon: string, word: string, action: string, fill: number, on: boolean, dim = false, color = ''): void {
+    const B = btns[i];
+    show(B.b, true, 'flex');
+    if (B.icon !== icon) { B.icon = icon; B.ic.innerHTML = ICON[icon]; }
+    txt(B.w, word);
+    const key = `${action}:${pad}`;
+    if (B.key !== key) { B.key = key; B.k.className = `k-k${pad ? ` pad ${PAD_CLS[action] ?? ''}` : ''}`; B.k.textContent = (pad ? PAD : KEY)[action] ?? ''; }
+    // a button just dims and refills (no numbers); it pops once when it is ready again
+    const ready = fill >= 0.999 && !dim;
+    cls(B.b, 'dim', !ready);
+    if (ready && !B.ready) { B.b.classList.remove('ready'); void B.b.offsetWidth; B.b.classList.add('ready'); }
+    B.ready = ready;
+    cls(B.b, 'on', on);
+    sty(B.f, 'height', fill < 0.999 && !dim ? pct(1 - fill) : '0%');
+    B.b.style.setProperty('--c', color || 'var(--ink)');
+  }
+  function project(x: number, y: number, z: number): boolean {
+    v.set(x, y, z).project(ctx.camera);
+    return v.z <= 1;
+  }
+
+  function markers(W: number, H: number): void {
+    const e = ctx.ember, ph = ctx.game.state.phase;
+    const fight = ph === 'fight' || ph === 'approach' || ph === 'chimera';
+    const live = e.spawned !== false && e.state !== 'dead';
+    const up = fight && live && e.exposed;
+    const near = fight && live && (e.exposed || e.state === 'tell');
+    let onScreen = false;
+    if (up) {
+      const ok = project(e.pos.x, e.root.position.y + 19, e.pos.z);
+      if (ok && Math.abs(v.x) < 0.95 && Math.abs(v.y) < 0.92) {
+        onScreen = true;
+        sty(el.mk, 'transform', `translate(${((v.x * 0.5 + 0.5) * W).toFixed(0)}px, ${((-v.y * 0.5 + 0.5) * H).toFixed(0)}px) translate(-50%, -100%)`);
+      }
+    }
+    show(el.mk, onScreen);
+    // off screen (or behind): a big arrow on the screen edge pointing at it
+    let edge = false;
+    if (near && !onScreen) {
+      const ty = e.exposed ? e.root.position.y + 8 : ctx.level.groundY(e.target.x, e.target.z) + 1;
+      const tx = e.exposed ? e.pos.x : e.target.x, tz = e.exposed ? e.pos.z : e.target.z;
+      const front = project(tx, ty, tz);
+      let sx = v.x, sy = v.y;
+      if (!front) { sx = -sx; sy = -sy; }
+      const k = Math.max(Math.abs(sx) / 0.86, Math.abs(sy) / 0.74, 1e-3);
+      if (k >= 1 || !front) {
+        sx /= Math.max(1, k); sy /= Math.max(1, k);
+        if (!front && Math.abs(sx) < 0.86 && Math.abs(sy) < 0.74) sy = -0.74;
+        edge = true;
+        const ang = Math.atan2(sx * W, sy * H) * 180 / Math.PI;
+        sty(el.edge, 'transform', `translate(${((sx * 0.5 + 0.5) * W).toFixed(0)}px, ${((-sy * 0.5 + 0.5) * H).toFixed(0)}px) rotate(${ang.toFixed(0)}deg)`);
+      }
+    }
+    show(el.edge, edge);
+  }
+
+  function updatePops(dt: number, W: number, H: number): void {
+    for (const d of pops) {
+      if (!d.on) continue;
+      d.age += dt;
+      if (d.age > 1.1) { d.on = false; d.shown = false; sty(d.el, 'display', 'none'); continue; }
+      // only strong hits pop (rapid small hits from one machine add up first)
+      if (d.amt < 22) { if (d.age > 0.45) d.on = false; continue; }
+      if (!project(d.at.x, d.at.y + 3 + d.age * 5, d.at.z)) { sty(d.el, 'display', 'none'); continue; }
+      const n = Math.round(d.amt);
+      const t = `${n >= 90 ? '<b>WOW!</b>' : n >= 45 ? '<b>POW!</b>' : ''}${n}`;
+      if (t !== d.txt) { d.txt = t; d.el.innerHTML = t; }
+      if (!d.shown) { d.shown = true; d.el.style.color = KID_COL[d.owner] ?? '#ffffff'; }
+      const s = d.age < 0.12 ? 0.6 + d.age / 0.12 * 0.6 : Math.max(1, 1.2 - (d.age - 0.12) * 0.8);
+      sty(d.el, 'display', 'block');
+      sty(d.el, 'transform', `translate(${((v.x * 0.5 + 0.5) * W).toFixed(0)}px, ${((-v.y * 0.5 + 0.5) * H).toFixed(0)}px) translate(-50%, -100%) scale(${(s * Math.min(1.5, 0.85 + n / 120)).toFixed(2)})`);
+      sty(d.el, 'opacity', (d.age < 0.8 ? 1 : 1 - (d.age - 0.8) / 0.3).toFixed(2));
+    }
+  }
+
+  return {
+    update(dt) {
+      const s = ctx.game.state, ph = s.phase, units = ctx.machines.units;
+      pad = ctx.controls?.device === 'pad';
+      const W = root.clientWidth, H = root.clientHeight;
+      const playing = ph !== 'start' && !INFO.cut.on;
+      show(ui, playing && !s.paused);
+      if (!playing || s.paused) return;
+      const vehicles = ph === 'approach' || ph === 'fight' || ph === 'call';
+      const chim = ph === 'chimera' || ph === 'strike';
+      const lost = ph === 'lose';
+      // ---- top-left: me
+      show(el.me, (vehicles || chim) && !lost, 'flex');
+      const me = units[s.active];
+      if (vehicles) {
+        txt(el.nm, NAME[s.active]);
+        sty(el.chip, 'background', KID_COL[s.active]);
+        const k = me.disabled ? 0 : me.hp / me.maxHp;
+        sty(el.hpi, 'width', pct(k)); cls(el.hp, 'mid', k < 0.6 && k >= 0.3); cls(el.hp, 'low', k < 0.3);
+        show(el.team, true, 'flex');
+        let j = 0;
+        for (const id of UNIT_ORDER) {
+          const d = dots[j++];
+          if (id === s.active) { show(d, false); continue; }
+          show(d, true, 'inline-block');
+          sty(d, 'background', KID_COL[id]);
+          cls(d, 'kdn', units[id].disabled);
+        }
+      } else if (chim) {
+        txt(el.nm, INFO.titan.on ? 'GRAND TITAN' : 'CHIMERA');
+        sty(el.chip, 'background', KID_COL.CHIMERA);
+        const k = Math.max(0, ctx.chimera.integrity) / (ctx.chimera.maxIntegrity ?? 300);
+        sty(el.hpi, 'width', pct(k)); cls(el.hp, 'mid', k < 0.6 && k >= 0.3); cls(el.hp, 'low', k < 0.3);
+        show(el.team, false);
+      }
+      // ---- top-centre: the goal line
+      const g = INFO.goal;
+      show(el.goal, !!g, 'flex');
+      if (g) {
+        txt(el.gt, g);
+        html(el.gk, INFO.goalAct ? glyph(INFO.goalAct, pad) : '');
+        cls(el.goal, 'alert', g === 'Move away!' || g === 'Look out! Move!' || g === 'Guard!' || g === 'Hit it now!');
+      }
+      // ---- top-right: the monster
+      const e = ctx.ember, Hh = s.horde;
+      const live = e.spawned !== false && e.state !== 'dead';
+      const nAlive = Hh ? Hh.alive : live ? 1 : 0;
+      show(el.mon, (vehicles || chim) && !lost && live, 'block');
+      if (live) {
+        sty(el.mbi, 'width', pct((e.coreHp ?? 1) / Math.max(1, e.coreMax ?? 1)));
+        txt(el.cnt, nAlive > 1 ? `x${nAlive}` : '');
+        show(el.cnt, nAlive > 1, 'inline-block');
+        cls(el.mon, 'open', e.exposed && (e.coreOpen > 0 || (e.staggered ?? 0) > 0 || (e.toppled ?? 0) > 0));
+      }
+      // ---- bottom: TEAM POWER, TEAM UP, the buttons
+      show(el.bottom, (vehicles || chim) && !lost, 'flex');
+      const full = vehicles && s.link >= 1 && !INFO.noChimera;
+      show(el.pow, vehicles && !full, 'flex');
+      sty(el.pbi, 'width', pct(s.link));
+      show(el.up, full, 'flex');
+      if (full) html(el.uk, glyph('call', pad));
+      let n = 0;
+      if (vehicles) {
+        const F = INFO.forms[s.active], st = !!F && F.k > 0.5;
+        const fire = ctx.controls ? ctx.controls.down('fire') : false;
+        const col = KID_COL[s.active];
+        button(n++, 'fire', 'FIRE', 'fire', 1, fire && !me.disabled, me.disabled, col);
+        const pw = st ? (F.melee >= 0 ? 0 : 1 - F.cd / 4) : me.specialMax > 0 ? 1 - me.specialCd / me.specialMax : 1;
+        button(n++, 'special', st ? 'PUNCH' : 'POWER', 'special', pw, st && F.melee >= 0, me.disabled, col);
+        button(n++, st ? 'drive' : 'stand', st ? 'DRIVE' : 'STAND UP', 'form', 1, false, me.disabled, col);
+        button(n++, 'switch', 'SWITCH', 'switch', 1, false, false, col);
+      } else if (chim) {
+        const col = KID_COL.CHIMERA, fire = ctx.controls ? ctx.controls.down('fire') : false;
+        button(n++, 'fire', 'FIRE', 'fire', 1, fire, false, col);
+        button(n++, 'special', 'POWER', 'special', 1 - INFO.kidPower / INFO.kidPowerMax, ctx.chimera.charging, false, col);
+        button(n++, 'brace', 'GUARD', 'brace', INFO.kidGuardOn > 0 ? 1 : 1 - INFO.kidGuardCd / INFO.kidGuardMax, INFO.kidGuardOn > 0, false, col);
+        // the Grand Titan's prompt, only while its model is present
+        if (INFO.titan.present && !INFO.titan.on && ph === 'chimera') button(n++, 'titan', 'TITAN', 'form', 1, false, false, '#ffb800');
+      }
+      for (let i = n; i < btns.length; i++) show(btns[i].b, false);
+      // ---- my robot is down: it gets back up by itself
+      const down = vehicles && me.disabled;
+      show(el.down, down, 'flex');
+      if (down) el.ring.style.setProperty('--p', `${Math.round((INFO.kidDown[s.active] ?? 0) * 360)}deg`);
+      // ---- tutorial card
+      tipT = Math.max(0, tipT - dt);
+      const ta = tipT > 0 ? Math.min(1, (tipMax - tipT) / 0.2, tipT / 0.4) : 0;
+      sty(el.tip, 'opacity', ta.toFixed(2));
+      show(el.tip, ta > 0 && !lost && !full, 'flex');
+      markers(W, H);
+      updatePops(dt, W, H);
+    },
+    pop(at, amount, from) {
+      const owner = from.split(':')[0];
+      for (const d of pops) if (d.on && d.owner === owner && d.age < 0.4) { d.amt += amount; d.at.lerp(at, 0.3); return; }
+      let d = pops[0];
+      for (const x of pops) { if (!x.on) { d = x; break; } if (x.age > d.age) d = x; }
+      d.on = true; d.shown = false; d.at.copy(at); d.age = 0; d.amt = amount; d.owner = owner; d.txt = '';
+      sty(d.el, 'display', 'none');
+    },
+    tip(text, action, seconds) {
+      txt(el.tt, text);
+      const icon = action === 'call' ? 'star' : action === 'form' ? 'stand' : ICON[action] ? action : 'fire';
+      html(el.tic, ICON[icon]);
+      html(el.tk, glyph(action, pad));
+      tipT = seconds; tipMax = seconds;
+    },
+    reset() { tipT = 0; for (const d of pops) { d.on = false; d.el.style.display = 'none'; } },
+  };
+}

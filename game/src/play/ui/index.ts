@@ -14,6 +14,8 @@ import { MELEE } from '../machines/forms';
 import { HUD_CSS } from './style';
 import { createSights } from './sights';
 import { keyName, LAYOUT } from './prompts';
+import { TEEN } from '../cast';
+import { createKidHud, glyph, KID_CSS, kidControls } from './kid';
 
 const NAMES: Record<MachineId, string> = { KITSUNE: 'Kitsune', BEHEMOTH: 'Behemoth', LADON: 'Ladon', PHOENIX: 'Phoenix', ASPIDOCHELONE: 'Aspidochelone' };
 const STATE_TXT: Record<string, string> = { burrow: 'burrowing', tell: 'surfacing', breach: 'breach', surface: 'surfaced', slam: 'ridge slam', dive: 'diving', dead: 'dead' };
@@ -24,6 +26,11 @@ export function createHud(ctx: PlayCtx): HudLike {
   }
   const root = (document.getElementById('hud') ?? document.body.appendChild(document.createElement('div'))) as HTMLElement;
   root.id = 'hud';
+  // R17 (kid-friendly owner): the TEEN cast gets the big, bright kid HUD (ui/kid.ts); the instrument panels are hidden
+  if (TEEN && !document.getElementById('hud-kid-css')) {
+    const s = document.createElement('style'); s.id = 'hud-kid-css'; s.textContent = KID_CSS; document.head.appendChild(s);
+  }
+  if (TEEN) root.classList.add('kid');
   const rows = UNIT_ORDER.map((id, i) => `<div class="row" data-id="${id}"><span class="k">${i + 1}</span><span class="n">${NAMES[id]}</span><span class="bar"><i></i></span><span class="w">MOVING</span><span class="cd"></span></div>`).join('');
   root.innerHTML = `
   <div class="vig"></div>
@@ -53,14 +60,22 @@ export function createHud(ctx: PlayCtx): HudLike {
   <div class="banner"><h1></h1><div class="rule"></div><p></p></div>
   <div class="name"><h1>CHIMERA</h1><div class="rule"></div><p>five machines, one beast</p></div>
   <div class="card"></div>
-  <div class="start"><div class="sheet"><h1>SNAP TITANS</h1><h2>Rubble Slope &middot; Saltmere old quarter</h2>
+  <div class="skipc"><kbd>SPACE</kbd> skip</div>
+  ${TEEN
+    // R17: the sunny harbour's own card: short, friendly, the four buttons and TEAM UP
+    ? `<div class="start"><div class="sheet"><h1>SNAP TITANS</h1><h2>Level 1 &middot; Sunny Gull Harbour</h2>
+    <p class="kbrief">Giant robots vs big monsters!</p><p class="kbrief">Beat the monsters with your team.</p>
+    ${kidControls()}<div class="go">Press ENTER or A to play!</div></div></div>
+  <div class="pause"><div class="sheet"><h1>PAUSED</h1><h2>P / Esc or Start to play</h2>${kidControls()}</div></div>`
+    : `<div class="start"><div class="sheet"><h1>SNAP TITANS</h1><h2>Rubble Slope &middot; Saltmere old quarter</h2>
     <div class="brief"><p>A Ridgeback is burrowing under the rail yard. Empty its core to kill it: the core only takes real damage while it is open.</p>
     <p>It opens when it breaches or slams, when Ladon's hook holds it, when it staggers on Behemoth's trench, and for a long time when you topple it.</p>
     <p>LINK fills as you fight. With the trench dug you may call CHIMERA: bigger guns, the bite and the breaker strike.</p></div>
     <div class="ctl">${controls()}</div><div class="go">Press Enter to deploy</div></div></div>
-  <div class="pause"><div class="sheet"><h1>PAUSED</h1><h2>P or Esc to resume</h2><div class="ctl">${controls()}</div></div></div>`;
+  <div class="pause"><div class="sheet"><h1>PAUSED</h1><h2>P or Esc to resume</h2><div class="ctl">${controls()}</div></div></div>`}`;
   const q = <T extends HTMLElement = HTMLElement>(s: string): T => root.querySelector(s) as T;
   const sights = createSights(ctx, root);
+  const kid = TEEN ? createKidHud(ctx, root) : null;
   const el = {
     vig: q('.vig'), obj: q('.obj'), hint: q('.hint'), es: q('.es'), heat: q('.heat i'), core: q('.core'), cv: q('.cv'), tell: q('.tell'),
     link: q('.link'), lv: q('.lv'), lbar: q('.link .bar i'), pips: Array.from(root.querySelectorAll('.pips span')) as HTMLElement[],
@@ -70,6 +85,7 @@ export function createHud(ctx: PlayCtx): HudLike {
     emb: q('.emb'), bl: q('.bl'), callK: q('.call kbd'), strikeK: q('.strike span'),
     chv: q('.chv'), chb: q('.chb'), chbi: q('.chb i'), ftw: q('.ftw'), ftv: q('.ftv'), ftb: q('.ftb'), ftbi: q('.ftb i'),
     tow: q('.tow'), tv: q('.tv'), tbi: q('.tb i'), wrow: q('.wrow'),
+    skipc: q('.skipc'), skipK: q('.skipc kbd'), nameH: q('.name h1'), nameP: q('.name p'),
     enm: q('.enm'), tg: q('.tg'), banner: q('.banner'), bh: q('.banner h1'), bp: q('.banner p'), chw: q('.chw'), cgv: q('.cgv'), cgb: q('.chg i'),
   };
   let bannerT = 0, bannerMax = 1, msgMax = 1;
@@ -106,6 +122,15 @@ export function createHud(ctx: PlayCtx): HudLike {
 #hud .wc.fl{background:rgba(200,225,255,.22)}`;
     document.head.appendChild(st);
   }
+  // R16 (cutscene owner): while a transformation cutscene plays the HUD hides except a small skip prompt and the name card
+  if (!document.getElementById('hud-cut-css')) {
+    const st = document.createElement('style'); st.id = 'hud-cut-css';
+    st.textContent = `#hud.cut > *:not(.name):not(.skipc):not(.pause){display:none !important}
+#hud .skipc{position:absolute;right:1.4em;bottom:1.2em;display:none;font-size:.78em;letter-spacing:.12em;color:var(--dim);opacity:.85}
+#hud .skipc kbd{margin-right:.5em}
+#hud.cut .skipc{display:block}`;
+    document.head.appendChild(st);
+  }
   const wcells = CHIMERA_ROW.map((S, i) => {
     const c = document.createElement('div'); c.className = 'wc';
     const b = document.createElement('b'); b.textContent = String(i + 1);
@@ -132,7 +157,8 @@ export function createHud(ctx: PlayCtx): HudLike {
   let msgT = 0, nameT = 0, cardBad = false, dev: 'keys' | 'pad' = 'keys';
   const K = (a: Parameters<typeof keyName>[0]): string => keyName(a, dev);
   const v = new THREE.Vector3();
-  ctx.events.on('phase', (e) => { if (e.phase === 'chimera' && e.prev === 'build') nameT = RULES.nameCard; });
+  ctx.events.on('phase', (e) => { if (e.phase === 'chimera' && e.prev === 'build') { nameT = RULES.nameCard; nameLen = RULES.nameCard; txt(el.nameH, 'CHIMERA'); txt(el.nameP, 'five machines, one beast'); } });
+  let nameLen: number = RULES.nameCard;
   // R7: damage numbers on the Ridgeback in the dealing machine's colour (never orange); rapid hits from one machine add
   // into its latest number
   const DN_COL: Record<string, string> = { KITSUNE: '#5a8cff', BEHEMOTH: '#e03a4e', LADON: '#3fd497', PHOENIX: '#ffd640', ASPIDOCHELONE: '#a585ff', CHIMERA: '#e8f0fa' };
@@ -220,6 +246,9 @@ export function createHud(ctx: PlayCtx): HudLike {
       const s = ctx.game.state, phase = s.phase, units = ctx.machines.units;
       dev = ctx.controls ? ctx.controls.device : 'keys';
       const playing = phase !== 'start';
+      // R16: the cutscene look (everything but the skip prompt and the name card hidden)
+      cls(root, 'cut', INFO.cut.on);
+      if (INFO.cut.on) txt(el.skipK, dev === 'pad' ? 'A' : 'SPACE');
       show(el.start, phase === 'start', 'flex');
       show(el.pause, s.paused && playing, 'flex');
       const vehicles = phase === 'approach' || phase === 'fight' || phase === 'call';
@@ -284,8 +313,9 @@ export function createHud(ctx: PlayCtx): HudLike {
         const integ = building ? INFO.buildIntegrity : ctx.chimera.integrity;
         txt(el.iv, `${Math.ceil(integ)} / 300`);
         sty(el.ibar, 'width', pct(integ / 300));
-        txt(el.bl, building ? 'Build' : 'Locks');
-        txt(el.bv, building ? `${Math.floor(s.combine.progress * 100)}%` : `Perfect ${s.combine.perfects}`);
+        // R16 (TEEN): no tap rings, so no lock score: the row shows the kills instead
+        txt(el.bl, building ? 'Build' : TEEN ? 'Kills' : 'Locks');
+        txt(el.bv, building ? `${Math.floor(s.combine.progress * 100)}%` : TEEN ? String(H ? H.kills : 0) : `Perfect ${s.combine.perfects}`);
         sty(el.bbar, 'width', building ? pct(s.combine.progress) : '100%');
         txt(el.bld.firstChild as HTMLElement, building ? 'CHIMERA forming' : 'CHIMERA');
         // horde: the link charge drains while CHIMERA holds; at 0 it splits back into the five
@@ -325,6 +355,8 @@ export function createHud(ctx: PlayCtx): HudLike {
           sty(keyEls[n - 1].fill, 'width', pct(C.brace));
         }
         keySlot(n++, K('call'), 'strike', 0, 0, s.prompt === 'ENTER: BREAKER STRIKE');
+        // R16 third stage: the Grand Titan call shows only when its model is present
+        if (INFO.titan.present && !INFO.titan.on && n < keyEls.length) keySlot(n++, K('form'), 'GRAND TITAN', 0, 0, false);
       }
       // the weapon row (R9)
       const chimRow = phase === 'chimera' || phase === 'strike';
@@ -406,16 +438,18 @@ export function createHud(ctx: PlayCtx): HudLike {
       const ba = bannerT > 0 ? Math.min(1, (bannerMax - bannerT) / 0.25, bannerT / 0.6) : 0;
       show(el.banner, ba > 0); sty(el.banner, 'opacity', ba.toFixed(2));
       nameT = Math.max(0, nameT - dt);
-      const na = nameT > 0 ? Math.min(1, (RULES.nameCard - nameT) / 0.25, nameT / 0.5) : 0;
+      const na = nameT > 0 ? Math.min(1, (nameLen - nameT) / 0.25, nameT / 0.5) : 0;
       sty(el.name, 'opacity', na.toFixed(2));
       show(el.name, na > 0); // fixer 2: a hidden name card no longer sits in the page text
       cls(el.card, 'bad', cardBad);
-      updateNumbers(dt);
+      if (kid) kid.update(dt); else updateNumbers(dt);
     },
-    damageNumber,
+    damageNumber(at, amount, from) { if (kid) kid.pop(at, amount, from); else damageNumber(at, amount, from); },
+    tip(text, action, seconds = 3.6) { kid?.tip(text, action, seconds); },
     late(dt: number) { sights.draw(dt); },
     message(text, seconds = 2) { txt(el.msg, text); msgT = Math.min(seconds, 4); msgMax = msgT; },
     banner(title, sub, seconds) { txt(el.bh, title); txt(el.bp, sub); bannerT = seconds; bannerMax = seconds; },
+    nameCard(title, sub, seconds) { txt(el.nameH, title); txt(el.nameP, sub); nameT = seconds; nameLen = seconds; },
     card(title, lines = []) {
       if (!title) { el.card.style.display = 'none'; el.card.textContent = ''; return; }
       cardBad = title === 'The line broke';
@@ -423,9 +457,13 @@ export function createHud(ctx: PlayCtx): HudLike {
       el.card.style.display = 'block';
       el.card.innerHTML = '';
       const h = document.createElement('h1'); h.textContent = title; el.card.appendChild(h);
-      for (const l of lines) { const p = document.createElement('p'); p.textContent = l; el.card.appendChild(p); }
+      for (const l of lines) {
+        const p = document.createElement('p'); p.textContent = l; el.card.appendChild(p);
+        // R17 (TEEN): "TRY AGAIN" is one big button with its glyph
+        if (kid && l === 'TRY AGAIN') { p.className = 'kgo'; p.innerHTML = `TRY AGAIN ${glyph('call', dev === 'pad')}`; }
+      }
     },
-    reset() { txt(el.msg, ''); msgT = 0; nameT = 0; bannerT = 0; el.card.style.display = 'none'; },
+    reset() { txt(el.msg, ''); msgT = 0; nameT = 0; bannerT = 0; el.card.style.display = 'none'; kid?.reset(); },
   };
 }
 

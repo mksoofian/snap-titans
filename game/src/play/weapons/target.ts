@@ -5,6 +5,7 @@
  */
 import * as THREE from 'three';
 import type { EmberLike, WeaponHitWhat } from '../types';
+import { TEEN } from '../cast';
 
 export interface TargetHitInfo {
   point: THREE.Vector3;
@@ -141,8 +142,9 @@ export function createBoxTarget(o: BoxTargetOpts): WeaponTarget {
 export function emberTarget(ember: EmberLike, id = 'ridgeback'): WeaponTarget {
   return createBoxTarget({
     // fight integrator: the body frame (flinch, roll, topple) so wounds and a lodged harpoon follow the body
-    id, frame: ember.bodyFrame ?? ember.root, size: [12, 15, 35], plateAbove: 10.5,
-    core: { world: (out) => ember.corePos(out), radius: 2.6, open: () => ember.coreOpen > 0 },
+    // R17 (kid-friendly owner, TEEN): a more generous body and a big weak spot that can always be hit (it does more)
+    id, frame: ember.bodyFrame ?? ember.root, size: TEEN ? [15, 17, 38] : [12, 15, 35], plateAbove: TEEN ? 12.5 : 10.5,
+    core: { world: (out) => ember.corePos(out), radius: TEEN ? 4.2 : 2.6, open: () => TEEN || ember.coreOpen > 0 },
     alive: () => ember.exposed && ember.state !== 'dead',
     aim: (out) => ember.aimPoint(out),
   });

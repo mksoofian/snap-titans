@@ -72,6 +72,69 @@ export function buildSkyDome(): { mesh: THREE.Mesh; uTime: { value: number } } {
   return { mesh, uTime };
 }
 
+/** direction TO the sun for the daytime harbour (teen cast): east-south-east over the sea, about 28 degrees up */
+export const SUN_DIR = new THREE.Vector3(0.72, 0.47, -0.5).normalize();
+/** the daytime haze / horizon colour (fog and background use it so far things melt into the sky) */
+export const DAY_HAZE = 0xc4d8e8;
+
+/** The daytime sky (teen cast): saturated blue overhead to a pale haze at the horizon, a visible sun with a warm glow,
+ *  and stylised cumulus lit warm on the sun side with cool blue-grey bellies. `sunK` scales the disc (the environment
+ *  copy uses a dim one so the sun does not blow out every reflection). */
+export function buildDaySky(sunK = 1): { mesh: THREE.Mesh; uTime: { value: number } } {
+  const uTime = { value: 0 };
+  const mat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime, uSunK: { value: sunK },
+      uSun: { value: SUN_DIR },
+      uZen: { value: lin(0x2a6fd0) }, uMid: { value: lin(0x62a4e6) }, uHor: { value: lin(DAY_HAZE) },
+      uSunCol: { value: lin(0xfff1d6) },
+    },
+    vertexShader: /* glsl */`
+      varying vec3 vW;
+      void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+    fragmentShader: /* glsl */`
+      uniform float uTime, uSunK; uniform vec3 uSun, uZen, uMid, uHor, uSunCol;
+      varying vec3 vW;
+      float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y); }
+      float fbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += a * vn(p); p = p * 2.03 + vec2(1.7, 9.2); a *= 0.5; } return s; }
+      void main() {
+        vec3 d = normalize(vW - cameraPosition);
+        float y = d.y;
+        vec3 col = mix(uHor, uMid, smoothstep(0.0, 0.25, y));
+        col = mix(col, uZen, smoothstep(0.25, 0.9, y));
+        float md = max(dot(d, uSun), 0.0);
+        // warm forward scatter around the sun, stronger near the horizon
+        col += uSunCol * (pow(md, 6.0) * 0.22 + pow(md, 48.0) * 0.35) * (0.6 + 0.4 * (1.0 - smoothstep(0.0, 0.5, y)));
+        // cumulus: a flat cloud layer, fbm shapes, lit from the sun side
+        vec2 cp = d.xz / (y + 0.08) * 1.1 + vec2(uTime * 0.004, uTime * 0.0015);
+        float c = fbm(cp);
+        float cl = smoothstep(0.5, 0.72, c) * smoothstep(0.02, 0.16, y) * (1.0 - 0.9 * smoothstep(0.95, 0.993, md)); // a clear patch round the sun
+        float c2 = fbm(cp + uSun.xz * 0.22);
+        float lit = clamp(0.55 + (c - c2) * 5.0, 0.0, 1.0);
+        vec3 ccol = mix(vec3(0.56, 0.63, 0.76), vec3(1.05, 0.98, 0.9), lit) * (1.0 + 0.6 * pow(md, 4.0));
+        ccol = mix(ccol, uHor, 1.0 - smoothstep(0.03, 0.3, y)); // far clouds fade into the haze
+        col = mix(col, ccol, cl * 0.92);
+        // sun disc (behind thin cloud it still glows)
+        float disc = smoothstep(0.99935, 0.9996, md);
+        col += uSunCol * disc * 14.0 * uSunK * (1.0 - cl * 0.7);
+        col += uSunCol * pow(md, 900.0) * 3.0 * uSunK;
+        if (y < 0.0) col = uHor;
+        gl_FragColor = vec4(col, 1.0);
+      }`,
+    side: THREE.BackSide,
+    depthWrite: false,
+    fog: false,
+  });
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(1500, 48, 24), mat);
+  mesh.name = 'sky';
+  mesh.renderOrder = -10;
+  mesh.frustumCulled = false;
+  mesh.matrixAutoUpdate = false;
+  return { mesh, uTime };
+}
+
 /** drifting ash around the camera */
 export function buildAsh(count = 1600): { points: THREE.Points; uTime: { value: number } } {
   const seeds = new Float32Array(count * 3), size = new Float32Array(count);

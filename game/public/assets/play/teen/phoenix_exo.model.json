@@ -1,0 +1,1390 @@
+{
+ "id": "phoenix_exo",
+ "file": "phoenix_exo.glb",
+ "bytes": 3570060,
+ "units": "metres",
+ "axes": "glTF: +x = the robot's LEFT, +y up, +z forward (the robot faces +z)",
+ "origin": "ground (soles at y = 0), x = mid-plane of the hip pivots (centre-line pivots sit on x = 0), z = halfway between the ankleL and ankleR pivots",
+ "scale_from_tripo": 11.63868,
+ "offset_tripo_units": [
+  -0.0025,
+  -0.0,
+  -0.021
+ ],
+ "height_m": 11.4,
+ "height_point": "inner blade tips (blade_1, blade_2), from the approved 4-view prompt: inner blade tips 11.4 m, crest top 10.9 m",
+ "height_group": "blade_1",
+ "bounds_min": [
+  -3.6446,
+  0.0,
+  -2.3943
+ ],
+ "bounds_max": [
+  3.5866,
+  11.4,
+  1.905
+ ],
+ "total_tris": 54973,
+ "meshes": 29,
+ "material": {
+  "name": "phoenix_exo",
+  "atlas": {
+   "size": [
+    2048,
+    2048
+   ],
+   "format": "JPEG",
+   "quality": 88,
+   "source": "game/work/phoenix_atlas_2048.png"
+  },
+  "look": "cartoon: base colour as emission, one soft light step, Khronos PBR Neutral +0.4"
+ },
+ "normals": "angle:40",
+ "groups": {
+  "skirt": {
+   "tris": 528,
+   "verts": 297,
+   "parent": null,
+   "pivot": [
+    0.0,
+    5.7715,
+    0.1374
+   ],
+   "bbox_min": [
+    -0.7536,
+    5.1738,
+    -0.5399
+   ],
+   "bbox_max": [
+    0.7489,
+    6.6763,
+    0.9274
+   ],
+   "centroid": [
+    -0.0023,
+    6.087,
+    0.3412
+   ],
+   "parts": [
+    "tripo_part_10"
+   ],
+   "pieces": [
+    "tripo_part_10"
+   ]
+  },
+  "torso": {
+   "tris": 2900,
+   "verts": 1681,
+   "parent": "skirt",
+   "pivot": [
+    0.0,
+    6.5975,
+    0.6672
+   ],
+   "bbox_min": [
+    -1.2447,
+    6.1834,
+    -1.139
+   ],
+   "bbox_max": [
+    1.2671,
+    9.3534,
+    1.3582
+   ],
+   "centroid": [
+    -0.0064,
+    7.6824,
+    0.2947
+   ],
+   "parts": [
+    "tripo_part_0",
+    "tripo_part_12",
+    "tripo_part_13",
+    "tripo_part_15",
+    "tripo_part_16",
+    "tripo_part_73"
+   ],
+   "pieces": [
+    "tripo_part_0__lo",
+    "tripo_part_12",
+    "tripo_part_13",
+    "tripo_part_15",
+    "tripo_part_16__hi",
+    "tripo_part_73"
+   ]
+  },
+  "helm": {
+   "tris": 6879,
+   "verts": 3851,
+   "parent": "torso",
+   "pivot": [
+    0.0,
+    9.1297,
+    0.0728
+   ],
+   "bbox_min": [
+    -0.5551,
+    9.0366,
+    -1.2619
+   ],
+   "bbox_max": [
+    0.6371,
+    10.9344,
+    1.1335
+   ],
+   "centroid": [
+    0.0353,
+    9.9056,
+    -0.1773
+   ],
+   "parts": [
+    "tripo_part_18",
+    "tripo_part_31",
+    "tripo_part_33",
+    "tripo_part_38",
+    "tripo_part_54",
+    "tripo_part_56",
+    "tripo_part_63",
+    "tripo_part_65",
+    "tripo_part_67",
+    "tripo_part_69",
+    "tripo_part_79",
+    "tripo_part_80",
+    "tripo_part_81"
+   ],
+   "pieces": [
+    "tripo_part_18",
+    "tripo_part_31",
+    "tripo_part_33",
+    "tripo_part_38",
+    "tripo_part_54",
+    "tripo_part_56",
+    "tripo_part_63",
+    "tripo_part_65",
+    "tripo_part_67",
+    "tripo_part_69",
+    "tripo_part_79",
+    "tripo_part_80",
+    "tripo_part_81"
+   ]
+  },
+  "hubL": {
+   "tris": 979,
+   "verts": 534,
+   "parent": "torso",
+   "pivot": [
+    0.7991,
+    8.2797,
+    -1.2748
+   ],
+   "bbox_min": [
+    0.3518,
+    7.7924,
+    -1.7227
+   ],
+   "bbox_max": [
+    1.2463,
+    8.767,
+    -0.827
+   ],
+   "centroid": [
+    0.8077,
+    8.277,
+    -1.4118
+   ],
+   "parts": [
+    "tripo_part_45",
+    "tripo_part_60"
+   ],
+   "pieces": [
+    "tripo_part_45",
+    "tripo_part_60"
+   ],
+   "spin_axis": [
+    0.013,
+    0.0791,
+    0.9968
+   ]
+  },
+  "hubR": {
+   "tris": 1156,
+   "verts": 630,
+   "parent": "torso",
+   "pivot": [
+    -0.8174,
+    8.2474,
+    -1.2294
+   ],
+   "bbox_min": [
+    -1.2801,
+    7.7277,
+    -1.7237
+   ],
+   "bbox_max": [
+    -0.3546,
+    8.767,
+    -0.735
+   ],
+   "centroid": [
+    -0.8293,
+    8.2692,
+    -1.3742
+   ],
+   "parts": [
+    "tripo_part_29",
+    "tripo_part_53"
+   ],
+   "pieces": [
+    "tripo_part_29",
+    "tripo_part_53"
+   ],
+   "spin_axis": [
+    -0.026,
+    0.1233,
+    0.992
+   ]
+  },
+  "blade_0": {
+   "tris": 479,
+   "verts": 249,
+   "parent": "hubR",
+   "pivot": [
+    -1.0025,
+    8.5713,
+    -1.4463
+   ],
+   "bbox_min": [
+    -2.9832,
+    8.4667,
+    -2.3622
+   ],
+   "bbox_max": [
+    -0.8633,
+    11.1954,
+    -1.3743
+   ],
+   "centroid": [
+    -2.1701,
+    10.1201,
+    -1.9471
+   ],
+   "parts": [
+    "tripo_part_9"
+   ],
+   "pieces": [
+    "tripo_part_9"
+   ]
+  },
+  "blade_1": {
+   "tris": 505,
+   "verts": 268,
+   "parent": "hubR",
+   "pivot": [
+    -0.7448,
+    8.5758,
+    -1.445
+   ],
+   "bbox_min": [
+    -2.2602,
+    8.5058,
+    -2.3943
+   ],
+   "bbox_max": [
+    -0.612,
+    11.4,
+    -1.3805
+   ],
+   "centroid": [
+    -1.6078,
+    10.2244,
+    -1.9651
+   ],
+   "parts": [
+    "tripo_part_11"
+   ],
+   "pieces": [
+    "tripo_part_11"
+   ]
+  },
+  "blade_2": {
+   "tris": 384,
+   "verts": 207,
+   "parent": "hubL",
+   "pivot": [
+    0.7539,
+    8.5832,
+    -1.4547
+   ],
+   "bbox_min": [
+    0.5746,
+    8.4616,
+    -2.3929
+   ],
+   "bbox_max": [
+    2.2595,
+    11.4,
+    -1.3866
+   ],
+   "centroid": [
+    1.4562,
+    9.9116,
+    -1.8692
+   ],
+   "parts": [
+    "tripo_part_35"
+   ],
+   "pieces": [
+    "tripo_part_35"
+   ]
+  },
+  "blade_3": {
+   "tris": 476,
+   "verts": 245,
+   "parent": "hubL",
+   "pivot": [
+    0.9846,
+    8.5457,
+    -1.4456
+   ],
+   "bbox_min": [
+    0.8784,
+    8.4685,
+    -2.356
+   ],
+   "bbox_max": [
+    2.9764,
+    11.1965,
+    -1.3789
+   ],
+   "centroid": [
+    2.0304,
+    9.902,
+    -1.8839
+   ],
+   "parts": [
+    "tripo_part_8"
+   ],
+   "pieces": [
+    "tripo_part_8"
+   ]
+  },
+  "tailBoom": {
+   "tris": 2339,
+   "verts": 1331,
+   "parent": "torso",
+   "pivot": [
+    0.0,
+    7.9172,
+    -1.0708
+   ],
+   "bbox_min": [
+    -0.7938,
+    4.5776,
+    -1.3289
+   ],
+   "bbox_max": [
+    0.7942,
+    8.0103,
+    -0.1882
+   ],
+   "centroid": [
+    0.0195,
+    6.163,
+    -0.8823
+   ],
+   "parts": [
+    "tripo_part_1",
+    "tripo_part_16",
+    "tripo_part_28",
+    "tripo_part_85",
+    "tripo_part_86"
+   ],
+   "pieces": [
+    "tripo_part_1",
+    "tripo_part_16__lo",
+    "tripo_part_28",
+    "tripo_part_85",
+    "tripo_part_86"
+   ]
+  },
+  "fin": {
+   "tris": 1049,
+   "verts": 576,
+   "parent": "tailBoom",
+   "pivot": [
+    -0.8729,
+    4.7762,
+    -0.9421
+   ],
+   "bbox_min": [
+    -1.4261,
+    4.7064,
+    -1.4261
+   ],
+   "bbox_max": [
+    -0.6127,
+    7.0285,
+    -0.5758
+   ],
+   "centroid": [
+    -1.0342,
+    5.5438,
+    -0.9773
+   ],
+   "parts": [
+    "tripo_part_5",
+    "tripo_part_51"
+   ],
+   "pieces": [
+    "tripo_part_5",
+    "tripo_part_51"
+   ]
+  },
+  "shoulderL": {
+   "tris": 1881,
+   "verts": 1021,
+   "parent": "torso",
+   "pivot": [
+    1.0418,
+    8.3688,
+    -0.1602
+   ],
+   "bbox_min": [
+    1.0418,
+    7.7631,
+    -1.3408
+   ],
+   "bbox_max": [
+    3.5866,
+    9.1567,
+    0.7137
+   ],
+   "centroid": [
+    1.7188,
+    8.4883,
+    -0.3709
+   ],
+   "parts": [
+    "tripo_part_0",
+    "tripo_part_89",
+    "tripo_part_99"
+   ],
+   "pieces": [
+    "tripo_part_0__hi",
+    "tripo_part_89",
+    "tripo_part_99"
+   ]
+  },
+  "shoulderR": {
+   "tris": 1519,
+   "verts": 803,
+   "parent": "torso",
+   "pivot": [
+    -1.1131,
+    8.3133,
+    -0.2519
+   ],
+   "bbox_min": [
+    -3.6446,
+    7.7745,
+    -1.2367
+   ],
+   "bbox_max": [
+    -1.1131,
+    9.1567,
+    0.5617
+   ],
+   "centroid": [
+    -1.8538,
+    8.5755,
+    -0.1134
+   ],
+   "parts": [
+    "tripo_part_3",
+    "tripo_part_95"
+   ],
+   "pieces": [
+    "tripo_part_3",
+    "tripo_part_95"
+   ]
+  },
+  "upperArmL": {
+   "tris": 1905,
+   "verts": 1133,
+   "parent": "shoulderL",
+   "pivot": [
+    1.8538,
+    7.8347,
+    -0.2113
+   ],
+   "bbox_min": [
+    1.5205,
+    6.5746,
+    -0.6704
+   ],
+   "bbox_max": [
+    2.5694,
+    8.1213,
+    0.2478
+   ],
+   "centroid": [
+    2.0183,
+    7.2776,
+    -0.1683
+   ],
+   "parts": [
+    "tripo_part_32",
+    "tripo_part_50",
+    "tripo_part_55",
+    "tripo_part_92"
+   ],
+   "pieces": [
+    "tripo_part_32",
+    "tripo_part_50",
+    "tripo_part_55",
+    "tripo_part_92"
+   ]
+  },
+  "upperArmR": {
+   "tris": 2047,
+   "verts": 1145,
+   "parent": "shoulderR",
+   "pivot": [
+    -1.8541,
+    7.8486,
+    -0.2108
+   ],
+   "bbox_min": [
+    -2.5723,
+    6.5952,
+    -0.6699
+   ],
+   "bbox_max": [
+    -1.5225,
+    8.1442,
+    0.2482
+   ],
+   "centroid": [
+    -2.0405,
+    7.2223,
+    -0.2016
+   ],
+   "parts": [
+    "tripo_part_43",
+    "tripo_part_49",
+    "tripo_part_62",
+    "tripo_part_70"
+   ],
+   "pieces": [
+    "tripo_part_43",
+    "tripo_part_49",
+    "tripo_part_62",
+    "tripo_part_70"
+   ]
+  },
+  "forearmL": {
+   "tris": 2155,
+   "verts": 1171,
+   "parent": "upperArmL",
+   "pivot": [
+    2.1898,
+    6.908,
+    -0.2051
+   ],
+   "bbox_min": [
+    1.8205,
+    5.2026,
+    -0.842
+   ],
+   "bbox_max": [
+    3.1363,
+    6.9316,
+    0.4332
+   ],
+   "centroid": [
+    2.4854,
+    6.035,
+    -0.1958
+   ],
+   "parts": [
+    "tripo_part_14",
+    "tripo_part_30",
+    "tripo_part_36",
+    "tripo_part_68"
+   ],
+   "pieces": [
+    "tripo_part_14",
+    "tripo_part_30",
+    "tripo_part_36",
+    "tripo_part_68"
+   ]
+  },
+  "forearmR": {
+   "tris": 2265,
+   "verts": 1301,
+   "parent": "upperArmR",
+   "pivot": [
+    -2.1935,
+    6.9116,
+    -0.1819
+   ],
+   "bbox_min": [
+    -3.1406,
+    5.2198,
+    -0.8417
+   ],
+   "bbox_max": [
+    -1.815,
+    6.9362,
+    0.4344
+   ],
+   "centroid": [
+    -2.4655,
+    6.0535,
+    -0.1693
+   ],
+   "parts": [
+    "tripo_part_22",
+    "tripo_part_23",
+    "tripo_part_34",
+    "tripo_part_75",
+    "tripo_part_102"
+   ],
+   "pieces": [
+    "tripo_part_102",
+    "tripo_part_22",
+    "tripo_part_23",
+    "tripo_part_34",
+    "tripo_part_75"
+   ]
+  },
+  "fistL": {
+   "tris": 3760,
+   "verts": 2187,
+   "parent": "forearmL",
+   "pivot": [
+    2.5254,
+    5.2643,
+    0.0352
+   ],
+   "bbox_min": [
+    1.961,
+    4.2699,
+    -0.3634
+   ],
+   "bbox_max": [
+    2.9107,
+    5.3341,
+    0.5351
+   ],
+   "centroid": [
+    2.4092,
+    4.7075,
+    0.1676
+   ],
+   "parts": [
+    "tripo_part_47",
+    "tripo_part_64",
+    "tripo_part_71",
+    "tripo_part_76",
+    "tripo_part_78",
+    "tripo_part_93",
+    "tripo_part_98",
+    "tripo_part_100"
+   ],
+   "pieces": [
+    "tripo_part_100",
+    "tripo_part_47",
+    "tripo_part_64",
+    "tripo_part_71",
+    "tripo_part_76",
+    "tripo_part_78",
+    "tripo_part_93",
+    "tripo_part_98"
+   ]
+  },
+  "fistR": {
+   "tris": 4206,
+   "verts": 2433,
+   "parent": "forearmR",
+   "pivot": [
+    -2.5335,
+    5.2617,
+    0.0315
+   ],
+   "bbox_min": [
+    -2.9159,
+    4.2702,
+    -0.369
+   ],
+   "bbox_max": [
+    -1.9605,
+    5.3315,
+    0.5316
+   ],
+   "centroid": [
+    -2.3761,
+    4.6702,
+    0.1812
+   ],
+   "parts": [
+    "tripo_part_46",
+    "tripo_part_66",
+    "tripo_part_74",
+    "tripo_part_82",
+    "tripo_part_84",
+    "tripo_part_91",
+    "tripo_part_96",
+    "tripo_part_97",
+    "tripo_part_101"
+   ],
+   "pieces": [
+    "tripo_part_101",
+    "tripo_part_46",
+    "tripo_part_66",
+    "tripo_part_74",
+    "tripo_part_82",
+    "tripo_part_84",
+    "tripo_part_91",
+    "tripo_part_96",
+    "tripo_part_97"
+   ]
+  },
+  "thighL": {
+   "tris": 1161,
+   "verts": 653,
+   "parent": "skirt",
+   "pivot": [
+    0.4936,
+    5.77,
+    0.1391
+   ],
+   "bbox_min": [
+    0.1911,
+    3.7495,
+    -0.4188
+   ],
+   "bbox_max": [
+    1.3128,
+    6.2638,
+    0.944
+   ],
+   "centroid": [
+    0.6443,
+    5.2438,
+    0.2534
+   ],
+   "parts": [
+    "tripo_part_7",
+    "tripo_part_52"
+   ],
+   "pieces": [
+    "tripo_part_52",
+    "tripo_part_7"
+   ]
+  },
+  "thighR": {
+   "tris": 1271,
+   "verts": 698,
+   "parent": "skirt",
+   "pivot": [
+    -0.4936,
+    5.773,
+    0.1357
+   ],
+   "bbox_min": [
+    -1.3098,
+    3.7518,
+    -0.4232
+   ],
+   "bbox_max": [
+    -0.193,
+    6.2576,
+    0.9479
+   ],
+   "centroid": [
+    -0.7066,
+    5.133,
+    0.2289
+   ],
+   "parts": [
+    "tripo_part_6",
+    "tripo_part_57"
+   ],
+   "pieces": [
+    "tripo_part_57",
+    "tripo_part_6"
+   ]
+  },
+  "shinL": {
+   "tris": 2457,
+   "verts": 1385,
+   "parent": "thighL",
+   "pivot": [
+    0.9414,
+    3.9823,
+    0.3045
+   ],
+   "bbox_min": [
+    0.5155,
+    1.1561,
+    -0.9821
+   ],
+   "bbox_max": [
+    1.9997,
+    4.1983,
+    0.5612
+   ],
+   "centroid": [
+    1.1,
+    3.2801,
+    -0.0658
+   ],
+   "parts": [
+    "tripo_part_4",
+    "tripo_part_83",
+    "tripo_part_88",
+    "tripo_part_90"
+   ],
+   "pieces": [
+    "tripo_part_4",
+    "tripo_part_83",
+    "tripo_part_88",
+    "tripo_part_90"
+   ]
+  },
+  "shinR": {
+   "tris": 2000,
+   "verts": 1121,
+   "parent": "thighR",
+   "pivot": [
+    -0.9413,
+    3.9846,
+    0.255
+   ],
+   "bbox_min": [
+    -2.0054,
+    1.154,
+    -0.9714
+   ],
+   "bbox_max": [
+    -0.5206,
+    4.1983,
+    0.5597
+   ],
+   "centroid": [
+    -1.1226,
+    3.1877,
+    -0.054
+   ],
+   "parts": [
+    "tripo_part_2",
+    "tripo_part_61",
+    "tripo_part_94"
+   ],
+   "pieces": [
+    "tripo_part_2",
+    "tripo_part_61",
+    "tripo_part_94"
+   ]
+  },
+  "fanL": {
+   "tris": 1222,
+   "verts": 721,
+   "parent": "shinL",
+   "pivot": [
+    1.3793,
+    2.4392,
+    0.3934
+   ],
+   "bbox_min": [
+    0.7615,
+    1.7329,
+    0.1716
+   ],
+   "bbox_max": [
+    1.9972,
+    3.1455,
+    0.6253
+   ],
+   "centroid": [
+    1.3836,
+    2.4566,
+    0.4208
+   ],
+   "parts": [
+    "tripo_part_27",
+    "tripo_part_48",
+    "tripo_part_87"
+   ],
+   "pieces": [
+    "tripo_part_27",
+    "tripo_part_48",
+    "tripo_part_87"
+   ],
+   "spin_axis": [
+    0.0377,
+    0.0313,
+    0.9988
+   ]
+  },
+  "fanR": {
+   "tris": 609,
+   "verts": 312,
+   "parent": "shinR",
+   "pivot": [
+    -1.3823,
+    2.4377,
+    0.3962
+   ],
+   "bbox_min": [
+    -2.0017,
+    1.7329,
+    0.1604
+   ],
+   "bbox_max": [
+    -0.7629,
+    3.1425,
+    0.6321
+   ],
+   "centroid": [
+    -1.3936,
+    2.434,
+    0.4088
+   ],
+   "parts": [
+    "tripo_part_20"
+   ],
+   "pieces": [
+    "tripo_part_20"
+   ],
+   "spin_axis": [
+    -0.073,
+    0.0122,
+    0.9973
+   ]
+  },
+  "ankleL": {
+   "tris": 1268,
+   "verts": 688,
+   "parent": "shinL",
+   "pivot": [
+    1.4728,
+    1.0711,
+    0.0013
+   ],
+   "bbox_min": [
+    0.9856,
+    0.2216,
+    -0.5317
+   ],
+   "bbox_max": [
+    1.9999,
+    1.4683,
+    0.5655
+   ],
+   "centroid": [
+    1.5069,
+    0.7638,
+    -0.0475
+   ],
+   "parts": [
+    "tripo_part_17",
+    "tripo_part_37"
+   ],
+   "pieces": [
+    "tripo_part_17",
+    "tripo_part_37"
+   ]
+  },
+  "ankleR": {
+   "tris": 1136,
+   "verts": 633,
+   "parent": "shinR",
+   "pivot": [
+    -1.4663,
+    1.0719,
+    -0.0013
+   ],
+   "bbox_min": [
+    -1.931,
+    0.2554,
+    -0.5324
+   ],
+   "bbox_max": [
+    -1.0017,
+    1.4722,
+    0.5651
+   ],
+   "centroid": [
+    -1.5007,
+    0.7928,
+    -0.0645
+   ],
+   "parts": [
+    "tripo_part_19",
+    "tripo_part_39"
+   ],
+   "pieces": [
+    "tripo_part_19",
+    "tripo_part_39"
+   ]
+  },
+  "footL": {
+   "tris": 3160,
+   "verts": 1680,
+   "parent": "ankleL",
+   "pivot": [
+    1.5476,
+    0.4621,
+    0.0508
+   ],
+   "bbox_min": [
+    0.6769,
+    0.0,
+    -1.1555
+   ],
+   "bbox_max": [
+    2.4781,
+    0.731,
+    1.9045
+   ],
+   "centroid": [
+    1.6816,
+    0.2892,
+    0.4616
+   ],
+   "parts": [
+    "tripo_part_26",
+    "tripo_part_40",
+    "tripo_part_41",
+    "tripo_part_44",
+    "tripo_part_58",
+    "tripo_part_72"
+   ],
+   "pieces": [
+    "tripo_part_26",
+    "tripo_part_40",
+    "tripo_part_41",
+    "tripo_part_44",
+    "tripo_part_58",
+    "tripo_part_72"
+   ]
+  },
+  "footR": {
+   "tris": 3277,
+   "verts": 1735,
+   "parent": "ankleR",
+   "pivot": [
+    -1.5143,
+    0.4847,
+    0.0579
+   ],
+   "bbox_min": [
+    -2.4836,
+    0.0011,
+    -1.1551
+   ],
+   "bbox_max": [
+    -0.6938,
+    0.7295,
+    1.905
+   ],
+   "centroid": [
+    -1.6619,
+    0.3064,
+    0.4832
+   ],
+   "parts": [
+    "tripo_part_21",
+    "tripo_part_24",
+    "tripo_part_25",
+    "tripo_part_42",
+    "tripo_part_59",
+    "tripo_part_77"
+   ],
+   "pieces": [
+    "tripo_part_21",
+    "tripo_part_24",
+    "tripo_part_25",
+    "tripo_part_42",
+    "tripo_part_59",
+    "tripo_part_77"
+   ]
+  }
+ },
+ "pivot_note": "pivot = the joint each group turns about (game metres, root space at rest). Rotate a group about its pivot and carry its children (see parent). spin_axis (hubs, calf fans) = unit vector of the drum / duct axis for a spin about the pivot.",
+ "joints": {
+  "skirt": "hips centre (root)",
+  "torso": "waist (between the abdomen and the pelvis belt)",
+  "helm": "neck base (bottom of the gunmetal neck ring)",
+  "hubL": "rotor hub drum centre (spin axis = axis of the gold hub cap disc)",
+  "hubR": "rotor hub drum centre (spin axis = axis of the gold hub cap disc)",
+  "blade_0": "blade root on the hub",
+  "blade_1": "blade root on the hub",
+  "blade_2": "blade root on the hub",
+  "blade_3": "blade root on the hub",
+  "tailBoom": "boom hinge at the top of the boom (upper back, between the hubs)",
+  "fin": "fin root (bottom of the fin sheath)",
+  "shoulderL": "inner end of the shoulder pad (cowling half)",
+  "shoulderR": "inner end of the shoulder pad (cowling half)",
+  "upperArmL": "shoulder joint disc",
+  "upperArmR": "shoulder joint disc",
+  "forearmL": "elbow hinge",
+  "forearmR": "elbow hinge",
+  "fistL": "wrist",
+  "fistR": "wrist",
+  "thighL": "hip (gunmetal hip ball)",
+  "thighR": "hip (gunmetal hip ball)",
+  "shinL": "knee (disc at the foot of the thigh)",
+  "shinR": "knee (disc at the foot of the thigh)",
+  "fanL": "calf fan centre (spin axis = duct axis)",
+  "fanR": "calf fan centre (spin axis = duct axis)",
+  "ankleL": "heel joint (the bird leg's backward 'knee')",
+  "ankleR": "heel joint (the bird leg's backward 'knee')",
+  "footL": "toe root (ball of the foot, bottom of the ankle block)",
+  "footR": "toe root (ball of the foot, bottom of the ankle block)"
+ },
+ "blade_order": {
+  "rule": "blade_k: k grows with x, from the robot's right (-x) to its left (+x): blade_0 = right outer, blade_1 = right inner, blade_2 = left inner, blade_3 = left outer; blade_k and blade_(3-k) are mirror pairs; blade_0/1 sit on hubR, blade_2/3 on hubL.",
+  "parts": {
+   "blade_0": [
+    "tripo_part_9"
+   ],
+   "blade_1": [
+    "tripo_part_11"
+   ],
+   "blade_2": [
+    "tripo_part_35"
+   ],
+   "blade_3": [
+    "tripo_part_8"
+   ]
+  },
+  "pairs": [
+   [
+    "blade_0",
+    "blade_3"
+   ],
+   [
+    "blade_1",
+    "blade_2"
+   ]
+  ]
+ },
+ "pivot_mirror_mismatch_m": {
+  "shoulderL/shoulderR": 0.129,
+  "upperArmL/upperArmR": 0.014,
+  "forearmL/forearmR": 0.024,
+  "fistL/fistR": 0.009,
+  "thighL/thighR": 0.005,
+  "shinL/shinR": 0.05,
+  "fanL/fanR": 0.004,
+  "ankleL/ankleR": 0.007,
+  "footL/footR": 0.041,
+  "hubL/hubR": 0.059,
+  "blade_3/blade_0": 0.031,
+  "blade_2/blade_1": 0.015
+ },
+ "cuts": {
+  "tripo_part_0": {
+   "axis": "x",
+   "pos": 0.092,
+   "below": [
+    "tripo_part_0__lo",
+    "torso",
+    468,
+    0
+   ],
+   "above": [
+    "tripo_part_0__hi",
+    "shoulderL",
+    1065,
+    0
+   ],
+   "cut_edges": [
+    16,
+    16
+   ]
+  },
+  "tripo_part_16": {
+   "axis": "z",
+   "pos": -0.012,
+   "below": [
+    "tripo_part_16__lo",
+    "tailBoom",
+    197,
+    0
+   ],
+   "above": [
+    "tripo_part_16__hi",
+    "torso",
+    416,
+    0
+   ],
+   "cut_edges": [
+    26,
+    26
+   ]
+  }
+ },
+ "dropped": {},
+ "uv_atlas": {
+  "angle": 80.0,
+  "margin_fraction": 0.0015,
+  "uv_bounds": [
+   [
+    0.0015,
+    0.0015
+   ],
+   [
+    0.998,
+    0.9948
+   ]
+  ],
+  "uv_coverage": 0.2966,
+  "surface_area_tripo_units": 1.2925,
+  "px_per_metre_at_2048_game_scale": 84.3,
+  "game_height_m": 11.4,
+  "tripo_height": 0.9795,
+  "tris": 54973,
+  "verts": 30689,
+  "objects": 105
+ },
+ "bake": {
+  "size": 2048,
+  "samples": 8,
+  "margin_px": 8,
+  "reach": {
+   "cage_extrusion": 0.00215,
+   "max_ray_distance": 0.00516,
+   "second_cage_extrusion": 0.00859,
+   "second_max_ray_distance": 0.02062,
+   "units": "Tripo units: robot 0.9795 tall = 11.40 m in game (x11.639)",
+   "game_cm": [
+    2.5,
+    6.0,
+    10.0,
+    24.0
+   ]
+  },
+  "passes": 14,
+  "texels_covered": 1243171,
+  "second_reach_pct": 0.753,
+  "miss_pct": 1.461,
+  "texels_missed_filled_from_tripo": 18159,
+  "cap_texels": 0,
+  "stray_hits_outside_islands": 0,
+  "alpha_vs_white_agreement": 1.0,
+  "near_black_baked_vs_tripo_pct": [
+   0.222,
+   0.226
+  ],
+  "worst_miss": [
+   [
+    "tripo_part_102",
+    9.49
+   ],
+   [
+    "tripo_part_55",
+    9.25
+   ],
+   [
+    "tripo_part_10",
+    7.67
+   ],
+   [
+    "tripo_part_92",
+    5.73
+   ],
+   [
+    "tripo_part_93",
+    4.7
+   ],
+   [
+    "tripo_part_43",
+    4.17
+   ],
+   [
+    "tripo_part_78",
+    4.11
+   ],
+   [
+    "tripo_part_100",
+    4.08
+   ]
+  ],
+  "distance_tripo_units": {
+   "samples": 85620,
+   "outside_frac": 0.455,
+   "outside_p50_p95_p99_max": [
+    0.00031,
+    0.00107,
+    0.00175,
+    0.00574
+   ],
+   "inside_p50_p95_p99_max": [
+    0.00033,
+    0.00105,
+    0.00158,
+    0.00512
+   ],
+   "nearest_is_other_part_frac": 0.0635,
+   "auto_reach": [
+    0.002,
+    0.005
+   ]
+  },
+  "label_exact": 415742,
+  "label_nearest": 1524234,
+  "label_nearest_dist_p50_p99_max": [
+   2e-06,
+   5e-06,
+   9e-06
+  ],
+  "miss_fill": "guarded",
+  "miss_tripo_rejected_as_bleeding": 4075,
+  "miss_tripo_rejected_pct_of_miss": 22.44,
+  "method": "Cycles EMIT bake, selected to active, from the 4K full-detail model onto a fresh UV atlas (smart project 80 deg, packed with a 3 px gap). Each part bakes only from its own full-detail triangles (parts labelled from the segmented model, 14 passes of parts out of each other's reach), so no colour crosses between parts. Reach [2.5, 6.0] cm (cage, ray) at game scale, [10.0, 24.0] cm only where the first missed. Texels both reaches missed take the low-poly's own Tripo texture; cut caps get the cap colour (sRGB [0.16, 0.15, 0.14]); 8 px margin.",
+  "decision": "Baked: the low-poly's own Tripo textures (64-512 px per part) show seams, dark streaks and red bleed lines on the back plate beside the hubs, the tail boom, the forearm guards and the fists (check/bake_decision.png). 2048 kept, no 4096 bake: on the game GLB the gold trim (gold-rimmed joint discs, fan duct rims, the red zigzag edges of the blades, the flame swashes, the intake louvres) stays as crisp as the 4K source in close-ups (check/bake_compare.png); only hair-thin panel lines soften. 84 px per metre at 11.4 m. Misses (1.46%) are filled from the Tripo texture except where that colour bled (more than 0.25 sRGB from the nearest baked colour of the same object): those take the nearest baked colour."
+ },
+ "notes": {
+  "crest_count": "open issue, nothing deleted: the crest has about 8 to 9 red blades (crest-only parts 54, 63, 31, 79 plus 2-3 blades fused into each brow half, 38 right and 18 left); the 4-view prompt asks for five (the sheet's front shows five, its back about seven). Picture: check/tripo_extra_crest.png",
+  "budget": "54,973 triangles in 29 meshes: above game/docs/real-models.md's ~40k per machine (Kitsune EXO ships 53,532)",
+  "crest": "the crest blades stay in helm: parts 54, 63, 31, 79 are separate, but more red blades are fused into the helmet halves 38 (right) and 18 (left), so single crest blades cannot be groups without new cuts",
+  "tail_fan": "part 1 is the tail fan duct, its blades and its mount in one island, so the tail fan cannot spin on its own; it rides with tailBoom (spinner 28)",
+  "calf_fans": "fanR is one part (20: duct + blades + spinner); fanL is 27 duct + 48 blades + 87 spinner. Each fan group turns as a whole about its duct axis",
+  "forearm_plates": "the 3 feather plates per arm (23, 22, 34 / 14, 36, 30) stay in forearm (rigid guard); split later if a feather-flare move is wanted",
+  "neck": "the gunmetal neck ring 56 rides with helm (the neck rises with the head when it transforms)"
+ },
+ "source": {
+  "game_mesh": "tripo/lowpoly/phoenix_exo_lowpoly.glb",
+  "colour": "tripo/full/phoenix_exo.glb",
+  "part_labels": "tripo/segmented/phoenix_exo_segmented.glb",
+  "mapping": "game/scripts/phoenix_mapping.json",
+  "approved_sheet": "4view/phoenix-4view.png",
+  "parts_map": "../parts/phoenix-parts.md"
+ },
+ "scripts": {
+  "run_order": [
+   "game/scripts/prep_lowpoly.py",
+   "game/scripts/bake_all.sh (bake_atlas.py prep/passes/finish)",
+   "game/scripts/export_web_glb.py",
+   "game/scripts/check_export.py"
+  ],
+  "helpers": [
+   "game/scripts/_kit.py",
+   "game/scripts/_sheet.py",
+   "game/scripts/phoenix_mapping.json",
+   "game/scripts/check_inputs.py",
+   "game/scripts/survey_lowpoly.py",
+   "game/scripts/parts_survey.py",
+   "game/scripts/part_cards.py",
+   "game/scripts/loose_islands.py",
+   "game/scripts/preview_groups.py",
+   "game/scripts/render_look.py",
+   "game/scripts/compose_compare.py",
+   "game/scripts/crest_check.py"
+  ]
+ }
+}

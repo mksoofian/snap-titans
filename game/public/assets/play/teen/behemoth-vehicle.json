@@ -1,0 +1,65 @@
+{
+ "id": "behemoth",
+ "file": "behemoth-vehicle.glb",
+ "units": "metres",
+ "axes": "glTF: +z forward (the machine faces +z), +y up, +x = the machine's LEFT (same as <id>-whole.glb)",
+ "origin": "ground (lowest vertex y = 0) under the centre of the XZ bounding box",
+ "scale_from_tripo": 11.2208,
+ "yaw_deg_from_tripo": -90,
+ "prep_tris": 399386,
+ "bake": {
+  "method": "Cycles EMIT, selected (pre-simplified 400k Tripo mesh, original UVs + texture) to active, reach 1: cage 0.03 m / ray 0.08 m, reach 2 where 1 missed: cage 0.15 m / ray 0.45 m; misses and gutters filled from neighbouring texels (16 px dilation + push-pull)",
+  "texels_hit_near": 2180443,
+  "texels_hit_far_only": 9992,
+  "atlas_used_frac": 0.522
+ },
+ "parts": {
+  "behemoth_vehicle": {
+   "tris": 21979,
+   "pivot_gl": [
+    0,
+    0,
+    0
+   ]
+  }
+ },
+ "bytes": 1667504,
+ "material": {
+  "name": "behemoth_vehicle",
+  "atlas_px": 2048,
+  "format": "JPEG q86",
+  "roughness": 0.65,
+  "metalness": 0.0
+ },
+ "triangles": 21979,
+ "bounds_min_gl": [
+  -2.626,
+  0.0,
+  -5.507
+ ],
+ "bounds_max_gl": [
+  2.626,
+  6.739,
+  5.507
+ ],
+ "size_m": [
+  5.252,
+  6.739,
+  11.014
+ ],
+ "forward_axis": "+Z",
+ "military_whole": {
+  "file": "behemoth-whole.glb",
+  "size_m": [
+   7.696,
+   6.704,
+   11.016
+  ],
+  "tris": 21878,
+  "bytes": 1636784
+ },
+ "meshes": [
+  "behemoth_vehicle"
+ ],
+ "review_sheet": ".work/round3/vehicles/behemoth-sheet.png (row 1: source picture, full-detail reference; rows 2-3: the exported GLB)"
+}

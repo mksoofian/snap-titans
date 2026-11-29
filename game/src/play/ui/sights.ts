@@ -12,6 +12,7 @@ import * as THREE from 'three';
 import type { MachineId, PlayCtx, SightKind, WeaponKind } from '../types';
 import { WEAPON_SPECS as W } from '../weapons/specs';
 import { INFO } from '../game/info';
+import { TEEN } from '../cast';
 
 export interface SightSpec {
   sight: SightKind;
@@ -56,7 +57,8 @@ export const STAND_WEAPONS: Record<MachineId, [WeaponKind, WeaponKind]> = {
 };
 /** each machine's [fire, special] weapon ('' = the special is not a weapon) */
 export const MACHINE_WEAPONS: Record<MachineId, [WeaponKind, WeaponKind | '']> = {
-  KITSUNE: ['autocannon', 'salvo'], BEHEMOTH: ['mortar', 'ram'], LADON: ['crusher', 'hook'], PHOENIX: ['chin', 'drones'], ASPIDOCHELONE: ['bowcannon', ''],
+  // R17 (TEEN): Ladon's FIRE is the thrown block (ring sight) instead of the 10 m crusher
+  KITSUNE: ['autocannon', 'salvo'], BEHEMOTH: ['mortar', 'ram'], LADON: [TEEN ? 'rubble' : 'crusher', 'hook'], PHOENIX: ['chin', 'drones'], ASPIDOCHELONE: ['bowcannon', ''],
 };
 /** CHIMERA's weapon row (R9, game/rules.ts CHIMERA_ROW order): gun pods, mortars, salvo, lance, tusk charge (the ram's
  *  reach arc), shell guard ('': its own guard sight, drawn by the CHIMERA overlay) */
@@ -86,6 +88,7 @@ export function createSights(ctx: PlayCtx, parent: HTMLElement): Sights {
   }
   /** stroke the current path twice: a dark halo, then the colour */
   function stroke(color: string, width = 1.5): void {
+    if (TEEN) width *= 1.5; // R17: chunkier sight lines
     g.lineWidth = (width + 2) * u; g.strokeStyle = SHADOW; g.stroke();
     g.lineWidth = width * u; g.strokeStyle = color; g.stroke();
   }
@@ -99,6 +102,7 @@ export function createSights(ctx: PlayCtx, parent: HTMLElement): Sights {
   /** true when the label `id` must be rebuilt for state `key` (the caller then writes lblTxt[id]) */
   function stale(id: string, key: number): boolean { if (lblKey[id] === key && lblTxt[id] !== undefined) return false; lblKey[id] = key; return true; }
   function label(s: string, x: number, y: number, color = ICE, align: CanvasTextAlign = 'left', size = 11): void {
+    if (TEEN) return; // R17: no range, time or reach numbers on the kids' sights
     g.font = fontOf(Math.round(size * u));
     g.textAlign = align; g.textBaseline = 'middle';
     g.lineWidth = 3 * u; g.strokeStyle = SHADOW; g.strokeText(s, x, y);
@@ -374,7 +378,7 @@ export function createSights(ctx: PlayCtx, parent: HTMLElement): Sights {
       const ph = s.phase;
       const vehicle = (ph === 'approach' || ph === 'fight') && !ctx.machines.units[s.active].disabled;
       if (!vehicle && ph !== 'chimera') return;
-      u = Math.max(0.75, H / 540);
+      u = Math.max(0.75, H / 540) * (TEEN ? 1.4 : 1); // R17: bigger sights
       cx = W / 2; cy = H / 2;
       f = (H / 2) / Math.tan(THREE.MathUtils.degToRad(ctx.camera.fov) / 2);
       g.lineCap = 'round'; g.lineJoin = 'round';

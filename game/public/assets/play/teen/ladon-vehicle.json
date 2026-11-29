@@ -1,0 +1,65 @@
+{
+ "id": "ladon",
+ "file": "ladon-vehicle.glb",
+ "units": "metres",
+ "axes": "glTF: +z forward (the machine faces +z), +y up, +x = the machine's LEFT (same as <id>-whole.glb)",
+ "origin": "ground (lowest vertex y = 0) under the centre of the XZ bounding box",
+ "scale_from_tripo": 10.0122,
+ "yaw_deg_from_tripo": -90,
+ "prep_tris": 399322,
+ "bake": {
+  "method": "Cycles EMIT, selected (pre-simplified 400k Tripo mesh, original UVs + texture) to active, reach 1: cage 0.03 m / ray 0.08 m, reach 2 where 1 missed: cage 0.15 m / ray 0.45 m; misses and gutters filled from neighbouring texels (16 px dilation + push-pull)",
+  "texels_hit_near": 1959799,
+  "texels_hit_far_only": 18593,
+  "atlas_used_frac": 0.472
+ },
+ "parts": {
+  "ladon_vehicle": {
+   "tris": 21973,
+   "pivot_gl": [
+    0,
+    0,
+    0
+   ]
+  }
+ },
+ "bytes": 2003744,
+ "material": {
+  "name": "ladon_vehicle",
+  "atlas_px": 2048,
+  "format": "JPEG q86",
+  "roughness": 0.65,
+  "metalness": 0.0
+ },
+ "triangles": 21973,
+ "bounds_min_gl": [
+  -3.039,
+  0.0,
+  -4.905
+ ],
+ "bounds_max_gl": [
+  3.039,
+  6.386,
+  4.905
+ ],
+ "size_m": [
+  6.077,
+  6.386,
+  9.811
+ ],
+ "forward_axis": "+Z",
+ "military_whole": {
+  "file": "ladon-whole.glb",
+  "size_m": [
+   5.6,
+   5.715,
+   9.795
+  ],
+  "tris": 20594,
+  "bytes": 1642512
+ },
+ "meshes": [
+  "ladon_vehicle"
+ ],
+ "review_sheet": ".work/round3/vehicles/ladon-sheet.png (row 1: source picture, full-detail reference; rows 2-3: the exported GLB)"
+}

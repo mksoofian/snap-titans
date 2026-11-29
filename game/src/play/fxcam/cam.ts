@@ -15,7 +15,7 @@ import * as THREE from 'three';
 import { noise1 } from '../../core/rng';
 import type { EmberLike, LevelSolid, MachineId, PlayCtx, Site } from '../types';
 
-type Mode = 'chase' | 'call' | 'build' | 'strike' | 'breach' | 'win';
+type Mode = 'chase' | 'call' | 'build' | 'strike' | 'breach' | 'win' | 'cut';
 /** round 2 (R6): over-the-shoulder chase per machine. back / up: orbit distance and lift (m); side: shoulder offset to
  *  the right (m) so the machine never hides its own shots; look: pivot height above the root (m); pitch: resting pitch
  *  (rad, the sight lands on the ground ahead). The helicopter sits higher with a steeper rest pitch; the submarine wider. */
@@ -41,6 +41,8 @@ const PITCH_MIN = -1.05, PITCH_MAX = 0.42;
 const RECENTRE_AFTER = 1.2;
 const smooth = (x: number): number => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 
+/** R16 cutscene shot: [t0, t1) cutscene seconds; camera and look points in the site (or beast) frame, eased from a to b */
+interface CutShot { t0: number; t1: number; p0: [number, number, number]; p1: [number, number, number]; l0: [number, number, number]; l1: [number, number, number]; fov0: number; fov1: number }
 /** one shot of the combine director: [t0, t1) in build seconds; kind picks the framing */
 interface BuildShot { t0: number; t1: number; kind: 'two' | 'track' | 'close' | 'crane' | 'rise'; side: number; at: THREE.Vector3; keys: string[] }
 
@@ -75,6 +77,9 @@ export class PlayCam {
   private trauma = 0; private shakeClock = 0;
   // chimera owner 29 Nov (R9): the hold camera (close, side-on, both beasts in frame), blended over the chase
   private holdE: EmberLike | null = null; private holdK = 0; private holdSide = 1; private hPos = new THREE.Vector3(); private hLook = new THREE.Vector3();
+  // R16 cutscene state: which, its shots, the hero shot and its clock
+  private cutKind: 'chimera' | 'titan' = 'chimera'; private cutShots: CutShot[] = []; private cutIdx = -1; private cutHeroT = -1;
+  private cutYaw = 0; private cutAt = new THREE.Vector3();
   // scratch
   private wPos = new THREE.Vector3(); private wLook = new THREE.Vector3(); private v1 = new THREE.Vector3(); private v2 = new THREE.Vector3(); private v3 = new THREE.Vector3();
   private e = new THREE.Euler(); private q = new THREE.Quaternion();
@@ -137,6 +142,73 @@ export class PlayCam {
     add(Math.max(t, tRise), D + 3, 'rise', 1);
     this.shots = S;
     if (this.wide) { this.fov = this.widePose(this.pos, this.look); this.bDur = 0; }
+  }
+
+  /** R16: the frozen-world transformation cutscene. 'chimera': a few hard-cut shots on the build at the site, timed from
+   *  the stage locks as played (ctx.planInfo after the combine's cutscene clock): the gather and burst wide and high,
+   *  the legs from low, the body and shield from high on the side, the head and the tail fan from the front three-quarter.
+   *  Every camera stays outside the flight space (modules fly within about 31 m of the site centre, up to 30 m high).
+   *  'titan': a slow rising orbit round CHIMERA. Cuts are hard (the opening one is under the call's white flash). */
+  cutscene(kind: 'chimera' | 'titan', site: Site, duration: number): void {
+    this.mode = 'cut'; this.cutKind = kind; this.clock = 0; this.cutIdx = -1; this.cutHeroT = -1; this.bDur = 0; this.trauma = 0;
+    this.site.copy(site.pos);
+    if (kind === 'titan') { const ch = this.ctx.chimera; this.cutAt.copy(ch.pos); this.cutYaw = ch.yaw; this.cutShots = []; return; }
+    this.cutAt.copy(site.pos); this.cutYaw = site.yaw;
+    const P = this.ctx.planInfo, D = Math.max(1, duration || P.duration);
+    const L = P.locks.map((l) => l.t).filter((t) => t > 0.3 && t < D + 0.01).sort((a, b) => a - b);
+    const tBuild = Math.min(D * 0.5, P.beats.find((b) => b.name === 'BUILD')?.t ?? D * 0.3);
+    const tLegs = L.length >= 2 ? L[1] + 0.25 : D * 0.58, tBody = L.length >= 3 ? L[2] + 0.3 : D * 0.75;
+    const S: CutShot[] = [];
+    const add = (t0: number, t1: number, p0: CutShot['p0'], p1: CutShot['p1'], l0: CutShot['l0'], l1: CutShot['l1'], fov0: number, fov1: number): void => {
+      if (t1 - t0 > 0.2) S.push({ t0, t1, p0, p1, l0, l1, fov0, fov1 });
+    };
+    // 1 the five at their marks, the cluster and the burst: wide, high, front-left, easing in
+    add(0, tBuild + 0.15, [-64, 44, -58], [-52, 36, -48], [0, 8, 0], [0, 11, 2], 50, 48);
+    // 2 legs lock (fore, then hind): low on the right flank, looking up the legs, a slow dolly toward the tail
+    add(tBuild + 0.15, tLegs, [50, 3, 26], [48, 3.4, 14], [0, 6, 2], [0, 7, -2], 44, 42);
+    // 3 belly and shield: high over the left-rear quarter, looking down onto the back
+    add(tLegs, tBody, [-44, 34, -34], [-38, 31, -30], [0, 7, 0], [0, 8, 1], 46, 44);
+    // 4 head and tail fan, the guns: front three-quarter at head height, the fan rising behind
+    add(tBody, 1e9, [-27, 11, 33], [-22, 10, 28], [0, 8.5, 2], [0, 9, 1], 46, 43);
+    this.cutShots = S;
+  }
+  /** R16: the finished giant's hero shot (hard cut): low front three-quarter, looking up, a small push in */
+  cutHero(): void {
+    if (this.mode !== 'cut') return;
+    this.cutHeroT = 0; this.bDur = 0;
+    const ch = this.ctx.chimera;
+    if (this.cutKind === 'chimera') { this.cutAt.copy(ch.pos); this.cutYaw = ch.yaw; }
+  }
+  /** site / beast frame point (x right, y up, z forward) to the world */
+  private cutPt(x: number, y: number, z: number, out: THREE.Vector3): THREE.Vector3 {
+    const c = Math.cos(this.cutYaw), s = Math.sin(this.cutYaw), A = this.cutAt;
+    return out.set(A.x + x * c + z * s, A.y + y, A.z - x * s + z * c);
+  }
+  private cutPose(dt: number, P: THREE.Vector3, Lk: THREE.Vector3): number {
+    const lerp3 = (a: number[], b: number[], k: number, out: THREE.Vector3): THREE.Vector3 => this.cutPt(a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k, out);
+    if (this.cutKind === 'titan') {
+      // a slow orbit from CHIMERA's front-right quarter, rising with the giant; wider once it stands
+      const k = smooth(this.clock / 3.6), a = 0.7 + 0.9 * k, r = 62 + 14 * k;
+      this.cutPt(Math.sin(a) * r, 5 + 16 * k, Math.cos(a) * r, P);
+      this.cutPt(0, 9 + 16 * k, 0, Lk);
+      return 48 - 2 * k;
+    }
+    if (this.cutHeroT >= 0) {
+      this.cutHeroT += dt;
+      const k = smooth(this.cutHeroT / 1.6);
+      lerp3([25, 2.4, 36], [20, 2.8, 30], k, P);
+      lerp3([0, 11, 3], [0, 11.5, 3], k, Lk);
+      return 46 - 2 * k;
+    }
+    const C = this.ctx.combine, t = C.running ? C.time : C.done ? C.duration : this.clock;
+    let i = 0;
+    while (i < this.cutShots.length - 1 && t >= this.cutShots[i].t1) i++;
+    const sh = this.cutShots[i];
+    if (!sh) { this.cutPt(-60, 40, -54, P); this.cutPt(0, 9, 0, Lk); return 48; }
+    if (i !== this.cutIdx) { this.cutIdx = i; this.bDur = 0; }
+    const k = smooth((t - sh.t0) / Math.max(0.3, Math.min(sh.t1, sh.t0 + 3) - sh.t0));
+    lerp3(sh.p0, sh.p1, k, P); lerp3(sh.l0, sh.l1, k, Lk);
+    return sh.fov0 + (sh.fov1 - sh.fov0) * k;
   }
 
   strike(target: THREE.Vector3): void { this.mode = 'strike'; this.clock = 0; this.focus.copy(target); this.orbitA = -1; this.beginBlend(0.35); }
@@ -277,6 +349,7 @@ export class PlayCam {
         fov = 52; break;
       }
       case 'build': fov = this.wide ? this.widePose(P, Lk) : this.buildPose(P, Lk); break;
+      case 'cut': fov = this.cutPose(dt, P, Lk); this.outOfSolids(P); break;
       case 'strike': {
         // push in on the core from the side of CHIMERA's head; after contact, a slow orbit on the crumble
         const F = this.focus;

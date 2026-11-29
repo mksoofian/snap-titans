@@ -1,0 +1,102 @@
+{
+ "id": "phoenix",
+ "file": "phoenix-vehicle.glb",
+ "units": "metres",
+ "axes": "glTF: +z forward (the machine faces +z), +y up, +x = the machine's LEFT (same as <id>-whole.glb)",
+ "origin": "ground (lowest vertex y = 0) under the centre of the XZ bounding box",
+ "scale_from_tripo": 13.0132,
+ "yaw_deg_from_tripo": -90,
+ "mirror": {
+  "plane": "x = 0 (Blender / glTF), +X half kept and mirrored",
+  "kept_as_modelled": "y_blender > 3.0 (tail) or z > 4.25 (mast top, rotor)",
+  "faces_before": 404493,
+  "faces_after": 322909,
+  "seam_verts_snapped": 284,
+  "seam_verts_unsnapped": 19,
+  "open_edges_after": 2084
+ },
+ "prep_tris": 328409,
+ "bake": {
+  "method": "Cycles EMIT, selected (pre-simplified 400k Tripo mesh, original UVs + texture) to active, reach 1: cage 0.03 m / ray 0.08 m, reach 2 where 1 missed: cage 0.15 m / ray 0.45 m; misses and gutters filled from neighbouring texels (16 px dilation + push-pull)",
+  "texels_hit_near": 2115973,
+  "texels_hit_far_only": 2690,
+  "atlas_used_frac": 0.505
+ },
+ "parts": {
+  "phoenix_vehicle": {
+   "tris": 17177,
+   "pivot_gl": [
+    0,
+    0,
+    0
+   ]
+  },
+  "rotor": {
+   "tris": 3569,
+   "pivot_gl": [
+    0.007,
+    4.25,
+    1.152
+   ],
+   "spin_axis_gl": [
+    0,
+    1,
+    0
+   ]
+  },
+  "tail_rotor": {
+   "tris": 1203,
+   "pivot_gl": [
+    0.094,
+    2.9,
+    -5.003
+   ],
+   "spin_axis_gl": [
+    1,
+    0,
+    0
+   ]
+  }
+ },
+ "bytes": 1691048,
+ "material": {
+  "name": "phoenix_vehicle",
+  "atlas_px": 2048,
+  "format": "JPEG q86",
+  "roughness": 0.55,
+  "metalness": 0.0
+ },
+ "triangles": 21949,
+ "bounds_min_gl": [
+  -4.836,
+  0.0,
+  -6.381
+ ],
+ "bounds_max_gl": [
+  4.836,
+  5.096,
+  6.381
+ ],
+ "size_m": [
+  9.672,
+  5.096,
+  12.762
+ ],
+ "forward_axis": "+Z",
+ "military_whole": {
+  "file": "phoenix-whole.glb",
+  "size_m": [
+   10.266,
+   5.92,
+   12.765
+  ],
+  "tris": 20402,
+  "bytes": 1732864
+ },
+ "meshes": [
+  "phoenix_vehicle",
+  "rotor",
+  "tail_rotor"
+ ],
+ "review_sheet": ".work/round3/vehicles/phoenix-sheet.png (row 1: source picture, full-detail reference; rows 2-3: the exported GLB)"
+}

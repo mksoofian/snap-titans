@@ -189,6 +189,49 @@ Better sound comes later (owner). Do not spend this round on it beyond keeping w
   them with "R: again". There is no win card; the goal is the next wave.
 - Budget holds with three Ridgebacks, the squad and the effects on screen: under 300 draw calls, 600k triangles.
 
+## Fourth note from the owner, 29 Nov (their words)
+14. "Transformation should be simpler as we said and you don't take any damage during transformation. It's more of a
+    cutscene while the game stands still."
+
+### R16 Transformation is a cutscene; the world stands still (replaces R1 and R3 of play-level1.md for the teen cast)
+- Applies to the default teen cast (`src/play/cast.ts` TEEN). `?cast=mil` keeps R1 / R3 exactly as before (call drive
+  under fire, tap rings, covering fire, shell guard, build integrity, the 5 s park deadline).
+- The call into CHIMERA is a frozen-world cutscene: enemies, projectiles, damage, timers, the horde clock, AI and player
+  control stand still; only the combining machines, the cutscene camera, its effects and sound move. Nobody takes or
+  deals damage. The HUD hides except a small skip prompt; one press skips cleanly to the end state.
+- No call drive: the five are cut to their marks under a white flash. The build is short (5 to 7 s with the hero pose)
+  and readable: a few big beats (the legs lock, the body and shield, the head and tail fan with the guns), each with a
+  strong camera angle and a flash on the lock, then a hero pose and the name card, then the game runs again with CHIMERA
+  live. Pieces never pass through each other in the shots shown (the baked, clearance-checked paths, played faster).
+- No build integrity loss, no covering fire or tap rings, no deadline parking, no distance rule on the call.
+- A machine changing form (vehicle and standing, about 1 s) takes no damage; the game keeps running for that one.
+- Third stage, later: from CHIMERA a second call turns it into the GRAND TITAN (a standing combined giant) in another
+  frozen cutscene. The hook is built and inert until the model `assets/play/teen/grand-titan.glb` exists; the prompt
+  shows only when it does.
+
+## Fifth note from the owner, 29 Nov (their words)
+15. "change the HUD to be more kid-friendly and simplistic. It shouldn't be so complicated for them to follow. Maybe
+    even the game mechanics should also be simpler too."
+16. "for the clouds of smoke, maybe you can either make them more transparent or to dissipate pretty quickly."
+
+### R17 Kid-friendly HUD, simpler rules, light smoke (teen cast only; `cast=mil` unchanged)
+- Audience of the teen cast: children of about 6-10. The HUD is a few big, bright, rounded elements read at a glance
+  (TV from the couch, small laptop): your robot (colour chip, name, chunky health bar, four team dots), ONE goal line of
+  at most about five words with the button it asks for, the monster's name and one health bar with "HIT IT NOW!" while
+  its core is open, a TEAM POWER meter (the old LINK) that becomes one big "TEAM UP!" button when full, and 3-4 big
+  buttons (icon, one word, key or pad glyph) that dim and refill with no numbers. One arrow on the monster, an edge arrow
+  when it is off screen, big pops only on strong hits, one-sentence tutorial cards shown once. No squad table, LINK %,
+  trench pips, DIG markers, core timers or weapon row.
+- Rules: "drive, shoot, punch, team up" with no hidden requirements. The monster can always be hurt; the glowing weak
+  spot does more and an open core (breach, slam, stagger) is a bonus window, not a gate. No trench, tow, topple, footing,
+  gather or plate-tear prerequisites. Each machine: FIRE, POWER, STAND UP / DRIVE, SWITCH; CHIMERA: FIRE, POWER (charge and
+  smash), GUARD (plus the Grand Titan when its model exists). Slow wind-ups with a ground warning, generous hit boxes, a
+  downed machine gets up by itself, you lose only when all five are down at once, then "Try again" restarts that wave.
+  No auto-aim (R11 stands): sights are bigger and the body and weak spot are bigger targets.
+- Smoke (explosions, fireballs, dust): light, see-through (about 0.4), small, gone within about 1-1.5 s; the bright
+  fire core stays.
+- The level card for the teen cast: "Level 1 · Sunny Gull Harbour".
+
 ## Order of work
 1. Controls, camera and sights (R6, R11): everything else is judged through them.
 2. Weapons and impacts (R5, R14) and the squad's readability (R7).

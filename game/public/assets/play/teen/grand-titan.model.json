@@ -1,0 +1,827 @@
+{
+ "id": "grand-titan",
+ "file": "grand-titan.glb",
+ "bytes": 4028508,
+ "units": "metres",
+ "axes": "glTF: +x = the giant's LEFT, +y up, +z forward (the giant faces +z)",
+ "origin": "ground (soles at y = 0), x = hip block mid-plane, z = halfway between the two boots",
+ "scale_from_tripo": 26.49571,
+ "height_m": 26.004,
+ "height_from": "fox ear tips (the model's highest point)",
+ "bounds_min": [
+  -8.9984,
+  0.0007,
+  -8.5234
+ ],
+ "bounds_max": [
+  10.4766,
+  26.0038,
+  4.8711
+ ],
+ "total_tris": 77899,
+ "meshes": 20,
+ "material": {
+  "name": "grand_titan",
+  "atlas": {
+   "size": [
+    2048,
+    2048
+   ],
+   "format": "JPEG",
+   "quality": 86
+  },
+  "cells": {
+   "tripo_part_0": [
+    0,
+    1280,
+    768
+   ],
+   "tripo_part_1": [
+    768,
+    1280,
+    768
+   ],
+   "tripo_part_4": [
+    1536,
+    1536,
+    512
+   ],
+   "tripo_part_2": [
+    1536,
+    1024,
+    512
+   ],
+   "tripo_part_9": [
+    0,
+    1024,
+    256
+   ],
+   "tripo_part_11": [
+    256,
+    1024,
+    256
+   ],
+   "tripo_part_12": [
+    512,
+    1024,
+    256
+   ],
+   "tripo_part_13": [
+    768,
+    1024,
+    256
+   ],
+   "tripo_part_14": [
+    1024,
+    1024,
+    256
+   ],
+   "tripo_part_15": [
+    1280,
+    1024,
+    256
+   ],
+   "tripo_part_3": [
+    0,
+    512,
+    512
+   ],
+   "tripo_part_5": [
+    512,
+    512,
+    512
+   ],
+   "tripo_part_6": [
+    1024,
+    512,
+    512
+   ],
+   "tripo_part_7": [
+    1536,
+    512,
+    512
+   ],
+   "tripo_part_8": [
+    0,
+    0,
+    512
+   ],
+   "tripo_part_10": [
+    512,
+    0,
+    512
+   ]
+  },
+  "cap_uv": [
+   0.75,
+   0.125
+  ]
+ },
+ "normals": "angle:40",
+ "pivot_note": "pivot = the joint each group turns about (game metres, root space at rest). Rotate a group about its pivot and carry its children (see parent).",
+ "groups": {
+  "hips": {
+   "tris": 3730,
+   "verts": 2223,
+   "parent": null,
+   "pivot": [
+    0.0011,
+    14.6576,
+    -0.9601
+   ],
+   "bbox_min": [
+    -3.6493,
+    12.9596,
+    -2.9047
+   ],
+   "bbox_max": [
+    3.6515,
+    16.3556,
+    0.9844
+   ],
+   "centroid": [
+    0.0887,
+    14.7428,
+    -1.083
+   ],
+   "parts": [
+    "tripo_part_10"
+   ]
+  },
+  "torso": {
+   "tris": 8099,
+   "verts": 4058,
+   "parent": "hips",
+   "pivot": [
+    0.0,
+    16.2839,
+    -1.4753
+   ],
+   "bbox_min": [
+    -3.0386,
+    16.1484,
+    -4.4285
+   ],
+   "bbox_max": [
+    3.5525,
+    22.1063,
+    1.5146
+   ],
+   "centroid": [
+    0.2448,
+    19.4941,
+    -1.4753
+   ],
+   "parts": [
+    "tripo_part_4"
+   ]
+  },
+  "head": {
+   "tris": 5444,
+   "verts": 2724,
+   "parent": "torso",
+   "pivot": [
+    0.3264,
+    21.895,
+    -1.377
+   ],
+   "bbox_min": [
+    -1.1723,
+    21.6539,
+    -2.9893
+   ],
+   "bbox_max": [
+    1.8598,
+    26.0038,
+    0.5235
+   ],
+   "centroid": [
+    0.2648,
+    23.491,
+    -0.8671
+   ],
+   "parts": [
+    "tripo_part_13"
+   ]
+  },
+  "shoulderL": {
+   "tris": 3999,
+   "verts": 2000,
+   "parent": "torso",
+   "pivot": [
+    5.5591,
+    19.11,
+    -0.9783
+   ],
+   "bbox_min": [
+    3.05,
+    18.5088,
+    -3.5155
+   ],
+   "bbox_max": [
+    7.9712,
+    22.1292,
+    1.4732
+   ],
+   "centroid": [
+    5.3786,
+    20.3535,
+    -0.9013
+   ],
+   "parts": [
+    "tripo_part_6"
+   ]
+  },
+  "shoulderR": {
+   "tris": 4038,
+   "verts": 2003,
+   "parent": "torso",
+   "pivot": [
+    -5.6282,
+    18.3573,
+    -0.8415
+   ],
+   "bbox_min": [
+    -6.6955,
+    17.9557,
+    -3.9859
+   ],
+   "bbox_max": [
+    -2.2633,
+    23.3049,
+    0.6652
+   ],
+   "centroid": [
+    -4.6198,
+    20.8431,
+    -1.6454
+   ],
+   "parts": [
+    "tripo_part_3"
+   ]
+  },
+  "upperArmL": {
+   "tris": 2336,
+   "verts": 1174,
+   "parent": "torso",
+   "pivot": [
+    5.5591,
+    19.11,
+    -0.9783
+   ],
+   "bbox_min": [
+    4.253,
+    13.1854,
+    -2.5393
+   ],
+   "bbox_max": [
+    8.6331,
+    19.3532,
+    1.0185
+   ],
+   "centroid": [
+    6.156,
+    17.2988,
+    -0.9379
+   ],
+   "parts": [
+    "tripo_part_5"
+   ]
+  },
+  "upperArmR": {
+   "tris": 3734,
+   "verts": 1859,
+   "parent": "torso",
+   "pivot": [
+    -5.6282,
+    18.3573,
+    -0.8415
+   ],
+   "bbox_min": [
+    -7.934,
+    14.9866,
+    -2.1869
+   ],
+   "bbox_max": [
+    -4.319,
+    18.6621,
+    1.8191
+   ],
+   "centroid": [
+    -5.9746,
+    17.0577,
+    -0.2666
+   ],
+   "parts": [
+    "tripo_part_7"
+   ]
+  },
+  "forearmL": {
+   "tris": 2582,
+   "verts": 1291,
+   "parent": "upperArmL",
+   "pivot": [
+    6.2562,
+    15.0628,
+    -0.5686
+   ],
+   "bbox_min": [
+    4.9627,
+    9.8787,
+    -2.5227
+   ],
+   "bbox_max": [
+    8.8901,
+    16.4567,
+    1.4498
+   ],
+   "centroid": [
+    6.8987,
+    12.7522,
+    -0.2566
+   ],
+   "parts": [
+    "tripo_part_5"
+   ]
+  },
+  "forearmR": {
+   "tris": 3853,
+   "verts": 2107,
+   "parent": "upperArmR",
+   "pivot": [
+    -6.0171,
+    15.7793,
+    0.0867
+   ],
+   "bbox_min": [
+    -8.5908,
+    12.9343,
+    -1.1789
+   ],
+   "bbox_max": [
+    -4.5984,
+    16.5448,
+    2.6878
+   ],
+   "centroid": [
+    -6.7109,
+    14.5949,
+    1.1194
+   ],
+   "parts": [
+    "tripo_part_7"
+   ]
+  },
+  "shield": {
+   "tris": 6299,
+   "verts": 3293,
+   "parent": "forearmL",
+   "pivot": [
+    7.0745,
+    10.3117,
+    -0.0876
+   ],
+   "bbox_min": [
+    4.3721,
+    6.0543,
+    -3.207
+   ],
+   "bbox_max": [
+    10.4766,
+    19.3833,
+    3.4627
+   ],
+   "centroid": [
+    7.9281,
+    12.7133,
+    0.3051
+   ],
+   "parts": [
+    "tripo_part_2"
+   ]
+  },
+  "handR": {
+   "tris": 5538,
+   "verts": 2945,
+   "parent": "forearmR",
+   "pivot": [
+    -7.1135,
+    14.5556,
+    1.7935
+   ],
+   "bbox_min": [
+    -8.9984,
+    9.4908,
+    0.167
+   ],
+   "bbox_max": [
+    -4.7485,
+    14.8176,
+    3.511
+   ],
+   "centroid": [
+    -7.0047,
+    12.3236,
+    1.8197
+   ],
+   "parts": [
+    "tripo_part_8"
+   ]
+  },
+  "dragon": {
+   "tris": 2800,
+   "verts": 1571,
+   "parent": "upperArmR",
+   "pivot": [
+    -6.1072,
+    17.1168,
+    -0.0171
+   ],
+   "bbox_min": [
+    -7.5876,
+    16.1093,
+    -0.6145
+   ],
+   "bbox_max": [
+    -5.5214,
+    19.8265,
+    2.2137
+   ],
+   "centroid": [
+    -6.4417,
+    18.0165,
+    0.6454
+   ],
+   "parts": [
+    "tripo_part_15"
+   ]
+  },
+  "wingL": {
+   "tris": 2200,
+   "verts": 1151,
+   "parent": "torso",
+   "pivot": [
+    2.5564,
+    19.4409,
+    -3.5612
+   ],
+   "bbox_min": [
+    1.8055,
+    9.2402,
+    -8.5234
+   ],
+   "bbox_max": [
+    7.3381,
+    19.7635,
+    -3.3192
+   ],
+   "centroid": [
+    4.4562,
+    14.447,
+    -4.9635
+   ],
+   "parts": [
+    "tripo_part_14"
+   ]
+  },
+  "wingR": {
+   "tris": 2200,
+   "verts": 1193,
+   "parent": "torso",
+   "pivot": [
+    -2.6414,
+    20.1093,
+    -3.5067
+   ],
+   "bbox_min": [
+    -8.6832,
+    9.1417,
+    -7.0749
+   ],
+   "bbox_max": [
+    -2.0628,
+    20.4263,
+    -3.0632
+   ],
+   "centroid": [
+    -4.7306,
+    15.4076,
+    -4.3957
+   ],
+   "parts": [
+    "tripo_part_9"
+   ]
+  },
+  "thighL": {
+   "tris": 3033,
+   "verts": 1696,
+   "parent": "hips",
+   "pivot": [
+    1.0503,
+    15.2576,
+    0.0165
+   ],
+   "bbox_min": [
+    0.1577,
+    9.3592,
+    -2.5546
+   ],
+   "bbox_max": [
+    3.7239,
+    15.5665,
+    0.98
+   ],
+   "centroid": [
+    1.9134,
+    12.4159,
+    -0.7332
+   ],
+   "parts": [
+    "tripo_part_12"
+   ]
+  },
+  "thighR": {
+   "tris": 2799,
+   "verts": 1685,
+   "parent": "hips",
+   "pivot": [
+    -1.1554,
+    15.2673,
+    -0.2107
+   ],
+   "bbox_min": [
+    -3.7171,
+    9.2757,
+    -2.6249
+   ],
+   "bbox_max": [
+    -0.2575,
+    15.5778,
+    0.8008
+   ],
+   "centroid": [
+    -1.8928,
+    12.1881,
+    -0.8128
+   ],
+   "parts": [
+    "tripo_part_11"
+   ]
+  },
+  "shinL": {
+   "tris": 4627,
+   "verts": 2295,
+   "parent": "thighL",
+   "pivot": [
+    1.9592,
+    9.9592,
+    -1.4386
+   ],
+   "bbox_min": [
+    0.8128,
+    2.3531,
+    -4.0125
+   ],
+   "bbox_max": [
+    7.6243,
+    11.555,
+    2.6662
+   ],
+   "centroid": [
+    4.5487,
+    6.3543,
+    -0.5554
+   ],
+   "parts": [
+    "tripo_part_0"
+   ]
+  },
+  "shinR": {
+   "tris": 4577,
+   "verts": 2331,
+   "parent": "thighR",
+   "pivot": [
+    -2.1545,
+    9.8757,
+    -0.7471
+   ],
+   "bbox_min": [
+    -6.4893,
+    2.3713,
+    -3.9449
+   ],
+   "bbox_max": [
+    -0.5532,
+    11.5749,
+    2.758
+   ],
+   "centroid": [
+    -3.8612,
+    6.3292,
+    -0.4285
+   ],
+   "parts": [
+    "tripo_part_1"
+   ]
+  },
+  "footL": {
+   "tris": 3025,
+   "verts": 1513,
+   "parent": "shinL",
+   "pivot": [
+    1.9592,
+    3.1,
+    -0.6246
+   ],
+   "bbox_min": [
+    1.5639,
+    0.0007,
+    -4.9559
+   ],
+   "bbox_max": [
+    8.5029,
+    10.2467,
+    4.5016
+   ],
+   "centroid": [
+    4.9741,
+    1.7146,
+    -0.3125
+   ],
+   "parts": [
+    "tripo_part_0"
+   ]
+  },
+  "footR": {
+   "tris": 2986,
+   "verts": 1492,
+   "parent": "shinR",
+   "pivot": [
+    -2.1545,
+    3.1,
+    -0.5574
+   ],
+   "bbox_min": [
+    -7.001,
+    0.0079,
+    -4.7211
+   ],
+   "bbox_max": [
+    -1.1653,
+    10.2221,
+    4.8711
+   ],
+   "centroid": [
+    -4.0224,
+    1.7442,
+    -0.1622
+   ],
+   "parts": [
+    "tripo_part_1"
+   ]
+  }
+ },
+ "joints": {
+  "hips": "centre of the pelvis block (root of the hierarchy; the walk bobs and sways it)",
+  "torso": "waist: bottom of the chest, on the mid-plane",
+  "head": "neck: centre of the bottom of the fox head",
+  "shoulderL": "shoulder ball: top of the left arm under the purple pauldron (same point as upperArmL)",
+  "shoulderR": "shoulder ball: top of the crane arm under the green pauldron (same point as upperArmR)",
+  "upperArmL": "shoulder ball (top end of the arm's long axis)",
+  "upperArmR": "shoulder ball (top end of the arm's long axis)",
+  "forearmL": "elbow: the cut plane across the arm's long axis",
+  "forearmR": "elbow: the cut plane across the arm's long axis",
+  "shield": "grip: the left hand (bottom end of the left arm), where the shield is held",
+  "handR": "wrist: top of the crane claw where it meets the forearm",
+  "dragon": "base of the dragon head's neck on the upper arm",
+  "wingL": "blade root: the top end of the blade on the back",
+  "wingR": "blade root: the top end of the blade on the back",
+  "thighL": "hip: top centre of the thigh",
+  "thighR": "hip: top centre of the thigh",
+  "shinL": "knee: inside the knee guard, 0.6 m above the bottom of the thigh",
+  "shinR": "knee: inside the knee guard, 0.6 m above the bottom of the thigh",
+  "footL": "ankle: 0.3 m under the level boot cut (ANKLE_Z), at the middle of the cut",
+  "footR": "ankle: 0.3 m under the level boot cut (ANKLE_Z), at the middle of the cut"
+ },
+ "sockets": {
+  "eyes": [
+   0.0,
+   23.8429,
+   0.2543
+  ],
+  "dragonMouth": [
+   -7.1244,
+   17.7883,
+   2.0405
+  ],
+  "claw": [
+   -7.4096,
+   9.8831,
+   1.5338
+  ],
+  "shieldFace": [
+   10.4766,
+   12.7133,
+   0.3051
+  ],
+  "wingTipL": [
+   7.2024,
+   9.4737,
+   -8.0964
+  ],
+  "wingTipR": [
+   -8.5222,
+   9.3496,
+   -6.3455
+  ],
+  "soleL": [
+   4.9741,
+   0.0,
+   -0.2271
+  ],
+  "soleR": [
+   -4.0224,
+   0.0,
+   0.075
+  ]
+ },
+ "soles": {
+  "L": {
+   "min": [
+    1.5639,
+    -4.9559
+   ],
+   "max": [
+    8.5029,
+    4.5016
+   ]
+  },
+  "R": {
+   "min": [
+    -7.001,
+    -4.7211
+   ],
+   "max": [
+    -1.1653,
+    4.8711
+   ]
+  }
+ },
+ "cuts": {
+  "upperArmL": {
+   "cap_tris": 84,
+   "cut_edges": 84,
+   "faces_before_cap": 2252,
+   "overlap_m": 0.35
+  },
+  "forearmL": {
+   "cap_tris": 106,
+   "cut_edges": 106,
+   "faces_before_cap": 2476,
+   "overlap_m": 0.35
+  },
+  "upperArmR": {
+   "cap_tris": 60,
+   "cut_edges": 60,
+   "faces_before_cap": 3674,
+   "overlap_m": 0.35
+  },
+  "forearmR": {
+   "cap_tris": 143,
+   "cut_edges": 143,
+   "faces_before_cap": 3710,
+   "overlap_m": 0.35
+  },
+  "shinL": {
+   "cap_tris": 85,
+   "cut_edges": 87,
+   "faces_before_cap": 4542,
+   "overlap_m": 0.9
+  },
+  "footL": {
+   "cap_tris": 91,
+   "cut_edges": 93,
+   "faces_before_cap": 2934,
+   "overlap_m": 0.2
+  },
+  "shinR": {
+   "cap_tris": 90,
+   "cut_edges": 94,
+   "faces_before_cap": 4487,
+   "overlap_m": 0.9
+  },
+  "footR": {
+   "cap_tris": 82,
+   "cut_edges": 86,
+   "faces_before_cap": 2904,
+   "overlap_m": 0.2
+  }
+ },
+ "source": {
+  "parts": "art/concept/exo/grand-titan/tripo/grand_titan_parts_meshopt.glb",
+  "approved_picture": "art/concept/exo/combo-full-v4.png"
+ },
+ "scripts": {
+  "run": "game/tools/blender/grand_titan.py"
+ }
+}

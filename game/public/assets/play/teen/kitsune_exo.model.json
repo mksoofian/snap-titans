@@ -1,0 +1,1332 @@
+{
+ "id": "kitsune_exo",
+ "file": "kitsune_exo.glb",
+ "bytes": 3305836,
+ "units": "metres",
+ "axes": "glTF: +x = the robot's LEFT, +y up, +z forward (the robot faces +z)",
+ "origin": "ground (soles at y = 0), x = body mid-plane, z = halfway between the ankle pivots",
+ "scale_from_tripo": 12.36104,
+ "offset_tripo_units": [
+  0.0008,
+  -0.0,
+  -0.1037
+ ],
+ "height_top_boom_tip_m": 12.1,
+ "bounds_min": [
+  -4.1003,
+  0.0,
+  -4.294
+ ],
+ "bounds_max": [
+  4.1196,
+  12.1,
+  1.9916
+ ],
+ "total_tris": 53532,
+ "meshes": 28,
+ "material": {
+  "name": "kitsune_exo",
+  "atlas": {
+   "size": [
+    2048,
+    2048
+   ],
+   "format": "JPEG",
+   "quality": 88,
+   "source": "game/work/kitsune_atlas_2048.png"
+  },
+  "look": "cartoon: base colour as emission, one soft light step, Khronos PBR Neutral +0.4"
+ },
+ "normals": "angle:40",
+ "groups": {
+  "helm": {
+   "tris": 1899,
+   "verts": 1051,
+   "parent": "torso",
+   "pivot": [
+    0.0097,
+    9.3667,
+    0.6825
+   ],
+   "bbox_min": [
+    -0.6879,
+    9.2678,
+    -0.6342
+   ],
+   "bbox_max": [
+    0.7215,
+    11.1177,
+    1.171
+   ],
+   "centroid": [
+    0.0201,
+    10.3974,
+    0.0828
+   ],
+   "parts": [
+    "tripo_part_4",
+    "tripo_part_74",
+    "tripo_part_78",
+    "tripo_part_108"
+   ],
+   "pieces": [
+    "tripo_part_108",
+    "tripo_part_4",
+    "tripo_part_74",
+    "tripo_part_78"
+   ]
+  },
+  "torso": {
+   "tris": 3486,
+   "verts": 2077,
+   "parent": "skirt",
+   "pivot": [
+    0.0097,
+    6.8558,
+    0.2907
+   ],
+   "bbox_min": [
+    -1.0582,
+    6.5289,
+    -1.1781
+   ],
+   "bbox_max": [
+    1.1151,
+    9.6095,
+    1.5565
+   ],
+   "centroid": [
+    0.0113,
+    8.1616,
+    0.1618
+   ],
+   "parts": [
+    "tripo_part_12",
+    "tripo_part_18",
+    "tripo_part_31",
+    "tripo_part_37",
+    "tripo_part_54",
+    "tripo_part_70",
+    "tripo_part_73",
+    "tripo_part_91"
+   ],
+   "pieces": [
+    "tripo_part_12",
+    "tripo_part_18",
+    "tripo_part_31",
+    "tripo_part_37",
+    "tripo_part_54",
+    "tripo_part_70",
+    "tripo_part_73",
+    "tripo_part_91"
+   ]
+  },
+  "ring": {
+   "tris": 3517,
+   "verts": 2107,
+   "parent": "torso",
+   "pivot": [
+    0.0183,
+    8.6091,
+    -1.4353
+   ],
+   "bbox_min": [
+    -1.0349,
+    7.5917,
+    -1.9155
+   ],
+   "bbox_max": [
+    1.0799,
+    9.6663,
+    -0.8346
+   ],
+   "centroid": [
+    0.195,
+    8.8377,
+    -1.4353
+   ],
+   "parts": [
+    "tripo_part_21",
+    "tripo_part_46",
+    "tripo_part_80",
+    "tripo_part_90",
+    "tripo_part_103",
+    "tripo_part_104",
+    "tripo_part_109",
+    "tripo_part_111",
+    "tripo_part_112"
+   ],
+   "pieces": [
+    "tripo_part_103",
+    "tripo_part_104",
+    "tripo_part_109",
+    "tripo_part_111",
+    "tripo_part_112",
+    "tripo_part_21__lo",
+    "tripo_part_46",
+    "tripo_part_80",
+    "tripo_part_90"
+   ]
+  },
+  "boom_0": {
+   "tris": 593,
+   "verts": 301,
+   "parent": "ring",
+   "pivot": [
+    -0.9752,
+    8.9111,
+    -1.8139
+   ],
+   "bbox_min": [
+    -4.1003,
+    8.7891,
+    -4.294
+   ],
+   "bbox_max": [
+    -0.8815,
+    9.4251,
+    -1.7304
+   ],
+   "centroid": [
+    -2.3077,
+    9.1755,
+    -2.9345
+   ],
+   "parts": [
+    "tripo_part_8"
+   ],
+   "pieces": [
+    "tripo_part_8"
+   ]
+  },
+  "boom_1": {
+   "tris": 612,
+   "verts": 314,
+   "parent": "ring",
+   "pivot": [
+    -0.6476,
+    9.023,
+    -1.6277
+   ],
+   "bbox_min": [
+    -3.8475,
+    8.9549,
+    -3.8279
+   ],
+   "bbox_max": [
+    -0.5877,
+    10.3134,
+    -1.4996
+   ],
+   "centroid": [
+    -2.1053,
+    9.7245,
+    -2.6065
+   ],
+   "parts": [
+    "tripo_part_2"
+   ],
+   "pieces": [
+    "tripo_part_2"
+   ]
+  },
+  "boom_2": {
+   "tris": 545,
+   "verts": 278,
+   "parent": "ring",
+   "pivot": [
+    -0.6401,
+    9.2638,
+    -1.5679
+   ],
+   "bbox_min": [
+    -3.0521,
+    9.155,
+    -3.1609
+   ],
+   "bbox_max": [
+    -0.5302,
+    11.1633,
+    -1.4485
+   ],
+   "centroid": [
+    -1.6632,
+    10.215,
+    -2.2261
+   ],
+   "parts": [
+    "tripo_part_35"
+   ],
+   "pieces": [
+    "tripo_part_35"
+   ]
+  },
+  "boom_3": {
+   "tris": 479,
+   "verts": 244,
+   "parent": "ring",
+   "pivot": [
+    -0.5071,
+    9.4791,
+    -1.5257
+   ],
+   "bbox_min": [
+    -2.0964,
+    9.3425,
+    -2.0955
+   ],
+   "bbox_max": [
+    -0.3933,
+    11.7669,
+    -1.3981
+   ],
+   "centroid": [
+    -1.0562,
+    10.4858,
+    -1.7128
+   ],
+   "parts": [
+    "tripo_part_15"
+   ],
+   "pieces": [
+    "tripo_part_15"
+   ]
+  },
+  "boom_4": {
+   "tris": 361,
+   "verts": 182,
+   "parent": "ring",
+   "pivot": [
+    0.0183,
+    9.6663,
+    -1.5061
+   ],
+   "bbox_min": [
+    -0.1493,
+    9.6663,
+    -2.0138
+   ],
+   "bbox_max": [
+    0.1784,
+    12.1,
+    -1.372
+   ],
+   "centroid": [
+    0.0157,
+    10.7928,
+    -1.675
+   ],
+   "parts": [
+    "tripo_part_21"
+   ],
+   "pieces": [
+    "tripo_part_21__hi"
+   ]
+  },
+  "boom_5": {
+   "tris": 542,
+   "verts": 277,
+   "parent": "ring",
+   "pivot": [
+    0.524,
+    9.4917,
+    -1.516
+   ],
+   "bbox_min": [
+    0.3701,
+    9.3655,
+    -2.0814
+   ],
+   "bbox_max": [
+    2.1223,
+    11.7662,
+    -1.419
+   ],
+   "centroid": [
+    1.188,
+    10.6183,
+    -1.7391
+   ],
+   "parts": [
+    "tripo_part_17"
+   ],
+   "pieces": [
+    "tripo_part_17"
+   ]
+  },
+  "boom_6": {
+   "tris": 505,
+   "verts": 259,
+   "parent": "ring",
+   "pivot": [
+    0.6264,
+    9.2237,
+    -1.6163
+   ],
+   "bbox_min": [
+    0.559,
+    9.1007,
+    -3.1628
+   ],
+   "bbox_max": [
+    3.0869,
+    11.1633,
+    -1.4858
+   ],
+   "centroid": [
+    1.7522,
+    10.2536,
+    -2.2665
+   ],
+   "parts": [
+    "tripo_part_9"
+   ],
+   "pieces": [
+    "tripo_part_9"
+   ]
+  },
+  "boom_7": {
+   "tris": 573,
+   "verts": 296,
+   "parent": "ring",
+   "pivot": [
+    0.7143,
+    9.0625,
+    -1.5994
+   ],
+   "bbox_min": [
+    0.6551,
+    8.9731,
+    -3.8439
+   ],
+   "bbox_max": [
+    3.8804,
+    10.3176,
+    -1.5402
+   ],
+   "centroid": [
+    2.1331,
+    9.7311,
+    -2.5893
+   ],
+   "parts": [
+    "tripo_part_5"
+   ],
+   "pieces": [
+    "tripo_part_5"
+   ]
+  },
+  "boom_8": {
+   "tris": 634,
+   "verts": 323,
+   "parent": "ring",
+   "pivot": [
+    0.997,
+    8.9071,
+    -1.8393
+   ],
+   "bbox_min": [
+    0.9136,
+    8.7885,
+    -4.286
+   ],
+   "bbox_max": [
+    4.1196,
+    9.4221,
+    -1.7452
+   ],
+   "centroid": [
+    2.3358,
+    9.17,
+    -2.9442
+   ],
+   "parts": [
+    "tripo_part_3"
+   ],
+   "pieces": [
+    "tripo_part_3"
+   ]
+  },
+  "ladder": {
+   "tris": 1086,
+   "verts": 565,
+   "parent": "torso",
+   "pivot": [
+    0.0097,
+    8.6686,
+    -1.5514
+   ],
+   "bbox_min": [
+    -0.7469,
+    1.3746,
+    -1.7846
+   ],
+   "bbox_max": [
+    0.7609,
+    9.3176,
+    -1.2406
+   ],
+   "centroid": [
+    0.0158,
+    5.2925,
+    -1.5634
+   ],
+   "parts": [
+    "tripo_part_0"
+   ],
+   "pieces": [
+    "tripo_part_0"
+   ]
+  },
+  "shoulderL": {
+   "tris": 2027,
+   "verts": 1176,
+   "parent": "torso",
+   "pivot": [
+    1.0794,
+    8.3017,
+    -0.2
+   ],
+   "bbox_min": [
+    1.0794,
+    7.4476,
+    -1.1633
+   ],
+   "bbox_max": [
+    2.893,
+    9.1557,
+    0.7634
+   ],
+   "centroid": [
+    2.222,
+    8.5498,
+    -0.0758
+   ],
+   "parts": [
+    "tripo_part_6",
+    "tripo_part_71",
+    "tripo_part_83",
+    "tripo_part_101"
+   ],
+   "pieces": [
+    "tripo_part_101",
+    "tripo_part_6",
+    "tripo_part_71",
+    "tripo_part_83"
+   ]
+  },
+  "shoulderR": {
+   "tris": 2274,
+   "verts": 1388,
+   "parent": "torso",
+   "pivot": [
+    -1.0256,
+    8.3014,
+    -0.1998
+   ],
+   "bbox_min": [
+    -2.8614,
+    7.4438,
+    -1.163
+   ],
+   "bbox_max": [
+    -1.0256,
+    9.1591,
+    0.7634
+   ],
+   "centroid": [
+    -2.204,
+    8.4256,
+    -0.0237
+   ],
+   "parts": [
+    "tripo_part_13",
+    "tripo_part_76",
+    "tripo_part_96",
+    "tripo_part_97",
+    "tripo_part_102"
+   ],
+   "pieces": [
+    "tripo_part_102",
+    "tripo_part_13",
+    "tripo_part_76",
+    "tripo_part_96",
+    "tripo_part_97"
+   ]
+  },
+  "upperArmL": {
+   "tris": 940,
+   "verts": 537,
+   "parent": "shoulderL",
+   "pivot": [
+    2.1246,
+    7.4589,
+    -0.2683
+   ],
+   "bbox_min": [
+    1.6084,
+    6.5723,
+    -0.7328
+   ],
+   "bbox_max": [
+    2.7251,
+    7.4589,
+    0.216
+   ],
+   "centroid": [
+    2.2132,
+    6.9991,
+    -0.2944
+   ],
+   "parts": [
+    "tripo_part_49",
+    "tripo_part_53"
+   ],
+   "pieces": [
+    "tripo_part_49",
+    "tripo_part_53"
+   ]
+  },
+  "upperArmR": {
+   "tris": 1053,
+   "verts": 596,
+   "parent": "shoulderR",
+   "pivot": [
+    -2.0968,
+    7.4592,
+    -0.2811
+   ],
+   "bbox_min": [
+    -2.7173,
+    6.5746,
+    -0.7328
+   ],
+   "bbox_max": [
+    -1.5723,
+    7.4592,
+    0.2109
+   ],
+   "centroid": [
+    -2.2195,
+    6.9742,
+    -0.3053
+   ],
+   "parts": [
+    "tripo_part_30",
+    "tripo_part_59"
+   ],
+   "pieces": [
+    "tripo_part_30",
+    "tripo_part_59"
+   ]
+  },
+  "forearmL": {
+   "tris": 2835,
+   "verts": 1620,
+   "parent": "upperArmL",
+   "pivot": [
+    2.3227,
+    6.8849,
+    -0.2894
+   ],
+   "bbox_min": [
+    1.8728,
+    4.9398,
+    -0.9211
+   ],
+   "bbox_max": [
+    3.41,
+    7.2032,
+    0.3746
+   ],
+   "centroid": [
+    2.6297,
+    6.1139,
+    -0.2267
+   ],
+   "parts": [
+    "tripo_part_23",
+    "tripo_part_24",
+    "tripo_part_42",
+    "tripo_part_58",
+    "tripo_part_66",
+    "tripo_part_85"
+   ],
+   "pieces": [
+    "tripo_part_23",
+    "tripo_part_24",
+    "tripo_part_42",
+    "tripo_part_58",
+    "tripo_part_66",
+    "tripo_part_85"
+   ]
+  },
+  "forearmR": {
+   "tris": 2953,
+   "verts": 1692,
+   "parent": "upperArmR",
+   "pivot": [
+    -2.3302,
+    6.8845,
+    -0.3075
+   ],
+   "bbox_min": [
+    -3.3786,
+    5.017,
+    -0.9293
+   ],
+   "bbox_max": [
+    -1.8384,
+    7.2048,
+    0.3743
+   ],
+   "centroid": [
+    -2.6134,
+    6.0369,
+    -0.2041
+   ],
+   "parts": [
+    "tripo_part_44",
+    "tripo_part_45",
+    "tripo_part_50",
+    "tripo_part_52",
+    "tripo_part_69",
+    "tripo_part_86"
+   ],
+   "pieces": [
+    "tripo_part_44",
+    "tripo_part_45",
+    "tripo_part_50",
+    "tripo_part_52",
+    "tripo_part_69",
+    "tripo_part_86"
+   ]
+  },
+  "fistL": {
+   "tris": 2826,
+   "verts": 1669,
+   "parent": "forearmL",
+   "pivot": [
+    2.6915,
+    5.0986,
+    -0.0898
+   ],
+   "bbox_min": [
+    2.1804,
+    4.3129,
+    -0.6593
+   ],
+   "bbox_max": [
+    3.0658,
+    5.2574,
+    0.3064
+   ],
+   "centroid": [
+    2.6391,
+    4.6926,
+    -0.1171
+   ],
+   "parts": [
+    "tripo_part_57",
+    "tripo_part_82",
+    "tripo_part_84",
+    "tripo_part_89",
+    "tripo_part_93",
+    "tripo_part_100"
+   ],
+   "pieces": [
+    "tripo_part_100",
+    "tripo_part_57",
+    "tripo_part_82",
+    "tripo_part_84",
+    "tripo_part_89",
+    "tripo_part_93"
+   ]
+  },
+  "fistR": {
+   "tris": 2606,
+   "verts": 1480,
+   "parent": "forearmR",
+   "pivot": [
+    -2.5382,
+    5.133,
+    -0.0608
+   ],
+   "bbox_min": [
+    -3.034,
+    4.3104,
+    -0.6597
+   ],
+   "bbox_max": [
+    -2.1481,
+    5.249,
+    0.3069
+   ],
+   "centroid": [
+    -2.5259,
+    4.7077,
+    -0.1379
+   ],
+   "parts": [
+    "tripo_part_61",
+    "tripo_part_67",
+    "tripo_part_81",
+    "tripo_part_88",
+    "tripo_part_98"
+   ],
+   "pieces": [
+    "tripo_part_61",
+    "tripo_part_67",
+    "tripo_part_81",
+    "tripo_part_88",
+    "tripo_part_98"
+   ]
+  },
+  "skirt": {
+   "tris": 4303,
+   "verts": 2440,
+   "parent": null,
+   "pivot": [
+    0.0097,
+    6.0502,
+    0.3705
+   ],
+   "bbox_min": [
+    -1.5077,
+    5.2265,
+    -0.5218
+   ],
+   "bbox_max": [
+    1.538,
+    7.0928,
+    1.2704
+   ],
+   "centroid": [
+    0.0016,
+    6.3639,
+    0.3741
+   ],
+   "parts": [
+    "tripo_part_19",
+    "tripo_part_29",
+    "tripo_part_38",
+    "tripo_part_41",
+    "tripo_part_60",
+    "tripo_part_72",
+    "tripo_part_95",
+    "tripo_part_107",
+    "tripo_part_110"
+   ],
+   "pieces": [
+    "tripo_part_107",
+    "tripo_part_110",
+    "tripo_part_19",
+    "tripo_part_29",
+    "tripo_part_38",
+    "tripo_part_41",
+    "tripo_part_60",
+    "tripo_part_72",
+    "tripo_part_95"
+   ]
+  },
+  "thighL": {
+   "tris": 1906,
+   "verts": 1099,
+   "parent": "skirt",
+   "pivot": [
+    0.7238,
+    6.0473,
+    0.4093
+   ],
+   "bbox_min": [
+    0.1975,
+    3.6708,
+    -0.3715
+   ],
+   "bbox_max": [
+    1.6455,
+    6.4799,
+    0.9597
+   ],
+   "centroid": [
+    0.924,
+    4.6414,
+    0.292
+   ],
+   "parts": [
+    "tripo_part_26",
+    "tripo_part_34",
+    "tripo_part_51",
+    "tripo_part_75"
+   ],
+   "pieces": [
+    "tripo_part_26",
+    "tripo_part_34",
+    "tripo_part_51",
+    "tripo_part_75"
+   ]
+  },
+  "thighR": {
+   "tris": 1846,
+   "verts": 1039,
+   "parent": "skirt",
+   "pivot": [
+    -0.7238,
+    6.053,
+    0.3316
+   ],
+   "bbox_min": [
+    -1.6094,
+    3.6853,
+    -0.3592
+   ],
+   "bbox_max": [
+    -0.1554,
+    6.4857,
+    0.9646
+   ],
+   "centroid": [
+    -0.8663,
+    4.6601,
+    0.3102
+   ],
+   "parts": [
+    "tripo_part_11",
+    "tripo_part_28",
+    "tripo_part_32",
+    "tripo_part_55"
+   ],
+   "pieces": [
+    "tripo_part_11",
+    "tripo_part_28",
+    "tripo_part_32",
+    "tripo_part_55"
+   ]
+  },
+  "shinL": {
+   "tris": 3852,
+   "verts": 2288,
+   "parent": "thighL",
+   "pivot": [
+    1.1445,
+    4.1675,
+    0.0718
+   ],
+   "bbox_min": [
+    0.3781,
+    0.9889,
+    -0.7544
+   ],
+   "bbox_max": [
+    2.3075,
+    4.4837,
+    1.2379
+   ],
+   "centroid": [
+    1.3255,
+    2.5683,
+    0.2464
+   ],
+   "parts": [
+    "tripo_part_1",
+    "tripo_part_20",
+    "tripo_part_39",
+    "tripo_part_43",
+    "tripo_part_48",
+    "tripo_part_62",
+    "tripo_part_65",
+    "tripo_part_79",
+    "tripo_part_92"
+   ],
+   "pieces": [
+    "tripo_part_1__hi",
+    "tripo_part_20",
+    "tripo_part_39",
+    "tripo_part_43",
+    "tripo_part_48",
+    "tripo_part_62",
+    "tripo_part_65",
+    "tripo_part_79",
+    "tripo_part_92"
+   ]
+  },
+  "shinR": {
+   "tris": 4023,
+   "verts": 2306,
+   "parent": "thighR",
+   "pivot": [
+    -1.0693,
+    4.1831,
+    0.0719
+   ],
+   "bbox_min": [
+    -2.2735,
+    0.9642,
+    -0.7579
+   ],
+   "bbox_max": [
+    -0.343,
+    4.4885,
+    1.243
+   ],
+   "centroid": [
+    -1.3078,
+    2.2561,
+    0.4158
+   ],
+   "parts": [
+    "tripo_part_14",
+    "tripo_part_27",
+    "tripo_part_40",
+    "tripo_part_47",
+    "tripo_part_64",
+    "tripo_part_68",
+    "tripo_part_77",
+    "tripo_part_106"
+   ],
+   "pieces": [
+    "tripo_part_106",
+    "tripo_part_14",
+    "tripo_part_27",
+    "tripo_part_40",
+    "tripo_part_47",
+    "tripo_part_64",
+    "tripo_part_68",
+    "tripo_part_77"
+   ]
+  },
+  "footL": {
+   "tris": 2445,
+   "verts": 1406,
+   "parent": "shinL",
+   "pivot": [
+    1.5921,
+    0.8822,
+    0.0013
+   ],
+   "bbox_min": [
+    0.7266,
+    0.0045,
+    -1.1023
+   ],
+   "bbox_max": [
+    2.4352,
+    1.6598,
+    1.9901
+   ],
+   "centroid": [
+    1.6043,
+    0.6877,
+    0.5415
+   ],
+   "parts": [
+    "tripo_part_1",
+    "tripo_part_25",
+    "tripo_part_33",
+    "tripo_part_36",
+    "tripo_part_94",
+    "tripo_part_99"
+   ],
+   "pieces": [
+    "tripo_part_1__lo",
+    "tripo_part_25",
+    "tripo_part_33",
+    "tripo_part_36",
+    "tripo_part_94",
+    "tripo_part_99"
+   ]
+  },
+  "footR": {
+   "tris": 2811,
+   "verts": 1586,
+   "parent": "shinR",
+   "pivot": [
+    -1.5371,
+    0.8312,
+    -0.0013
+   ],
+   "bbox_min": [
+    -2.4044,
+    0.0,
+    -1.0963
+   ],
+   "bbox_max": [
+    -0.6802,
+    1.3252,
+    1.9916
+   ],
+   "centroid": [
+    -1.5791,
+    0.6892,
+    0.3121
+   ],
+   "parts": [
+    "tripo_part_10",
+    "tripo_part_16",
+    "tripo_part_56",
+    "tripo_part_63",
+    "tripo_part_87",
+    "tripo_part_105"
+   ],
+   "pieces": [
+    "tripo_part_10",
+    "tripo_part_105",
+    "tripo_part_16",
+    "tripo_part_56",
+    "tripo_part_63",
+    "tripo_part_87"
+   ]
+  }
+ },
+ "pivot_note": "pivot = the joint each group turns about (game metres, root space at rest). Rotate a group about its pivot and carry its children (see parent).",
+ "joints": {
+  "helm": "neck",
+  "torso": "waist",
+  "skirt": "hips centre (root)",
+  "ring": "ring centre",
+  "ladder": "ladder top (top of the frame, where it sits in the ring)",
+  "boom_k": "boom root on the ring",
+  "shoulderL/R": "inner face of the shutter block",
+  "upperArmL/R": "under the shutter block",
+  "forearmL/R": "elbow",
+  "fistL/R": "wrist",
+  "thighL/R": "hip",
+  "shinL/R": "knee",
+  "footL/R": "ankle"
+ },
+ "boom_order": {
+  "rule": "boom_k: k grows with x, from the robot's right (-x) to its left (+x); boom_k and boom_(8-k) are mirror pairs; boom_0/boom_8 = the lowest pair, boom_4 = the centre (top) boom.",
+  "parts": {
+   "boom_0": [
+    "tripo_part_8"
+   ],
+   "boom_1": [
+    "tripo_part_2"
+   ],
+   "boom_2": [
+    "tripo_part_35"
+   ],
+   "boom_3": [
+    "tripo_part_15"
+   ],
+   "boom_4": [
+    "tripo_part_21"
+   ],
+   "boom_5": [
+    "tripo_part_17"
+   ],
+   "boom_6": [
+    "tripo_part_9"
+   ],
+   "boom_7": [
+    "tripo_part_5"
+   ],
+   "boom_8": [
+    "tripo_part_3"
+   ]
+  },
+  "pairs": [
+   [
+    "boom_0",
+    "boom_8"
+   ],
+   [
+    "boom_1",
+    "boom_7"
+   ],
+   [
+    "boom_2",
+    "boom_6"
+   ],
+   [
+    "boom_3",
+    "boom_5"
+   ]
+  ],
+  "centre": "boom_4"
+ },
+ "pivot_mirror_mismatch_m": {
+  "shoulder": 0.054,
+  "upperArm": 0.031,
+  "forearm": 0.02,
+  "fist": 0.16,
+  "thigh": 0.078,
+  "shin": 0.077,
+  "foot": 0.075,
+  "boom_0/8": 0.034,
+  "boom_1/7": 0.083,
+  "boom_2/6": 0.064,
+  "boom_3/5": 0.023
+ },
+ "cuts": {
+  "tripo_part_21": {
+   "pos_y": 0.782,
+   "below": [
+    "tripo_part_21__lo",
+    "ring",
+    224,
+    14
+   ],
+   "above": [
+    "tripo_part_21__hi",
+    "boom_4",
+    353,
+    14
+   ],
+   "cut_edges": [
+    16,
+    16
+   ]
+  },
+  "tripo_part_1": {
+   "pos_y": 0.08,
+   "below": [
+    "tripo_part_1__lo",
+    "footL",
+    265,
+    11
+   ],
+   "above": [
+    "tripo_part_1__hi",
+    "shinL",
+    298,
+    11
+   ],
+   "cut_edges": [
+    23,
+    23
+   ]
+  }
+ },
+ "dropped": {
+  "tripo_part_22": 17,
+  "tripo_part_7": 9
+ },
+ "uv_atlas": {
+  "angle": 80.0,
+  "margin_fraction": 0.0015,
+  "uv_bounds": [
+   [
+    0.0015,
+    0.0015
+   ],
+   [
+    0.9944,
+    0.9984
+   ]
+  ],
+  "uv_coverage": 0.3504,
+  "surface_area_tripo_units": 1.5828,
+  "px_per_metre_at_2048_game_scale_12_1m": 78.0,
+  "tris": 53532,
+  "verts": 30596,
+  "objects": 113
+ },
+ "bake": {
+  "size": 2048,
+  "samples": 8,
+  "margin_px": 8,
+  "reach": {
+   "cage_extrusion": 0.002,
+   "max_ray_distance": 0.005,
+   "second_cage_extrusion": 0.008,
+   "second_max_ray_distance": 0.02,
+   "units": "Tripo units: robot 0.979 tall = 12.1 m in game (x12.36)"
+  },
+  "passes": 16,
+  "texels_covered": 1469319,
+  "second_reach_pct": 0.889,
+  "miss_pct": 2.191,
+  "texels_missed_filled_from_tripo": 32199,
+  "cap_texels": 755,
+  "stray_hits_outside_islands": 0,
+  "alpha_vs_white_agreement": 1.0,
+  "near_black_baked_vs_tripo_pct": [
+   0.815,
+   0.661
+  ],
+  "worst_miss": [
+   [
+    "tripo_part_21__lo",
+    22.86
+   ],
+   [
+    "tripo_part_41",
+    11.45
+   ],
+   [
+    "tripo_part_84",
+    7.35
+   ],
+   [
+    "tripo_part_6",
+    7.02
+   ],
+   [
+    "tripo_part_28",
+    6.78
+   ],
+   [
+    "tripo_part_13",
+    6.1
+   ],
+   [
+    "tripo_part_111",
+    5.75
+   ],
+   [
+    "tripo_part_39",
+    5.43
+   ]
+  ],
+  "distance_tripo_units": {
+   "samples": 84089,
+   "outside_frac": 0.49,
+   "outside_p50_p95_p99_max": [
+    0.00031,
+    0.00097,
+    0.0016,
+    0.00458
+   ],
+   "inside_p50_p95_p99_max": [
+    0.00031,
+    0.001,
+    0.00159,
+    0.02774
+   ],
+   "nearest_is_other_part_frac": 0.0784
+  },
+  "label_exact": 368650,
+  "label_nearest": 1501297,
+  "label_nearest_dist_p50_p99_max": [
+   2e-06,
+   6e-06,
+   0.00122
+  ],
+  "method": "Cycles EMIT bake, selected to active, from the 4K full-detail model onto a fresh UV atlas (smart project 80 deg, packed with a 3 px gap). Each part bakes only from its own full-detail triangles (parts labelled from the segmented model, 16 passes of parts out of each other's reach), so no colour crosses between parts. Texels both reaches missed take the low-poly's own Tripo texture; cut caps are dark navy; 8 px margin.",
+  "decision": "Baked: Tripo's per-part low-poly textures (64-512 px) show seams, dark streaks and blotches on the helm crest, lower chest, shutter louvres and gold ring (check/bake_decision.png). 2048 chosen over 4096: the gold trim (shin V-trim, cuffs, shutter frames, chest stripes, ring) stays crisp at 2048 (check/bake_compare.png); only fine louvre lines and bolt dots soften. 78 px per metre at 12.1 m."
+ },
+ "source": {
+  "game_mesh": "tripo/lowpoly/kitsune_exo_lowpoly_9tails.glb",
+  "colour": "tripo/nine/kitsune_exo_9tails_full.glb",
+  "part_labels": "tripo/segmented/kitsune_exo_segmented_9tails.glb",
+  "mapping": "game/scripts/kitsune_mapping.json",
+  "approved_sheet": "4view/kitsune-4view.png"
+ },
+ "scripts": {
+  "run_order": [
+   "game/scripts/prep_lowpoly.py",
+   "game/scripts/bake_all.sh (bake_atlas.py prep/passes/finish)",
+   "game/scripts/export_web_glb.py",
+   "game/scripts/check_export.py"
+  ],
+  "helpers": [
+   "game/scripts/_kit.py",
+   "game/scripts/_sheet.py",
+   "game/scripts/kitsune_mapping.json",
+   "game/scripts/survey_lowpoly.py",
+   "game/scripts/render_look.py",
+   "game/scripts/compose_compare.py"
+  ]
+ }
+}

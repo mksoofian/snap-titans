@@ -10,11 +10,17 @@
 import * as THREE from 'three';
 import { hash01 } from '../../core/rng';
 import { LEVEL, TRENCH_SIDES, type LevelLike, type LevelSolid, type PlayCtx, type TrenchSegment, type TrenchSide, type Wagon } from '../types';
-import { buildAsh, buildSearchlights, buildSkyDome, buildStreak, MOON_DIR } from './sky';
+import { buildAsh, buildDaySky, buildSearchlights, buildSkyDome, buildStreak, DAY_HAZE, MOON_DIR, SUN_DIR } from './sky';
 import { buildProps } from './props';
+import { buildSea } from './harbour';
+import { TEEN } from '../cast';
 import { baseHeight, buildDeck, buildGround, buildPuddles, buildTrenchRing, configureRing, dugAt, HALF_SEG, profileY, RING_IN, RING_OUT, ringHit, ringSideFast, TL } from './terrain';
 
 const FOG = 0x1a2438;
+/** Daytime harbour (teen cast). Exposure for the post chain's Neutral tone mapping (renderer.toneMappingExposure,
+ *  read by src/fx/post.ts every frame); the military cast keeps the night and exposure 1. */
+const DAY = { exposure: 0.92, fogNear: 220, fogFar: 1500, hemiSky: 0xd2e6ff, hemiGround: 0xa39478, hemi: 1.05, sun: 0xfff0da, sunI: 3.1, env: 0.55 };
+const KEY_DIR = TEEN ? SUN_DIR : MOON_DIR;
 
 export function createLevel(ctx: PlayCtx): LevelLike {
   // ---------------------------------------------------------------- the build site circle (R2) and the trench line
@@ -29,15 +35,16 @@ export function createLevel(ctx: PlayCtx): LevelLike {
   const group = new THREE.Group();
   group.name = 'level';
   ctx.scene.add(group);
-  ctx.scene.background = new THREE.Color(FOG);
-  ctx.scene.fog = new THREE.Fog(FOG, 70, 720);
+  ctx.scene.background = new THREE.Color(TEEN ? DAY_HAZE : FOG);
+  ctx.scene.fog = TEEN ? new THREE.Fog(DAY_HAZE, DAY.fogNear, DAY.fogFar) : new THREE.Fog(FOG, 70, 720);
   const r = ctx.renderer;
   r.shadowMap.enabled = true;
   r.shadowMap.type = THREE.PCFSoftShadowMap;
+  if (TEEN) r.toneMappingExposure = DAY.exposure;
 
-  // ---------------------------------------------------------------- lights
-  const hemi = new THREE.HemisphereLight(0x6a7ca3, 0x1d2026, 1.35);
-  const moon = new THREE.DirectionalLight(0xbfd0ee, 2.7);
+  // ---------------------------------------------------------------- lights (night: moon + cold sky; day: sun + sky / bounce)
+  const hemi = TEEN ? new THREE.HemisphereLight(DAY.hemiSky, DAY.hemiGround, DAY.hemi) : new THREE.HemisphereLight(0x6a7ca3, 0x1d2026, 1.35);
+  const moon = TEEN ? new THREE.DirectionalLight(DAY.sun, DAY.sunI) : new THREE.DirectionalLight(0xbfd0ee, 2.7);
   moon.castShadow = true;
   const SH = 70;
   moon.shadow.mapSize.set(2048, 2048);
@@ -50,7 +57,7 @@ export function createLevel(ctx: PlayCtx): LevelLike {
     const texel = (SH * 2) / 2048;
     focus.set(Math.round(x / texel) * texel, 0, Math.round(z / texel) * texel);
     moon.target.position.copy(focus);
-    moon.position.copy(focus).addScaledVector(MOON_DIR, 260);
+    moon.position.copy(focus).addScaledVector(KEY_DIR, 260);
     moon.target.updateMatrixWorld();
   };
   placeMoon(0, 0);
@@ -59,16 +66,32 @@ export function createLevel(ctx: PlayCtx): LevelLike {
   const ground = buildGround();
   const deck = buildDeck();
   const ring = buildTrenchRing();
-  const puddles = buildPuddles();
-  group.add(ground, deck, ring.mesh, puddles);
+  group.add(ground, deck, ring.mesh);
+  if (!TEEN) group.add(buildPuddles()); // the daytime harbour is dry
 
   // ---------------------------------------------------------------- sky
-  const sky = buildSkyDome();
-  const ash = buildAsh();
-  const streak = buildStreak();
-  group.add(sky.mesh, ash.points, streak.mesh);
+  const sky = TEEN ? buildDaySky() : buildSkyDome();
+  const ash = TEEN ? null : buildAsh();
+  const streak = TEEN ? null : buildStreak();
+  group.add(sky.mesh);
+  if (ash && streak) group.add(ash.points, streak.mesh);
+  const sea = TEEN ? buildSea() : null;
+  if (sea) group.add(sea.mesh);
+  // daytime environment: the day sky (dim sun disc) over a pale ground, so shadow sides pick up sky blue, not black
+  if (TEEN) try {
+    const envScene = new THREE.Scene();
+    const skyCopy = buildDaySky(0.12).mesh;
+    skyCopy.scale.setScalar(0.1); skyCopy.updateMatrix();
+    envScene.add(skyCopy);
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(140, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: new THREE.Color(0x8a8579) }));
+    floor.position.y = -6; envScene.add(floor);
+    const pm = new THREE.PMREMGenerator(r);
+    ctx.scene.environment = pm.fromScene(envScene, 0, 0.1, 400).texture;
+    pm.dispose(); floor.geometry.dispose(); (floor.material as THREE.Material).dispose();
+    ctx.scene.environmentIntensity = DAY.env;
+  } catch { /* no environment map: the level still renders */ }
   // a night environment map from the sky (once, at load) so wet concrete and puddles pick up the moon and the sky
-  try {
+  else try {
     const envScene = new THREE.Scene();
     const skyCopy = new THREE.Mesh(sky.mesh.geometry, sky.mesh.material);
     skyCopy.scale.setScalar(0.1);
@@ -91,8 +114,8 @@ export function createLevel(ctx: PlayCtx): LevelLike {
   for (const m of props.statics) { m.matrixAutoUpdate = false; m.updateMatrix(); group.add(m); }
   for (const m of props.instanced) { m.matrixAutoUpdate = false; m.updateMatrix(); group.add(m); }
   group.add(props.poles, props.glows);
-  const search = buildSearchlights(props.searchBases);
-  group.add(search.group);
+  const search = TEEN ? null : buildSearchlights(props.searchBases);
+  if (search) group.add(search.group);
   // pale work lamps at the ring corners (real spot lights, no shadows)
   for (const [x, y, z, ax, az] of props.workLights) {
     // fixer 2: 40 % dimmer with a softer, wider falloff (the pools clipped to white with bloom, brighter than the Ember)
@@ -322,9 +345,11 @@ export function createLevel(ctx: PlayCtx): LevelLike {
     },
     wagons,
     update(dt, t) {
-      sky.uTime.value = t; ash.uTime.value = t;
-      streak.update(t);
-      search.update(t);
+      sky.uTime.value = t;
+      if (ash) ash.uTime.value = t;
+      streak?.update(t);
+      search?.update(t);
+      sea?.update(t);
       // shadow box follows the action: 30 m ahead of the camera on the ground
       const cam = ctx.camera;
       cam.getWorldDirection(camFwd);

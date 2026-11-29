@@ -163,9 +163,46 @@
   standing and keeps the AI standing (stills); `play-machines.html?view=one&id=X&form=stand` (or `form=0.5` mid-change,
   `melee=<u>`, `alt=<u>`, `walk=<rad>`). Ridgeback: `torn`, `tearPlate(at)`, `liftPlate(s)`, `knockHead(side, k)`.
 
+## Transformation cutscene (R16, cutscene owner, 29 Nov; teen cast only, `cast=mil` unchanged)
+- The call (Enter / hold Y, LINK full and trench 4/4; no distance rule) starts a FROZEN-WORLD cutscene: while
+  `game.frozen` (`__gameInfo.cut.on`) is true, game.update advances only the cutscene (game/index.ts `cutFrame`): no
+  horde clock, Embers, weapons / projectiles, AI, timers, level or player control; every damage path returns early
+  (`damageUnit`, `areaDamage`, `dealToEmber`, `hurtChimera`). The call tick itself stops before the horde / weapons
+  step. main.ts runs it at full speed (no slow-mo time scale, pending hit-stop dropped). Pause and R still work.
+- Shape: white flash, the five cut to their start poses (standing ones snapped to vehicles, downed ones revived, the
+  hook released; Embers standing within site radius + 8 m hidden, and kept hidden while they dive away after), then the
+  baked plan on a fast clock (combine/retime.ts `buildWarp`, keys from the plan's beats and stage locks in
+  combine/index.ts `cutKeys`: flights fast, 0.3 s on each lock group, module travel capped at 3 m per 1/60 s); the stage
+  locks merge into four beats (fore legs, hind legs, belly + shield, head and tail + guns), each a flash, shock rings,
+  sparks and a thud (fxcam `cutBeat` on `combine.stage`). Then CHIMERA stands (phase 'chimera', still frozen), 1.5 s
+  hero shot and the name card, then play. Camera: fxcam/cam.ts mode 'cut' (`cutscene`, `cutHero`): four hard-cut shots
+  timed from the played locks (wide high gather, low legs, high body, front three-quarter head), all outside the
+  flight space, cinematic bars. HUD: `#hud.cut` hides everything but `.skipc` ("SPACE skip" / "A skip") and the name card.
+- Skip: Space / Enter (pad A / Y) after 0.25 s. In the build: cut to the finished CHIMERA under a white flash, no hero
+  shot. In the hero shot: straight to play.
+- Measured 29 Nov (headless, 960x540): Enter to control back 6.32 s (build 4.82 s, hero 1.5 s). Over the 379 frozen ticks,
+  with a Ridgeback mid-breach: Ember position / yaw / core / heat change 0, machine health change 0, game clock change 0,
+  zero damage / hit / weapon.fire / weapon.hit / ember.state events. Cold bot: first kill as CHIMERA, no console errors.
+- Form change (TEEN): a machine whose `formBusy` > 0 or `formK` is strictly between 0 and 1 takes no damage; the game runs
+  on (`__gameInfo.formSaves` counts the hits it shrugged off).
+- Removed for TEEN: build integrity loss (`buildAttack`), covering fire / shell guard / tap rings (no inputs in the
+  cutscene), the call drive and its deadline parking, `prepos` (squad gathering at LINK 80 %), the call distance rule.
+  The CHIMERA panel's "Locks" row shows Kills instead.
+- GRAND TITAN hook (game/titan.ts, `GrandTitanLike`): `present`, `root`, `ready`, `transform(k, at, yaw)` (cutscene,
+  k 0..1; the game hides CHIMERA at k >= 0.5), `begin(at, yaw)`, `update(dt, at, yaw, move)`, `end()`. From CHIMERA (not
+  in a hold) the form key (V / L3 / D-pad up) plays a 3.6 s frozen cutscene (orbit camera, name card GRAND TITAN), then
+  the titan stage: for now CHIMERA's controls and rules keep running hidden underneath and the giant follows its pose;
+  a split ends it. Missing `assets/play/teen/grand-titan.glb` = inert: no prompt, no key. Dev: `titanurl=<glb>` loads any
+  model in its place (`titanurl=assets/play/chimera-model.glb` was used to test the plumbing).
+- Tests: `__gameInfo.cut` {on, kind, t, stage, len, skipped, count}, `__gameInfo.titan` {present, on, calls},
+  `__play.ctx.game.frozen`; events `cut.start`, `cut.hero`, `cut.end`. goto('call' | 'build') lands at the cutscene start;
+  goto('chimera') skips it. Scripts and stills: `.work/round3/cutscene/` (cut_eval.js, bot_eval.js, misc_eval.js,
+  titan_eval.js, stills/final-f*.png).
+
 ## URL flags
 `wave=N` (horde: start at wave N), `nochimera=1` (the bot never calls CHIMERA; also `__gameInfo.noChimera = true`), `manual=1` (no rAF loop), `w`, `h`, `dpr`, `phase=<start|approach|fight|ready|build|chimera|win|lose>`, `bot=1`,
 `seed=<text>`, `form=stand` (R13: machines start standing), `cam=wide` (one fixed three-quarter camera for the call and build), `blockout=1` (code-built machines).
+`cast=mil` (military cast: R1 / R3 call and build), `titanurl=<glb>` (R16 dev: stand-in Grand Titan model).
 
 ## Test API (`window.__play`)
 `ready`, `advance(s)`, `state`, `keys({w:true,...})`, `tap('enter')`, `goto(name)`, `bot(on)`, `info()` (draw calls,
@@ -201,3 +238,170 @@ script: `.work/resume/integrator/play.sh` (stills land in `captures/play/`).
 - R2 against the Ridgeback and props during the call is checked by distance rules only, not with boxes.
 - Nobody has listened to the audio. Difficulty for a first-time human is not tuned (LINK fills in about 2 minutes).
 - The real machine GLBs are out of the manifest on purpose (see .work/resume/models/NOTE-cut-machines-not-in-manifest.md).
+
+## Daytime level (teen cast) (level owner, 29 Nov)
+- `TEEN` (the default cast) plays level 1 as a sunny harbour; `cast=mil` keeps the night quarter exactly (every daytime
+  change is behind `TEEN`; level-only stills of `cast=mil` are byte-identical to before the change).
+- Same playable ground: `groundY`, the 228 solids, the trench ring, the yard, wagons and roads are identical in both casts
+  (checked: one hash over every solid and over `groundY` on a 1.7 m grid, x -240..214, z -240..240). The night ruins are
+  re-dressed in place (the rng draws are unchanged, so every `building` solid stays where it was): harbour-side blocks
+  (x > 60 south of the headland, or x > 196) become container stacks or warehouses, the rest clean town buildings
+  (`props.ts dayRuin`). East of x = 214 (outside the arena clamp) the ground becomes a concrete apron, the quay wall at
+  x = 240 and the sea floor; north of z = 100 the headland slopes into the sea.
+- New file `level/harbour.ts`: the sea (one plane, scrolling normal map, sky reflections from the environment map),
+  every container in one InstancedMesh (yard stacks, quay rows, ship decks, truck loads), three ship-to-shore cranes,
+  three container ships and a tug, quay wall / bollards / fenders, warehouses, white road lines. Sky: `sky.ts buildDaySky`
+  (blue gradient, cumulus lit warm on the sun side, a visible sun ESE about 28 degrees up, `SUN_DIR`, `DAY_HAZE`).
+- Light and grade (`level/index.ts DAY`): sun 0xfff0da x3.1 with the same 2048 shadow box that follows the camera, hemi
+  sky 0xd2e6ff / ground 0xa39478 x1.05, environment = the day sky over a pale floor x0.55 (shadow sides read sky blue,
+  not black), linear fog 220..1500 m in the horizon haze colour, `renderer.toneMappingExposure` 0.92 (Neutral tone
+  mapping, unchanged). Removed in daylight: puddles, ash, falling streak, searchlights, the four work spot lights; lamp
+  heads are off. Post (`fxcam applyPost`, TEEN only): no cold tint, ink 0x1c1a22, bloom 0.45 threshold 2.2 radius 0.45,
+  saturation 1.06. Effects (TEEN only): fxcam dust / spoil / ash / smoke colours lightened; the fireball's smoke in
+  `weapons/meshes.ts` is sunlit dark grey instead of near black.
+- Budget, level alone (shadow pass included, 960x540): before 30-36 draw calls / 167-171k triangles, now 27-34 /
+  144-156k (rubble is a low-poly icosahedron in daylight). Wave 6, 60 s of bot play: peak 206 calls / 486k (teen).
+- Stills and scripts: `.work/round3/daytime/` (`run.sh` stills + level-only numbers, `lvlonly.sh` level-only stills).
+- Gaps: no foam or shoreline on the sea, ships are static, the skyline is still a box city, the start card still says
+  "Saltmere old quarter", horde mode has no win state (the cold bot run survives: wave 8, 21 kills at 900 s).
+
+## Teen robots (teen robots owner, 29 Nov; `cast=mil` unchanged)
+- With `TEEN` each machine's STANDING form is its teen robot (`public/assets/play/teen/<id>_exo.glb` + `.model.json`)
+  instead of the code-built modules + standkit. Loader and rig: `src/play/machines/teenrobot.ts`; wiring in
+  `machines/index.ts` (`loadTeens`, `teenPose`, `teenShow`). A missing or broken file keeps the code-built standing form
+  for that machine (one console.info). URL `teen=0` skips the robots (code-built standing forms).
+- Rig: the groups are merged into ONE SkinnedMesh per robot (one draw call + one shadow draw), one bone per group at its
+  pivot, parented per model.json, every vertex 100 % on its group's bone. Left / right pivots within 0.2 m are averaged
+  (Ladon's crane / boom arms are not a pair and keep theirs). Scale 1 (Behemoth 1.04): 10.6-12.1 m, the old standing
+  forms' range and about the Ridgeback's ridge height; gameplay reach numbers unchanged. Material: `ModelMaterial` on the
+  machine's cel uniforms (same look as the whole models).
+- Animation (procedural, from `formAnim` + the unit's speed): breathing, head 70 % / torso 30 % on the sight, a two-leg
+  walk with two-bone IK (soles planted and level, pelvis drops just enough for the stride, stride from the ground speed,
+  footfalls at the existing `machine.form` step beats: left at walk phase 0, right at PI), arm counter-swing, the
+  alternate attack (eases in, its end pose held about 1 s after the last shot) and each melee keyed on `MELEE` (forms.ts):
+  Kitsune pounce + 3 rakes with the nine booms fanning; Behemoth horn gore + uppercut; Ladon crane-arm reach / clamp /
+  squeeze / tear; Phoenix dive kick (IK leg) + a full-turn wing slash (rotor blades spread on their hubs); Aspidochelone
+  shield-side charge (body turns 36 degrees to lead with the shield) + spin. The change: modules swing as before for the
+  first half, then the robot takes over folded in a crouch at 0.82 scale and unfolds to standing.
+- Muzzles: `unit.muzzle` = Kitsune centre boom tip, Behemoth right fist, Ladon crane clamp, Phoenix right fist, Aspidochelone
+  shield's lower rim; Ladon's `jaw` / `hook` / `winch` anchors = the clamp. The game still fires Kitsune's tail shots and
+  Behemoth's shotgun from module frames, so the hidden `kit.tail#0` rides the boom ring and `beh.mortar#0/1` sit on the fists.
+- Self-intersection limits (all checked, see below): shoulder pads take part or all of the arm swing; Behemoth's shields
+  swing BACK on their hinges as the arm comes forward (0.8 per degree past 10, max 72) and OUT as it swings out or back
+  (5 degree splay always, max 60), its elbows bend at most 20 degrees, the uppercut tops out at 108 degrees forward
+  and swings inward; Aspidochelone's shield turns -6..+28 degrees (measured: toward -6 and past it pushes into the
+  left fist from about -15), its left arm moves only with its pod (pod swing-out max 16); Ladon's boom arm moves only with
+  its shoulder block, the hip fins swing out with the thighs; Phoenix's tail boom keeps the pelvis' turn, not the torso's.
+- Budget (machines/lod.ts): full mesh only for the robot closest to the camera within 32 m; every other one uses a
+  middle version (13-20k triangles, UV-aware vertex clusters of 0.16 m) and a far one (6-9k, 0.3 m) past 50 m (75 m for
+  the closest). 3-minute bot runs, `form=stand`, 960x540, shadow pass included (two runs, the game changed between them):
+  peak 152 calls / 722k triangles (wave 3) and 204 calls / 570k (wave 4); the robots add at most ~190k triangles and
+  ~10-25 calls (5 up: about 95-122k in the main pass); everything else peaks at 494-543k triangles on its own, so the
+  600k budget is exceeded whenever four or five robots stand close together.
+- Dev: `play-machines.html?view=one&id=X&form=stand` (+ `melee=<u>`, `alt=<u>`, `walk=<rad>`, `form=0.7` mid-change);
+  `__teen.panels(id, [{cam, melee|alt|walk}], d)` multi-view stills, `__teen.clash(id)` the self-intersection check
+  (`dev/teenclash.ts`: edges of one group crossing triangles of another, against the bind pose, over idle, 8 walk phases,
+  the alt and the melee every 0.04), `__teen.counts(id, channels, pairFilter)`. Scripts and stills:
+  `.work/round3/teen-robots/` (`stills.sh`, `clash.sh`, `bot2.js`; `final-*.png`).
+- Teen vehicles: `loadWholes` uses `teenVehicleUrl(id)` (teen/<id>-vehicle.glb) when it exists (all five do now) with the
+  military model's `WHOLE_SPOTS`; a miss keeps the current whole model silently.
+- Gaps: joints still rub where Tripo parts sit into each other (ankles, Behemoth's helm in the gore, Phoenix's kicking
+  hip); Kitsune's two outermost booms touch at full fan (under 30 edges); Ladon's hip fins graze the thighs. Not looked at
+  by a human in motion; the change has a visible swap at its midpoint. The teen vehicles' muzzles / anchors are the
+  military ones (not re-measured on the new models).
+
+## Kid-friendly HUD and rules (R17) (kid-friendly owner, 29 Nov; teen cast only, `cast=mil` unchanged)
+- Who: children of about 6-10. Everything below is behind `TEEN` (cast.ts); `cast=mil` keeps the instrument HUD, the
+  R8 / R12 fight rules, the trench, the call drive and the dark smoke (checked: mil still and a mil cold bot run).
+- Controls (teen). Vehicles: move W A S D / left stick, aim mouse / right stick, FIRE left click / RT, POWER right click /
+  LT, STAND UP / DRIVE V / L3, SWITCH Q E (1-5) / LB RB, TEAM UP Enter / Y (when TEAM POWER is full). CHIMERA: FIRE, POWER
+  (charge and smash) right click / LT, GUARD Shift / B, GRAND TITAN V / L3 (only when its model exists). Space / A still
+  hops and starts; P / Esc / Start pause; Enter / A / click on the "Oh no!" card = Try again.
+- What each button is (one tool per slot, the most readable one):
+  | machine | FIRE | POWER | standing FIRE / PUNCH |
+  | --- | --- | --- | --- |
+  | Kitsune | roof autocannon | nine-tail salvo (lock box still helps) | tail sniper / pounce + rakes |
+  | Behemoth | stack mortars (ring sight) | blade ram, now a lunge (24 m/s) | shotgun / gore + uppercut |
+  | Ladon | thrown block (`rubble`, ring sight; was the 10 m crusher) | harpoon: yanks it (stagger 2.2 s, 30), lets go after 1 s | thrown block / crusher grab |
+  | Phoenix | chin gun | repair drones (reach 150 m, revives) | gold lance, one tap (charge 0.7, no hold) / dive kick + slash |
+  | Aspidochelone | bow cannon (+ drums) | raise shell (halves damage near it) | rolled mines / shell bash + spin |
+  | CHIMERA | gun pods, no reload | tusk charge; the first monster reached: ram 60 + 12 % of its core + stagger 2.4 s, 5 s refill | GUARD: shell guard, a quarter of each hit gets through, 9 s |
+- HUD: `src/play/ui/kid.ts` (`createKidHud`, `KID_CSS`, `glyph`, `kidControls`), built by `ui/index.ts` when `TEEN`
+  (root class `kid` hides the old panels). Top-left robot chip + name + health bar + four team dots (dim and flashing
+  while down); top-centre `INFO.goal` + `INFO.goalAct` (game/index.ts `kidGoal`, at most about five words: "Find the
+  monster!", "Beat the monster!", "Watch the ground!", "Move away!", "Look out! Move!", "Team up!", "Getting back up...",
+  "Great job! Get ready", "Smash the monster!", "Guard!", "Become the Grand Titan!"); top-right monster name (+ "x2"),
+  core bar, "HIT IT NOW!" while its core is open / it is staggered or toppled; bottom TEAM POWER bar -> "TEAM UP!" button;
+  3-4 buttons that dim and refill (no numbers). World: one bouncing arrow over the focus monster, an edge arrow when it
+  is off screen (also while it is surfacing), pops only when one machine's hits add to 22+ within 0.4 s ("POW!" 45+,
+  "WOW!" 90+). Tutorial cards (`hud.tip`, game `kidTip`, each once per page load, 4.2 s apart): move, fire, power, open,
+  stand, switch, teamup, chim, guard, titan. "Getting back up!" with a filling ring while your robot is down. The old
+  hud.message lines and the R8 lessons are silent in TEEN (`say()`); banners use kid words ("YOU DID IT!", "GREAT JOB!",
+  "BACK TO ROBOTS"). Sights: 1.4x bigger, 1.5x thicker lines, no range / time / reach labels.
+- Rules (`game/rules.ts` `KID`, `kidWave`): every hit takes core health: core (weak spot) x1.7, body x0.7, plate x0.45,
+  x1.6 more while the core is open, CHIMERA x2.4. The weak spot sphere is always hittable (radius 4.2, was 2.6 and only
+  while open) and the body box is 15 x 17 x 38 (was 12 x 15 x 35). Core health x0.6 (wave 1: 3360). TEAM POWER fills from
+  5000 damage (x2 while open); the call needs only TEAM POWER (no trench, gathering or distance). Ridgeback hits on the
+  squad x0.75, on CHIMERA x1.0 (was x1.8). A downed machine gets up by itself after 5 s at 60 hp (`INFO.kidDown`); you
+  lose only when all five are down at once; "Try again" (`restartWave`) restarts the wave you were on. Waves (`kidWave`):
+  wind-ups x1.6 -> x1.1 (were x1 -> x0.55), damage x0.4 -> x0.8, at most 1 up until wave 4, 2 until wave 7, 3 after;
+  Scuttler packs only on odd waves from 5. Wave 1 gets the kid tune by re-spawning slot 0 at its start point. Every
+  wind-up marks its ground (fxcam: an orange ring for slams and throws too, not only breaches). Removed in TEEN: trench
+  digging (AI and player), the tow / footing / topple meter, the hook's tug of war, LINK gather (already), grab / hold /
+  wrench / buck / brace / breaker strike / weapon row as CHIMERA.
+- Smoke (TEEN): fireball lobes live 0.85 + 0.04 R s (was 1.7 + 0.12 R), grow x1.35-1.6 (was x2-2.6), the smoke part is
+  light grey and alpha x0.4 and fades out over the second half of the lobe's life (the fire stays solid); the black puffs
+  are half as many light wisps (alpha 0.7 x 0.6, life 2 x 0.55, rise fast); every weapons puff: life x0.55 (max 1.4 s),
+  alpha x0.6 (max 0.45), grows 75 % as far; fxcam dust x0.5 life; a downed machine's steam light grey, 0.9 s.
+  Before / after stills of the same blast: `.work/round3/kid/smoke-{before,after}-t{03,08,15,30}.png`.
+- Tests: `__gameInfo.goal / goalAct / kidDown / kidPower / kidGuardOn / kidGuardCd / kidSmash / kidRetries`. Scripts and
+  stills: `.work/round3/kid/` (`stills.sh WxH` = start, vehicle fight, HIT IT NOW, standing, TEAM UP, downed, CHIMERA,
+  try again; `bot_eval.js` cold bot (MAXS = seconds); `retry_eval.js`; `boom.js` the smoke blast; `mil-960x540-*.png`).
+- Start card (teen): "SNAP TITANS / Level 1 · Sunny Gull Harbour", two short lines, the six-row button list (keys + pad)
+  and "Press ENTER or A to play!"; the pause sheet shows the same list.
+- Measured 29 Nov (headless, 960x540, `manual=1`, cold bot from the start card, no console errors): teen 600 s of play
+  (553 s game clock, cutscenes excluded): wave 7, 11 kills, 5 CHIMERA cutscenes, 4 splits, 15 POWER smashes landed, never
+  lost; first TEAM UP at 34.9 s, first kill 46.4 s (as CHIMERA). Teen `nochimera=1` 240 s: wave 4, 6 kills, first kill
+  37.6 s in vehicles, TEAM POWER full at 35.3 s. `cast=mil` 400 s: call 67.6 s, build, CHIMERA 83.6 s, strikes, first kill
+  101.6 s, wave 5, 7 kills (the old rules run as before). Try again (`wave=3`, all five downed): "Oh no!" card, Enter ->
+  fight, wave 3 again, all five up.
+- Gaps: no human (let alone a child) has played it; the bot aims perfectly, so real kids will be slower (TEAM POWER and
+  the kill times above are a floor). Pad glyphs are drawn from `ctx.controls.device` but no still was taken with a pad.
+  CHIMERA still splits when its 80 s link charge runs out (no meter shown: kids see "BACK TO ROBOTS"). Space hop and Tab
+  target cycling still work but are not shown. The old HUD still computes its (hidden) panels each tick in teen.
+
+## Grand Titan (round 3, Grand Titan owner, 29 Nov)
+- Model: `public/assets/play/teen/grand-titan.glb` (77,899 triangles, 4.03 MB, one 2048 JPEG atlas, 20 meshes) +
+  `grand-titan.model.json`, made by `tools/blender/grand_titan.py` (headless; decodes the meshopt Tripo parts
+  `art/concept/exo/grand-titan/tripo/grand_titan_parts_meshopt.glb`, 16 parts identified by position, see the script
+  header). Teen robot convention: one mesh per group in root space, metres, faces +z, +x its own left, soles at y = 0.
+  26.0 m to the ear tips (single teen robots 10.4-12 m, CHIMERA 15.6 m, Ridgeback 14.6 m). Groups (parent): hips (root),
+  torso, head, shoulderL/R, upperArmL/R (torso), forearmL/R, shield (forearmL, pivot = grip), handR (crane claw),
+  dragon (upperArmR), wingL/R (torso), thighL/R, shinL/R, footL/R. The elbows (Tripo had whole arms) and ankles (whole
+  boots) are cut in the script: overlap past the cut + fan caps on a dark texel; compact open holes Tripo left at the
+  joints are fan-capped too. model.json `sockets`: eyes, dragonMouth, claw, shieldFace, wingTipL/R, soleL/R.
+- Code: `src/play/grandtitan/` (three.js only, no game imports). `index.ts` class `GrandTitan`, `moves.ts` timings and
+  key poses. One SkinnedMesh (one draw call), a bone per group at its pivot. Full API in the header of index.ts:
+  `new GrandTitan({ url: GRAND_TITAN_URL, cel?, hidden? })`, `group` / `root`, `ready` (Promise<boolean>, never
+  rejects), `present`, `update(dt)` (own walk) or `update(dt, at, yaw, move)` (driven), `setMove(vx, vz)`, `heading`,
+  `aimAt(p)`, `play('punch'|'bash'|'slash'|'ranged'|'finisher')`, `guard(on)`, `guarding`, `damageScale(from)`,
+  `point(socket)`, `on('footfall'|'hit'|'fire'|'action'|'guard', cb)`, `reset()`; game hook (game/titan.ts
+  GrandTitanLike, matched structurally): `transform(k, at, yaw)`, `begin(at, yaw)`, `end()`.
+  | move | dur s | hit at s | hit |
+  | --- | --- | --- | --- |
+  | punch (crane, right) | 1.5 | 0.62 | reach sphere r 7 at the claw, power 1, stagger 0.8 |
+  | bash (shield) | 1.3 | 0.55 | reach r 9 at the shield face, power 0.9, stagger 1.6 |
+  | slash (wing blades, spin) | 1.9 | 1.0 | ring r 17 around the giant, power 0.8 |
+  | ranged (dragon bolts) | 1.7 | 0.72 / 0.9 / 1.08 | 3 `fire` events dragonMouth -> aim point, power 0.45 |
+  | finisher (titan breaker) | 3.4 | 2.25 | quake ring r 24 under the claw, power 3, stagger 3 |
+  | guard (hold) | in 0.28 / out 0.32 | - | x0.15 damage from within 75 deg of the facing (`damageScale`) |
+  Walk: 5.5 m/s top, 55 deg/s turn, 7 m stride, 62 % stance (always one foot down), footfall events; IK on hip /
+  knee / ankle, boots level when down. Cutscene: hidden below k 0.45, crouched and folded at 0.5, rises to the hero
+  pose (crane fist out, shield aside, wings spread) at k 1; `begin` eases from the hero pose to idle in 1.2 s.
+- Viewer: `play-titan.html` (`src/play/dev/titan.ts`). Live: W A S D walk, mouse aims, 1-5 moves, hold G guard,
+  T cutscene, V view. Flags: `view=front|back|sideL|sideR|threeq|low|top|far|feet|chest`, `act=<move>&at=hit|<s>`,
+  `guard=1`, `walk=<s>`, `cut=<k>`, `pose=group.x:-40,crouch:1`, `aim=x,y,z`, `cmp=1` (Behemoth robot, CHIMERA,
+  Ridgeback line-up), `fx=0`, `manual=1`, `w`, `h`, `dpr`. Test API `__tv`: `set(opts)`, `sheet([opts...], cols)`
+  (contact sheet over the page), `clash()` / `setClash(opts)` (voxel self-contact check against rest), `step(s)`.
+  Stills and scripts: `.work/round3/titan/` (stills.sh, sheet.sh, clash.js, clash-final.txt, final-*.png).
+- Not wired into the game yet (game/titan.ts still loads its own placeholder and keeps CHIMERA's controller).

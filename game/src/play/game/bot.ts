@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { STEP, type GameLike, type PlayCtx } from '../types';
 import { RULES } from './rules';
 import { INFO } from './info';
+import { TEEN } from '../cast';
 import { buildGrid, findPath } from './nav';
 
 const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), goal = new THREE.Vector3(), lead = new THREE.Vector3(), lastEmber = new THREE.Vector3(), emberVel = new THREE.Vector3();
@@ -88,6 +89,28 @@ function standingBot(ctx: PlayCtx, game: GameLike, u: { root: THREE.Object3D; ya
   else keys.j = d >= 18 && !!ctx.aim && ctx.aim.hit !== 'ground' && ctx.aim.hit !== 'nothing';
   return true;
 }
+/** R17 (TEEN): CHIMERA has FIRE, POWER (charge and smash) and GUARD: walk at the focus, fire at it, charge it from
+ *  12-40 m, guard when a slam or tail whip winds up close */
+function kidChimeraBot(ctx: PlayCtx, head: THREE.Vector3): void {
+  const { chimera, input } = ctx, ember = ctx.ember, K = INFO;
+  const live = ember.spawned !== false && ember.state !== 'dead';
+  for (const e of ctx.embers ?? [ember]) {
+    if (e.spawned === false || e.state === 'dead') continue;
+    const wu = e.windup ?? '';
+    if ((wu === 'slam' || wu === 'sweep') && Math.hypot(e.pos.x - chimera.pos.x, e.pos.z - chimera.pos.z) < 48 && K.kidGuardCd <= 0 && K.kidGuardOn <= 0) input.tap('shift');
+  }
+  if (live && ember.exposed) {
+    const d = Math.hypot(ember.pos.x - head.x, ember.pos.z - head.z);
+    goal.set(ember.pos.x, 0, ember.pos.z);
+    steer(chimera.pos, chimera.yaw, goal, 22);
+    if (d < 40 && d > 10 && K.kidPower <= 0 && !chimera.charging) input.tap('k');
+    ember.aimPoint(v2); aimAt(ctx, v2, 520, head);
+    keys.j = ctx.aim ? ctx.aim.hit !== 'ground' && ctx.aim.hit !== 'nothing' : true;
+  } else {
+    goal.set(0, 0, 0);
+    steer(chimera.pos, chimera.yaw, goal, 30);
+  }
+}
 export function botTick(ctx: PlayCtx, game: GameLike, dt: number): void {
   const { input, chimera, combine, machines, level } = ctx;
   botCtx = ctx;
@@ -100,6 +123,8 @@ export function botTick(ctx: PlayCtx, game: GameLike, dt: number): void {
     if (emberHas) { v2.subVectors(ember.pos, lastEmber).divideScalar(Math.max(dt, 1e-4)); emberVel.lerp(v2, 0.2); }
     lastEmber.copy(ember.pos); emberHas = true;
   } else { emberHas = false; emberVel.set(0, 0, 0); }
+  // R16: a transformation cutscene plays with the world frozen: the bot waits (no press, so it never skips it)
+  if (INFO.cut.on) { input.setVirtual(keys); return; }
   switch (game.phase) {
     case 'start':
       gridT = -1; path = []; formTapT = -9;
@@ -146,7 +171,8 @@ export function botTick(ctx: PlayCtx, game: GameLike, dt: number): void {
         steer(p, u.yaw, routed(ctx, p, goal, dt), 6);
       }
       // horde: CHIMERA is called when it helps (LINK full, trench dug, an Ember up)
-      if (game.phase === 'fight' && game.link >= 1 && level.trenchDone >= 4 && !INFO.noChimera && (ctx.horde ? ctx.horde.alive() > 0 : true)) input.tap('enter');
+      // R17 (TEEN): TEAM POWER full is all the call needs
+      if (game.phase === 'fight' && game.link >= 1 && (TEEN || level.trenchDone >= 4) && !INFO.noChimera && (ctx.horde ? ctx.horde.alive() > 0 : true)) input.tap('enter');
       break;
     }
     case 'build': {
@@ -162,6 +188,7 @@ export function botTick(ctx: PlayCtx, game: GameLike, dt: number): void {
       // weapons picked by range. INFO.chim.botBad: walks in and fires the gun pods only (never braces or grapples).
       const C = INFO.chim, bad = C.botBad;
       const head = chimera.headPos(v1);
+      if (TEEN) { kidChimeraBot(ctx, head); break; }
       const list = ctx.embers ?? [ember];
       const live = (e: typeof ember): boolean => e.spawned !== false && e.state !== 'dead';
       if (!bad && !C.hold) {

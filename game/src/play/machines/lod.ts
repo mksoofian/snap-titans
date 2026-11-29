@@ -8,7 +8,9 @@
  */
 import * as THREE from 'three';
 
-interface Lod { mesh: THREE.Mesh; near: THREE.BufferGeometry; far: THREE.BufferGeometry; dist: number; group: string; owner: THREE.Object3D; isFar: boolean }
+interface Lod { mesh: THREE.Mesh; near: THREE.BufferGeometry; far: THREE.BufferGeometry; dist: number; group: string; owner: THREE.Object3D; isFar: boolean;
+  /** optional middle version (teen robots) used beyond midDist */
+  mid?: THREE.BufferGeometry; midDist?: number }
 const lods: Lod[] = [];
 const cache = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>();
 const nearOf = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>();
@@ -74,6 +76,14 @@ export function addLod(mesh: THREE.Mesh, cell: number, dist: number, group: stri
   stats.registered++;
 }
 
+/** far (and optional middle) versions made by the caller (teen robots: skinned geometries with their own skin
+ *  attributes): near within midDist, mid up to dist, far beyond */
+export function addLodGeo(mesh: THREE.Mesh, near: THREE.BufferGeometry, far: THREE.BufferGeometry, dist: number, group: string, mid?: THREE.BufferGeometry, midDist?: number): void {
+  mesh.geometry = near;
+  lods.push({ mesh, near, far, dist, group, owner: mesh, isFar: false, mid, midDist });
+  stats.registered++;
+}
+
 const owners: THREE.Object3D[] = [];
 const rootOf = (o: THREE.Object3D): THREE.Object3D => { let r = o; while (r.parent && !(r.parent as THREE.Scene).isScene) r = r.parent; return r; };
 /** once a frame, after the camera is placed */
@@ -92,12 +102,29 @@ export function updateLods(camera: THREE.Camera, crowdNear = 45): void {
     const d = wp.distanceTo(cam);
     if (d < best) { best = d; closest = L.owner; }
   }
+  // teen robots: only the one closest to the camera (and within its midDist) is drawn in full; the others use their
+  // middle version (five standing robots in full would be ~257k triangles, twice with the shadow pass)
+  let teenBest: Lod | null = null, teenD = Infinity;
+  for (const L of lods) {
+    if (L.group !== 'teen' || !visible(L.mesh)) continue;
+    L.mesh.getWorldPosition(wp);
+    const d = wp.distanceTo(cam);
+    if (d < teenD) { teenD = d; teenBest = L; }
+  }
   stats.near = 0; stats.far = 0; stats.trisSaved = 0;
   for (const L of lods) {
     L.mesh.getWorldPosition(wp);
     const d = wp.distanceTo(cam);
     let far = d > L.dist;
     if (!far && L.group === 'ember' && owners.length >= 3 && L.owner !== closest && d > crowdNear) far = true;
+    if (L.mid && L.midDist !== undefined) { // three levels
+      if (L.group === 'teen' && L !== teenBest && d > 50) far = true; // the others go far sooner (like the vehicles)
+      const g = far ? L.far : d > L.midDist || (L.group === 'teen' && L !== teenBest) ? L.mid : L.near;
+      L.isFar = far;
+      if (L.mesh.geometry !== g) L.mesh.geometry = g;
+      if (far) { stats.far++; stats.trisSaved += trisOf(L.near) - trisOf(L.far); } else stats.near++;
+      continue;
+    }
     if (far !== L.isFar) { L.isFar = far; L.mesh.geometry = far ? L.far : L.near; }
     if (far) { stats.far++; stats.trisSaved += trisOf(L.near) - trisOf(L.far); } else stats.near++;
   }

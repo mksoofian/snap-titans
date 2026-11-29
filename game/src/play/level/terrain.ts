@@ -7,6 +7,11 @@
 import * as THREE from 'three';
 import { hash01, Rng } from '../../core/rng';
 import { LEVEL, TRENCH_SIDES, type TrenchSide } from '../types';
+import { TEEN } from '../cast';
+
+/** Daytime harbour (teen cast): the quay edge (x) and the sea floor east of it. Everything west of x = 215 (the whole
+ *  arena, clamp 202) keeps exactly the night heights, so groundY, the trench, the yard and the A* drive are unchanged. */
+export const QUAY_X = 240, SEA_Y = -1.1, QUAY_Z1 = 100;
 
 // ------------------------------------------------------------------------------------------------- noise + height
 function h2(ix: number, iz: number, seed: number): number { return hash01(ix * 73856093 ^ iz * 19349663, seed); }
@@ -52,6 +57,15 @@ export function baseHeight(x: number, z: number): number {
     h += (vnoise(x * 0.06, z * 0.06, 5) - 0.5) * 6 * Math.min(1, t * 2) + (vnoise(x * 0.21, z * 0.21, 6) - 0.5) * 1.6 * Math.min(1, t * 4);
   }
   const r = Math.max(Math.abs(x), Math.abs(z)) - 215;
+  if (TEEN && x > 214) {
+    // daytime harbour: a flat concrete apron to the quay (south of the headland), then the sea floor
+    const quay = 1 - smooth(QUAY_Z1 - 10, QUAY_Z1 + 30, z);
+    const apron = smooth(214, 224, x) * quay;
+    if (r > 0 && z > -150) h += r * 0.05 * (0.4 + vnoise(x * 0.02, z * 0.02, 9)) * (1 - apron);
+    h *= 1 - apron;
+    const sea = quay * smooth(QUAY_X - 1, QUAY_X + 7, x) + (1 - quay) * smooth(QUAY_X - 4, QUAY_X + 46, x);
+    return h + (-9 - h) * sea;
+  }
   if (r > 0 && z > -150 && x > -150) h += r * 0.05 * (0.4 + vnoise(x * 0.02, z * 0.02, 9));
   return h;
 }
@@ -101,12 +115,18 @@ export function ringSideFast(x: number, z: number): boolean {
 export const ringHit = _ring;
 
 // ------------------------------------------------------------------------------------------------- colours
-const COL = {
+const COL = TEEN ? {
+  // daytime (teen cast): dry, clean harbour ground; asphalt still darker than concrete so roads read
+  asphalt: new THREE.Color(0x56575b), gravel: new THREE.Color(0xa29d92), dirt: new THREE.Color(0xaaa395),
+  yard: new THREE.Color(0x9b9c9a), rubble: new THREE.Color(0xaea493), rubbleHi: new THREE.Color(0xc2b8a5),
+  ash: new THREE.Color(0x9a958b),
+} : {
   asphalt: new THREE.Color(0x2c2f35), gravel: new THREE.Color(0x46453f), dirt: new THREE.Color(0x3d3a36),
   yard: new THREE.Color(0x3e4044), rubble: new THREE.Color(0x5a564f), rubbleHi: new THREE.Color(0x6c675f),
   ash: new THREE.Color(0x26272a),
 };
-export const RING_BASE = 0x36383b;
+const GRASS = new THREE.Color(0x7f9a55), GRASS2 = new THREE.Color(0x9aae62), APRON = new THREE.Color(0xa7a8a4);
+export const RING_BASE = TEEN ? 0x8c8e8f : 0x36383b;
 const _c = new THREE.Color();
 /** ground colour and roughness (wet streets are smoother) */
 function groundLook(x: number, z: number, out: THREE.Color): number {
@@ -122,6 +142,19 @@ function groundLook(x: number, z: number, out: THREE.Color): number {
   const foot = slopeFoot(x);
   const s = smooth(foot - 4, foot + 25, z);
   if (s > 0) { _c.copy(COL.rubble).lerp(COL.rubbleHi, n2); out.lerp(_c, s); rough = rough * (1 - s) + 0.95 * s; }
+  if (TEEN) {
+    // daytime: grass on the headland top and the far land, a concrete apron to the quay, wet dark rock at the sea
+    const far = Math.max(smooth(150, 260, z), smooth(235, 300, Math.max(Math.abs(x), -z)) * (1 - road));
+    // green verges and lawns in the town (never on the play flats: deck ring, yard, roads, start; never in the port)
+    const port = smooth(50, 70, x) * (1 - smooth(QUAY_Z1 - 14, QUAY_Z1, z));
+    const verge = (1 - flatness(x, z)) * (1 - port) * (1 - s) * smooth(0.42, 0.58, vnoise(x * 0.022, z * 0.022, 24));
+    const g = Math.max(verge * 0.85, far * (0.55 + 0.45 * smooth(0.35, 0.65, vnoise(x * 0.012, z * 0.012, 23))));
+    if (g > 0) { _c.copy(GRASS).lerp(GRASS2, n2); out.lerp(_c, g); }
+    const apron = smooth(212, 222, x) * (1 - smooth(QUAY_Z1 - 10, QUAY_Z1 + 30, z));
+    if (apron > 0) { _c.copy(APRON).multiplyScalar(0.92 + n * 0.12); out.lerp(_c, apron); rough = rough * (1 - apron) + 0.8 * apron; }
+    const y = baseHeight(x, z);
+    if (y < 0.3 && x > QUAY_X - 30) { const wet = smooth(0.3, -2.5, y); _c.setRGB(0.12, 0.13, 0.12); out.lerp(_c, wet); }
+  }
   out.multiplyScalar(0.88 + n2 * 0.24);
   return rough;
 }
@@ -208,7 +241,7 @@ export function buildDeck(): THREE.Mesh {
   const g = cv.getContext('2d')!, r = rc.getContext('2d')!;
   const rng = new Rng('deck');
   // concrete base with blotches
-  g.fillStyle = '#6b6e72'; g.fillRect(0, 0, N, N);
+  g.fillStyle = TEEN ? '#9a9c9c' : '#6b6e72'; g.fillRect(0, 0, N, N);
   r.fillStyle = 'rgb(150,150,150)'; r.fillRect(0, 0, N, N);
   for (let i = 0; i < 900; i++) {
     const x = rng.range(0, N), y = rng.range(0, N), rad = rng.range(6, 60), v = rng.range(-1, 1);
@@ -222,8 +255,8 @@ export function buildDeck(): THREE.Mesh {
     g.fillStyle = `rgba(${v > 0.5 ? '120,124,130' : '20,22,26'},${0.08 * Math.abs(v - 0.5) * 2})`;
     g.fillRect(i * slab, j * slab, slab, slab);
   }
-  // puddles (darker, glossy)
-  for (let i = 0; i < 26; i++) {
+  // puddles (darker, glossy; none in the dry daytime harbour)
+  for (let i = 0; i < (TEEN ? 0 : 26); i++) {
     const x = rng.range(40, N - 40), y = rng.range(40, N - 40), rx = rng.range(14, 70), ry = rx * rng.range(0.35, 0.9), a = rng.range(0, Math.PI);
     for (const [ctx2, fill] of [[g, 'rgba(22,26,34,0.3)'], [r, 'rgb(20,20,20)']] as const) {
       ctx2.save(); ctx2.translate(x, y); ctx2.rotate(a); ctx2.fillStyle = fill;
@@ -235,9 +268,9 @@ export function buildDeck(): THREE.Mesh {
   // wet sheen band: smoother overall toward the middle
   const grad = r.createRadialGradient(N / 2, N / 2, N * 0.1, N / 2, N / 2, N * 0.7);
   grad.addColorStop(0, 'rgba(60,60,60,0.5)'); grad.addColorStop(1, 'rgba(60,60,60,0)');
-  r.fillStyle = grad; r.fillRect(0, 0, N, N);
+  if (!TEEN) { r.fillStyle = grad; r.fillRect(0, 0, N, N); }
   // expansion joints
-  g.strokeStyle = 'rgba(14,15,17,0.95)'; g.lineWidth = 3;
+  g.strokeStyle = TEEN ? 'rgba(40,42,44,0.8)' : 'rgba(14,15,17,0.95)'; g.lineWidth = 3;
   r.strokeStyle = 'rgb(240,240,240)'; r.lineWidth = 3;
   for (let i = 1; i < 10; i++) {
     for (const c2 of [g, r]) {
@@ -254,10 +287,10 @@ export function buildDeck(): THREE.Mesh {
     g.stroke();
   }
   // markings: worn paint (pale yellow and white; never orange)
-  const paint = (c: string, fn: () => void): void => { g.save(); g.globalAlpha = 0.82; g.strokeStyle = c; g.fillStyle = c; fn(); g.restore(); };
+  const paint = (c: string, fn: () => void): void => { g.save(); g.globalAlpha = TEEN ? 0.95 : 0.82; g.strokeStyle = c; g.fillStyle = c; fn(); g.restore(); };
   const m = (v: number): number => v * S;
   paint('#d9dccf', () => { g.lineWidth = m(0.45); g.strokeRect(m(2.2), m(2.2), N - m(4.4), N - m(4.4)); });
-  paint('#d6c45a', () => { // assembly circle with tick marks
+  paint(TEEN ? '#e8c22e' : '#d6c45a', () => { // assembly circle with tick marks
     g.lineWidth = m(0.6); g.beginPath(); g.arc(N / 2, N / 2, m(17), 0, Math.PI * 2); g.stroke();
     g.lineWidth = m(0.3); g.beginPath(); g.arc(N / 2, N / 2, m(15.6), 0, Math.PI * 2); g.stroke();
     for (let i = 0; i < 36; i++) {
@@ -281,7 +314,7 @@ export function buildDeck(): THREE.Mesh {
     g.save(); g.translate(N / 2, N / 2); g.rotate((e * Math.PI) / 2); g.translate(-N / 2, -N / 2);
     g.beginPath(); g.rect(m(4), m(0.4), N - m(8), hz); g.clip();
     for (let x = 0; x < N + hz; x += hz * 1.4) {
-      g.fillStyle = '#c9b84e'; g.beginPath(); g.moveTo(x, m(0.4)); g.lineTo(x + hz * 0.7, m(0.4)); g.lineTo(x - hz * 0.7 + hz * 0.7, m(0.4) + hz); g.lineTo(x - hz * 0.7, m(0.4) + hz); g.fill();
+      g.fillStyle = TEEN ? '#e3bd2a' : '#c9b84e'; g.beginPath(); g.moveTo(x, m(0.4)); g.lineTo(x + hz * 0.7, m(0.4)); g.lineTo(x - hz * 0.7 + hz * 0.7, m(0.4) + hz); g.lineTo(x - hz * 0.7, m(0.4) + hz); g.fill();
     }
     g.restore();
   }
@@ -289,11 +322,11 @@ export function buildDeck(): THREE.Mesh {
   // grime on top of the paint
   for (let i = 0; i < 260; i++) {
     const x = rng.range(0, N), y = rng.range(0, N), rad = rng.range(4, 40);
-    g.fillStyle = `rgba(40,42,46,${rng.range(0.04, 0.16)})`;
+    g.fillStyle = `rgba(40,42,46,${rng.range(0.04, 0.16) * (TEEN ? 0.5 : 1)})`;
     g.beginPath(); g.arc(x, y, rad, 0, Math.PI * 2); g.fill();
   }
   // tyre tracks
-  g.strokeStyle = 'rgba(22,23,26,0.28)'; g.lineWidth = m(0.7);
+  g.strokeStyle = TEEN ? 'rgba(60,60,62,0.09)' : 'rgba(22,23,26,0.28)'; g.lineWidth = m(0.7);
   for (let i = 0; i < 8; i++) {
     const x0 = rng.range(0, N), a = rng.range(-0.5, 0.5);
     for (const off of [-m(1.3), m(1.3)]) { g.beginPath(); g.moveTo(x0 + off, N); g.quadraticCurveTo(x0 + off + a * N * 0.3, N / 2, x0 + off + a * N * 0.6, 0); g.stroke(); }
@@ -302,7 +335,7 @@ export function buildDeck(): THREE.Mesh {
   const rough = new THREE.CanvasTexture(rc); rough.anisotropy = 8;
   const geo = new THREE.PlaneGeometry(LEVEL.deckHalf * 2, LEVEL.deckHalf * 2, 1, 1);
   geo.rotateX(-Math.PI / 2);
-  const mat = new THREE.MeshStandardMaterial({ map, roughnessMap: rough, roughness: 1, metalness: 0.0, color: 0xc8ccd2 });
+  const mat = new THREE.MeshStandardMaterial({ map, roughnessMap: rough, roughness: 1, metalness: 0.0, color: TEEN ? 0xe2e2de : 0xc8ccd2 });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.name = 'deck';
   mesh.position.y = 0.01;
@@ -411,18 +444,18 @@ export function buildTrenchRing(): TrenchRing {
         float side0 = step(-0.5, vSide);
         float inStrip = side0 * step(${(TL - 2.4).toFixed(2)}, d) * step(d, ${(TL + 2.4).toFixed(2)}) * step(abs(a), ${HALF_SEG.toFixed(1)});
         float bar = step(0.5, fract((a + d) / 3.0)) * step(abs(d - ${TL.toFixed(2)}), 1.0);
-        vec3 yel = vec3(0.62, 0.55, 0.16);
+        vec3 yel = ${TEEN ? 'vec3(0.78, 0.6, 0.06)' : 'vec3(0.62, 0.55, 0.16)'};
         paint = mix(paint, yel, inStrip * bar * 0.75);
         float edge = side0 * (1.0 - smoothstep(0.08, 0.16, abs(abs(d - ${TL.toFixed(2)}) - 2.2))) * step(0.45, fract(a / 4.0)) * step(abs(a), ${HALF_SEG.toFixed(1)});
         paint = mix(paint, vec3(0.62, 0.64, 0.62), edge * 0.8);
-        vec3 mud = vec3(0.045, 0.040, 0.035), wall = vec3(0.10, 0.085, 0.07), spoil = vec3(0.16, 0.145, 0.12);
+        vec3 mud = ${TEEN ? 'vec3(0.13, 0.10, 0.07), wall = vec3(0.27, 0.20, 0.13), spoil = vec3(0.40, 0.32, 0.22)' : 'vec3(0.045, 0.040, 0.035), wall = vec3(0.10, 0.085, 0.07), spoil = vec3(0.16, 0.145, 0.12)'};
         vec3 earth = vPy < 0.0 ? mix(wall, mud, smoothstep(-1.4, -2.4, vPy)) : mix(wall, spoil, smoothstep(0.1, 0.9, vPy));
         earth *= 0.75 + 0.5 * n;
         diffuseColor.rgb = mix(paint, earth, vDug);
       }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(0.85, vPy < -2.0 ? 0.25 : 0.95, vDug);');
   };
-  mat.customProgramCacheKey = () => 'lvl-trench-v2-' + TL;
+  mat.customProgramCacheKey = () => 'lvl-trench-v2-' + TL + (TEEN ? '-day' : '');
   const mesh = new THREE.Mesh(g, mat);
   mesh.name = 'trench-ring';
   mesh.receiveShadow = true;

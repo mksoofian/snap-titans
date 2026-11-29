@@ -18,12 +18,13 @@
  */
 import * as THREE from 'three';
 import type { CombineLike, MachineId, ModuleKey, PlayCtx, Site } from '../types';
-import { buildRetime, type Retime } from './retime';
+import { buildRetime, buildWarp, type Retime } from './retime';
+import { TEEN } from '../cast';
 
 const DEG = Math.PI / 180;
 export const PERFECT_WINDOW = 0.15;
 /** rings closer than this (s) merge into one */
-const RING_MERGE = 0.3;
+const RING_MERGE = TEEN ? 0.6 : 0.3;
 /** a ring opens (combine.ring) this many seconds before its lock */
 const RING_LEAD = 1.0;
 /** the played build may not run longer than this (s): Enter -> CHIMERA <= 16 s with the 4 s call drive (R1) */
@@ -42,7 +43,9 @@ export function createCombine(ctx: PlayCtx): CombineLike {
   const H = plan?.header;
   const keys: ModuleKey[] = H ? H.keys : [];
   const n = keys.length;
-  const retime: Retime | null = plan && H && H.frames > 1 ? buildRetime(plan, Math.max(MAX_PLAYED, (H.duration ?? H.total))) : null;
+  // R16 (TEEN): the build is a short frozen-world cutscene: the baked plan on a fast clock (cutKeys), not the R2 retime
+  const retime: Retime | null = plan && H && H.frames > 1
+    ? (TEEN ? buildWarp(plan, cutKeys(ctx)) : buildRetime(plan, Math.max(MAX_PLAYED, (H.duration ?? H.total)))) : null;
   const duration = retime ? retime.played : Math.max(0.1, ctx.planInfo.duration);
   const toPlan = (tau: number): number => (retime ? retime.toPlan(tau) : tau);
   const toPlay = (t: number): number => (retime ? retime.toPlay(t) : t);
@@ -152,7 +155,8 @@ export function createCombine(ctx: PlayCtx): CombineLike {
         r.opened = true;
         ctx.events.emit('combine.ring', { index: i, stage: r.stage, at: ringWorld(i, r.at), lead: Math.max(0, r.t - time) });
       }
-      if (!r.fired && r.t + PERFECT_WINDOW <= time) {
+      // R16: in the cutscene there is no tap window: the stage beat (its flash) lands on the lock itself
+      if (!r.fired && r.t + (TEEN ? 0 : PERFECT_WINDOW) <= time) {
         r.fired = true;
         ctx.events.emit('combine.stage', { stage: r.stage, index: i, at: ringWorld(i, r.at), perfect: r.perfect });
       }
@@ -287,6 +291,35 @@ export function createCombine(ctx: PlayCtx): CombineLike {
     guardFlare() { return flare; },
   };
   return api;
+}
+
+/**
+ * R16 (TEEN cutscene): the build clock as [played s, plan s] pairs, read from the plan's beats and stage locks (nothing
+ * hard-coded): the CALL / CLUSTER / BURST flights in about 1.4 s, then per lock group (locks within 0.6 plan s) a fast
+ * approach and a slower 0.3 s on the lock itself (so each lock reads), then the settle. About 4.6 s before the step
+ * cap (buildWarp: 3 m a 1/60 s) stretches the fastest flights; ~5 s played with the 29 Nov plan.
+ */
+function cutKeys(ctx: PlayCtx): [number, number][] {
+  const H = ctx.plan!.header;
+  const beat = (n: string, d: number): number => H.beats.find((b) => b.name === n)?.start ?? d;
+  const end = (H.frames - 1) / H.rate;
+  const keys: [number, number][] = [[0, 0]];
+  let p = 0, last = 0;
+  const push = (planT: number, dur: number): void => { if (planT <= last + 1e-4) return; p += Math.max(0.05, dur); last = planT; keys.push([p, planT]); };
+  push(beat('CLUSTER', end * 0.06), 0.3);
+  push(beat('BURST', end * 0.29), 0.65);
+  push(beat('BUILD', end * 0.39), 0.45);
+  const locks = ctx.planInfo.locks.map((l) => l.t).filter((t) => t > last && t < end).sort((a, b) => a - b);
+  const groups: number[][] = [];
+  for (const t of locks) { const g = groups[groups.length - 1]; if (g && t - g[g.length - 1] < 0.6) g.push(t); else groups.push([t]); }
+  for (const g of groups) {
+    const first = g[0], lastLock = g[g.length - 1];
+    const approach = first - 0.35;
+    if (approach > last + 0.05) push(approach, Math.max(0.15, (approach - last) / 3.2));
+    push(lastLock + 0.05, 0.3 + (lastLock - first) / 2);
+  }
+  push(end, Math.max(0.25, (end - last) / 3));
+  return keys;
 }
 
 function smooth(x: number): number { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); }

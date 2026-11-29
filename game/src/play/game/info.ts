@@ -72,4 +72,21 @@ export const INFO = {
     /** seconds of CHIMERA fighting so far and when the last Ridgeback died in it (tests) */
     fightT: 0, killAt: [] as number[],
   },
+  // ---- R16 transformation cutscene (cutscene owner 29 Nov, TEEN cast) ----
+  /** the frozen-world cutscene: on, which ('chimera' | 'titan'), seconds into it, stage ('build' | 'hero'), the length
+   *  of the last one (s, Enter to control back), whether it was skipped, how many have played */
+  cut: { on: false, kind: '' as string, t: 0, stage: '' as string, len: -1, skipped: false, count: 0 },
+  /** the Grand Titan hook: model present, titan stage on, how many titan calls */
+  titan: { present: false, on: false, calls: 0 },
+  /** hits a machine shrugged off because it was mid form change (TEEN: invulnerable while it changes) */
+  formSaves: 0,
+  // ---- R17 kid-friendly HUD and rules (kid-friendly owner 29 Nov, TEEN cast) ----
+  /** per machine: how far it is through getting back up by itself (0..1; 0 = up) */
+  kidDown: { KITSUNE: 0, BEHEMOTH: 0, LADON: 0, PHOENIX: 0, ASPIDOCHELONE: 0 } as Record<MachineId, number>,
+  /** the one short goal line and the button it asks for ('' = none) */
+  goal: '', goalAct: '' as string,
+  /** CHIMERA's POWER (charge and smash) cooldown left and its length (s), GUARD on / cooldown left / length */
+  kidPower: 0, kidPowerMax: 5, kidGuardOn: 0, kidGuardCd: 0, kidGuardMax: 9,
+  /** tests: POWER smashes that landed, tries again pressed */
+  kidSmash: 0, kidRetries: 0,
 };

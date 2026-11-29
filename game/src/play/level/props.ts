@@ -10,7 +10,9 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { hash01, Rng } from '../../core/rng';
 import type { LevelSolid } from '../types';
-import { baseHeight, RING_OUT } from './terrain';
+import { TEEN } from '../cast';
+import { BOX_COLS, ContainerYard, containerMaterial, containerShip, dk, gantryCrane, inPort, quay, roadPaint, tug, warehouse } from './harbour';
+import { baseHeight, QUAY_X, QUAY_Z1, RING_OUT } from './terrain';
 
 // ------------------------------------------------------------------------------------------------- merger
 const _col = new THREE.Color();
@@ -102,6 +104,34 @@ function facadeTextures(): { map: THREE.CanvasTexture; emissive: THREE.CanvasTex
   return { map, emissive };
 }
 
+/** daytime facades (teen cast): clean pale walls, blue glass with a sky gradient and white frames; nothing emissive */
+function dayFacadeTexture(): THREE.CanvasTexture {
+  const N = 512, C = N / 8;
+  const cv = document.createElement('canvas'); cv.width = cv.height = N;
+  const g = cv.getContext('2d')!;
+  g.fillStyle = '#e4e0d8'; g.fillRect(0, 0, N, N);
+  const r = new Rng('facade-day');
+  for (let i = 0; i < 160; i++) { g.fillStyle = `rgba(${r.chance(0.5) ? '120,118,112' : '255,255,255'},${r.range(0.02, 0.06)})`; g.fillRect(r.range(0, N), r.range(0, N), r.range(4, 60), r.range(10, 90)); }
+  for (let cy = 0; cy < 8; cy++) for (let cx = 0; cx < 8; cx++) {
+    const x = cx * C, y = cy * C;
+    g.fillStyle = 'rgba(255,255,255,0.55)'; g.fillRect(x, y + C - 7, C, 6); // floor band
+    const k = hash01(cx * 31 + cy * 7, 92);
+    const wx = x + C * 0.16, wy = y + C * 0.2, ww = C * 0.68, wh = C * 0.5;
+    if (k < 0.08) continue; // blank wall panel
+    g.fillStyle = '#f6f6f2'; g.fillRect(wx - 3, wy - 3, ww + 6, wh + 6);
+    const gr = g.createLinearGradient(wx, wy, wx, wy + wh);
+    gr.addColorStop(0, '#9cc4e6'); gr.addColorStop(1, '#4f7fae');
+    g.fillStyle = gr; g.fillRect(wx, wy, ww, wh);
+    g.fillStyle = 'rgba(255,255,255,0.35)'; g.beginPath(); g.moveTo(wx + ww * 0.15, wy + wh); g.lineTo(wx + ww * 0.45, wy); g.lineTo(wx + ww * 0.6, wy); g.lineTo(wx + ww * 0.3, wy + wh); g.fill();
+    g.fillStyle = '#f6f6f2'; g.fillRect(wx + ww * 0.5 - 1.5, wy, 3, wh);
+  }
+  g.fillStyle = '#8e9296'; g.fillRect(0, 0, 3, 3); // the roof texel
+  const map = new THREE.CanvasTexture(cv);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping; map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 4;
+  return map;
+}
+const DAY_WALLS = [0xf2ece0, 0xd9e6ee, 0xf0d9c6, 0xd8ead8, 0xece6f2, 0xf4e8c8];
+
 // ------------------------------------------------------------------------------------------------- placement rules
 export interface PlaceRules {
   /** site circle (R2) */
@@ -130,7 +160,7 @@ export interface Props {
   instanced: THREE.InstancedMesh[];
 }
 
-const STEEL = 0x4a4f57, DARK = 0x2a2d32, CONC = 0x6a6a68, OLIVE = 0x4a5038, RUST = 0x4b3530;
+const STEEL = TEEN ? 0x8a939c : 0x4a4f57, DARK = TEEN ? 0x3a3d42 : 0x2a2d32, CONC = TEEN ? 0xa8a8a2 : 0x6a6a68, OLIVE = 0x4a5038, RUST = 0x4b3530;
 
 export function buildProps(rules: PlaceRules): Props {
   const R = rules.siteR;
@@ -143,13 +173,45 @@ export function buildProps(rules: PlaceRules): Props {
 
   // ---------------------------------------------------------------- buildings (near ruins + far skyline)
   const bm = new Merger();
+  // daytime (teen cast): the same placements and the same rng draws (so every solid is where it was), re-dressed:
+  // harbour-side blocks become container stacks or warehouses, the rest clean town buildings; nothing in the sea
+  const sm = new Merger();
+  const near = new ContainerYard(), far = new ContainerYard();
+  let ruinN = 0;
+  const dayRuin = (cx: number, cz: number, w: number, d: number, h: number, yaw: number, farB: boolean, offU: number, offV: number): void => {
+    const id = ruinN++;
+    if (gy(cx, cz) < -2 || (cx > QUAY_X - 6 && cz < QUAY_Z1 + 20)) return; // sea or quay edge
+    if (!farB && inPort(cx, cz)) {
+      if (hash01(id, 331) < 0.42) warehouse(sm, cx, cz, w - 1, d - 1, Math.min(14, 7 + h * 0.3), yaw, id);
+      else near.stack(cx, cz, w, d, yaw, cx > 196 ? 3 : 4, id);
+      return;
+    }
+    const y0 = Math.min(gy(cx - w / 2, cz - d / 2), gy(cx + w / 2, cz + d / 2), gy(cx, cz)) - 2.5;
+    const H = (farB ? h * 0.55 : Math.min(h, 16)) + 2.5; // a harbour town, not a downtown: the skyline stays low
+    const col = DAY_WALLS[Math.floor(hash01(id, 332) * DAY_WALLS.length)];
+    bm.add(facadeBox(w, H, d, offU, offV), col, cx, y0 + H / 2, cz, yaw);
+    if (farB) return;
+    const c = Math.cos(yaw), s = Math.sin(yaw);
+    const loc = (lx: number, lz: number): [number, number] => [cx + lx * c + lz * s, cz - lx * s + lz * c];
+    if (hash01(id, 333) < 0.6) { // a set-back upper block
+      const sw = w * 0.55, sd = d * 0.6, sh = 3.5 * (1 + Math.floor(hash01(id, 334) * 3));
+      const [x, z] = loc((hash01(id, 335) - 0.5) * (w - sw), (hash01(id, 336) - 0.5) * (d - sd));
+      bm.add(facadeBox(sw, sh, sd, offU, offV), col, x, y0 + H + sh / 2, z, yaw);
+    }
+    // roof kit: parapet cap, plant boxes, a water tank
+    sm.box(cx, y0 + H + 0.15, cz, w + 0.3, 0.3, d + 0.3, 0xb9bcbf, yaw);
+    const [ax, az] = loc(w * 0.25, -d * 0.2); sm.box(ax, y0 + H + 0.9, az, 2.4, 1.2, 1.8, 0xc9cdd1, yaw);
+    if (hash01(id, 337) < 0.4) { const [tx, tz] = loc(-w * 0.28, d * 0.22); sm.cyl(tx, y0 + H + 1.4, tz, 1.1, 1.1, 2.2, 0x6f9bc4, 10); }
+  };
   const ruin = (cx: number, cz: number, w: number, d: number, h: number, yaw: number, far: boolean): void => {
     const y0 = Math.min(gy(cx - w / 2, cz - d / 2), gy(cx + w / 2, cz + d / 2), gy(cx, cz)) - 2.5;
     const tint = 0.75 + rng.range(0, 0.35);
     const col = far ? 0x5a6070 : rng.pick([0x77736d, 0x6d6f73, 0x7b766c, 0x686a6c]);
     const H = h + 2.5;
-    const add = (g: THREE.BufferGeometry, x: number, y: number, z: number, ry = yaw, rx = 0, rz = 0): void => bm.add(g, col, x, y, z, ry, rx, rz, tint);
+    const add = TEEN ? (): void => { /* daytime: draws only (geometry from dayRuin) */ }
+      : (g: THREE.BufferGeometry, x: number, y: number, z: number, ry = yaw, rx = 0, rz = 0): void => bm.add(g, col, x, y, z, ry, rx, rz, tint);
     const offU = rng.int(0, 7) / 8, offV = rng.int(0, 7) / 8;
+    if (TEEN) dayRuin(cx, cz, w, d, h, yaw, far, offU, offV);
     add(facadeBox(w, H, d, offU, offV), cx, y0 + H / 2, cz);
     if (!far) {
       // broken top: stepped remains on one side, exposed floor slabs, a leaning wall piece
@@ -189,30 +251,30 @@ export function buildProps(rules: PlaceRules): Props {
     const h = rng.range(26, 70) * (rng.chance(0.15) ? 1.7 : 1);
     ruin(x, z, rng.range(18, 40), rng.range(18, 34), h, a + rng.range(-0.2, 0.2), true);
   }
-  const fac = facadeTextures();
-  const bmat = new THREE.MeshStandardMaterial({ vertexColors: true, map: fac.map, emissiveMap: fac.emissive, emissive: new THREE.Color(0.75, 0.73, 0.68), roughness: 0.92, metalness: 0 });
+  const fac = TEEN ? null : facadeTextures();
+  const bmat = fac ? new THREE.MeshStandardMaterial({ vertexColors: true, map: fac.map, emissiveMap: fac.emissive, emissive: new THREE.Color(0.75, 0.73, 0.68), roughness: 0.92, metalness: 0 })
+    : new THREE.MeshStandardMaterial({ vertexColors: true, map: dayFacadeTexture(), roughness: 0.8, metalness: 0 });
   const bmesh = new THREE.Mesh(bm.build(), bmat);
   bmesh.name = 'ruins';
   bmesh.castShadow = true; bmesh.receiveShadow = true;
   statics.push(bmesh);
 
   // ---------------------------------------------------------------- rail yard + street furniture (one merged mesh)
-  const sm = new Merger();
   const TRACKS = [28, 37, 46, 55, 64], RX0 = 64, RX1 = 210;
   for (const tz of TRACKS) {
-    sm.box((RX0 + RX1) / 2, 0.05, tz, RX1 - RX0, 0.12, 3.6, 0x2c2b29);
-    for (const o of [-0.72, 0.72]) sm.box((RX0 + RX1) / 2, 0.3, tz + o, RX1 - RX0, 0.16, 0.12, 0x6d7077);
+    sm.box((RX0 + RX1) / 2, 0.05, tz, RX1 - RX0, 0.12, 3.6, TEEN ? 0x77716a : 0x2c2b29);
+    for (const o of [-0.72, 0.72]) sm.box((RX0 + RX1) / 2, 0.3, tz + o, RX1 - RX0, 0.16, 0.12, TEEN ? 0xa9aeb5 : 0x6d7077);
     // buffer stop at the west end (the trench cut the line)
-    sm.box(RX0 - 0.6, 0.7, tz, 0.6, 1.2, 2.8, 0x5b4f3c); sm.box(RX0 - 0.1, 0.9, tz - 1, 0.3, 0.3, 0.3, 0xa8a8a0); sm.box(RX0 - 0.1, 0.9, tz + 1, 0.3, 0.3, 0.3, 0xa8a8a0);
+    sm.box(RX0 - 0.6, 0.7, tz, 0.6, 1.2, 2.8, TEEN ? 0xc8392e : 0x5b4f3c); sm.box(RX0 - 0.1, 0.9, tz - 1, 0.3, 0.3, 0.3, 0xa8a8a0); sm.box(RX0 - 0.1, 0.9, tz + 1, 0.3, 0.3, 0.3, 0xa8a8a0);
   }
   // storage tank with ladder and pipes
   const TK = { x: 122, z: 76 };
-  sm.cyl(TK.x, 4.5, TK.z, 6, 6, 9, 0x8a8f94, 24);
-  sm.cyl(TK.x, 9.4, TK.z, 0.8, 6.1, 0.9, 0x7c8186, 24);
-  for (let i = 0; i < 3; i++) sm.cyl(TK.x, 1.5 + i * 3, TK.z, 6.06, 6.06, 0.18, 0x5a5e63, 24);
+  sm.cyl(TK.x, 4.5, TK.z, 6, 6, 9, TEEN ? 0xeceae4 : 0x8a8f94, 24);
+  sm.cyl(TK.x, 9.4, TK.z, 0.8, 6.1, 0.9, TEEN ? 0xd6d6d2 : 0x7c8186, 24);
+  for (let i = 0; i < 3; i++) sm.cyl(TK.x, 1.5 + i * 3, TK.z, 6.06, 6.06, TEEN ? 0.7 : 0.18, TEEN ? 0x3a6fb0 : 0x5a5e63, 24);
   sm.box(TK.x + 6.1, 4.5, TK.z, 0.1, 9, 0.7, DARK);
   sm.cyl(TK.x - 3, 0.6, TK.z - 9, 0.35, 0.35, 12, 0x5d6168, 8, 0, Math.PI / 2);
-  sm.box(TK.x, 0.15, TK.z, 14, 0.3, 14, 0x3a3a38);
+  sm.box(TK.x, 0.15, TK.z, 14, 0.3, 14, TEEN ? 0x9a9a94 : 0x3a3a38);
   solids.push({ x: TK.x, z: TK.z, r: 6.4, h: 9.9, kind: 'tank', active: true });
   // signal gantry over the tracks
   const GX = 150;
@@ -231,33 +293,60 @@ export function buildProps(rules: PlaceRules): Props {
     }
     solids.push({ x, z, r: 4.3, h: 3.6, kind: 'truck', active: true });
   };
-  truck(19, -112, 0.12);
-  truck(-40, -101, Math.PI / 2 + 0.2);
+  // daytime: a port truck with a 20 ft container in the same footprint (same solid)
+  const portTruck = (x: number, z: number, yaw: number, cab: number, box: number): void => {
+    const c = Math.cos(yaw), s = Math.sin(yaw);
+    const at = (lx: number, ly: number, lz: number, sx: number, sy: number, sz: number, col: number): void => sm.box(x + lx * c + lz * s, gy(x, z) + ly, z - lx * s + lz * c, sx, sy, sz, col, yaw);
+    at(0, 1.0, 0, 2.4, 0.4, 8, DARK);
+    at(0, 2.1, 2.9, 2.5, 2.4, 2.0, cab); at(0, 2.6, 3.92, 2.2, 1.0, 0.06, 0x2b3d52); at(0, 3.45, 2.7, 2.5, 0.3, 1.6, dk(cab, 0.7));
+    near.add(x - 1.0 * s, gy(x, z) + 1.25, z - 1.0 * c, yaw + Math.PI / 2, false, box);
+    for (const lz of [2.6, -0.6, -2.4]) for (const lx of [-1.15, 1.15]) {
+      sm.cyl(x + lx * c + lz * s, gy(x, z) + 0.55, z - lx * s + lz * c, 0.55, 0.55, 0.45, 0x1e1f22, 12, yaw, 0, Math.PI / 2);
+    }
+    solids.push({ x, z, r: 4.3, h: 3.6, kind: 'truck', active: true });
+  };
+  if (TEEN) { portTruck(19, -112, 0.12, 0x3a6fb0, 0xb8433a); portTruck(-40, -101, Math.PI / 2 + 0.2, 0xd9a93a, 0x3f8f6a); }
+  else {
+    truck(19, -112, 0.12);
+    truck(-40, -101, Math.PI / 2 + 0.2);
+  }
   // water tower west of the quarter
   const WT = { x: -112, z: 44 }, wy = gy(WT.x, WT.z);
   for (const [lx, lz] of [[-3, -3], [3, -3], [-3, 3], [3, 3]]) sm.box(WT.x + lx, wy + 8, WT.z + lz, 0.5, 16, 0.5, STEEL, 0, lz * 0.03, -lx * 0.03);
   for (const h of [5, 10]) { sm.box(WT.x, wy + h, WT.z - 3, 6.5, 0.25, 0.25, STEEL); sm.box(WT.x, wy + h, WT.z + 3, 6.5, 0.25, 0.25, STEEL); sm.box(WT.x - 3, wy + h, WT.z, 0.25, 0.25, 6.5, STEEL); sm.box(WT.x + 3, wy + h, WT.z, 0.25, 0.25, 6.5, STEEL); }
-  sm.cyl(WT.x, wy + 19, WT.z, 5, 5, 6, 0x737a80, 20); sm.cyl(WT.x, wy + 23, WT.z, 0.3, 5.3, 2.4, 0x5d6268, 20);
+  sm.cyl(WT.x, wy + 19, WT.z, 5, 5, 6, TEEN ? 0x7fb0d8 : 0x737a80, 20); sm.cyl(WT.x, wy + 23, WT.z, 0.3, 5.3, 2.4, TEEN ? 0xeeeeea : 0x5d6268, 20);
   solids.push({ x: WT.x, z: WT.z, r: 5, h: 24, kind: 'tower', active: true });
   // far tower cranes
   const crane = (x: number, z: number, yaw: number, h: number): [number, number, number] => {
     const y = gy(x, z) - 1;
-    sm.box(x, y + h / 2, z, 2.2, h, 2.2, 0x6f6a55);
-    for (let k = 4; k < h; k += 4) sm.box(x, y + k, z, 2.4, 0.2, 2.4, 0x4f4c40);
+    const CR = TEEN ? 0xe3b23c : 0x6f6a55;
+    sm.box(x, y + h / 2, z, 2.2, h, 2.2, CR);
+    for (let k = 4; k < h; k += 4) sm.box(x, y + k, z, 2.4, 0.2, 2.4, TEEN ? 0xb88c2a : 0x4f4c40);
     const c = Math.cos(yaw), s = Math.sin(yaw);
-    sm.box(x + 18 * s, y + h + 1, z + 18 * c, 1.6, 1.6, 48, 0x6f6a55, yaw);
-    sm.box(x - 9 * s, y + h + 0.5, z - 9 * c, 1.6, 2.2, 10, 0x55524a, yaw);
-    sm.box(x, y + h + 4, z, 1, 6, 1, 0x6f6a55);
+    sm.box(x + 18 * s, y + h + 1, z + 18 * c, 1.6, 1.6, 48, CR, yaw);
+    sm.box(x - 9 * s, y + h + 0.5, z - 9 * c, 1.6, 2.2, 10, TEEN ? 0x8a8f96 : 0x55524a, yaw);
+    sm.box(x, y + h + 4, z, 1, 6, 1, CR);
     sm.box(x + 30 * s, y + h - 6, z + 30 * c, 0.15, 13, 0.15, 0x2a2a2a);
     return [x, y + h + 7.2, z];
   };
-  const craneTops = [crane(250, 310, 2.4, 62), crane(-330, 260, 0.9, 70), crane(200, -360, -1.2, 58)];
-  // searchlight housings
-  const searchBases: [number, number, number][] = [[-140, gy(-140, 150) + 1.5, 150], [190, gy(190, -40) + 1.5, -40]];
+  const craneTops = [crane(TEEN ? -170 : 250, 310, 2.4, 62), crane(-330, 260, 0.9, 70), crane(200, -360, -1.2, 58)];
+  // searchlight housings (none in daylight)
+  const searchBases: [number, number, number][] = TEEN ? [] : [[-140, gy(-140, 150) + 1.5, 150], [190, gy(190, -40) + 1.5, -40]];
   for (const b of searchBases) { sm.cyl(b[0], b[1] - 0.8, b[2], 1.4, 1.6, 1.6, DARK, 14); sm.cyl(b[0], b[1] + 0.3, b[2], 1.1, 1.1, 1.2, 0x8b9096, 14); }
+  if (TEEN) {
+    // the harbour: quay wall, ship-to-shore cranes, a berthed container ship, a tug, ships out at sea, quay rows
+    quay(sm, -620, QUAY_Z1 + 6);
+    // cranes stand in the yard's band (no blocks there), clear of the converted blocks north and south
+    [[14, 0xc8392e], [47, 0x3a6fb0], [80, 0xc8392e]].forEach(([z, c]) => gantryCrane(sm, z, c));
+    containerShip(sm, far, QUAY_X + 19, 40, 0, 176, 30, 1);
+    tug(sm, QUAY_X + 44, -66, 0.5);
+    containerShip(sm, far, 560, -320, -0.35, 150, 26, 2, 0x2f6a5a);
+    containerShip(sm, far, 900, 260, 1.1, 190, 30, 3, 0x6a2236);
+    for (const z of [30.5, 63.5]) near.stack(219, z, 10, 13, 0, 3, 900 + z, 0); // between the crane legs
+  }
   // a sandbag + barrier checkpoint at the start of the south road
   for (let i = 0; i < 9; i++) sm.box(-16 + (i % 3) * 1.1, 0.35 + Math.floor(i / 3) * 0.32, -150 + (i % 2) * 0.2, 1.05, 0.32, 0.6, 0x5e5a4a);
-  const smat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0.25 });
+  const smat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: TEEN ? 0.62 : 0.7, metalness: TEEN ? 0.12 : 0.25 });
   const smesh = new THREE.Mesh(sm.build(), smat);
   smesh.name = 'yard-street';
   smesh.castShadow = true; smesh.receiveShadow = true;
@@ -266,7 +355,7 @@ export function buildProps(rules: PlaceRules): Props {
   // ---------------------------------------------------------------- sleepers (instanced)
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = new THREE.Vector3(), P = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
   const perTrack = Math.floor((RX1 - RX0) / 0.95);
-  const sleepers = new THREE.InstancedMesh(new THREE.BoxGeometry(0.26, 0.16, 2.6), new THREE.MeshStandardMaterial({ color: 0x3b3430, roughness: 0.95 }), perTrack * TRACKS.length);
+  const sleepers = new THREE.InstancedMesh(new THREE.BoxGeometry(0.26, 0.16, 2.6), new THREE.MeshStandardMaterial({ color: TEEN ? 0x7a6550 : 0x3b3430, roughness: 0.95 }), perTrack * TRACKS.length);
   let si = 0;
   for (const tz of TRACKS) for (let k = 0; k < perTrack; k++) {
     const x = RX0 + 0.5 + k * 0.95;
@@ -286,13 +375,14 @@ export function buildProps(rules: PlaceRules): Props {
   for (let x = 72; x <= 200; x += 36) { lamp(x, 18, 1.4); lamp(x + 18, 74, 1.4); }
   // work-lamp masts at the four ring corners (outside the site circle), each lights the deck
   const mc = RING_OUT + 3;
-  for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { lamp(sx * mc, sz * mc, 2); workLights.push([sx * mc, 16, sz * mc, sx * 8, sz * 8]); }
+  for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { lamp(sx * mc, sz * mc, 2); if (!TEEN) workLights.push([sx * mc, 16, sz * mc, sx * 8, sz * 8]); }
   const poleGeo = (() => {
     const m = new Merger();
-    m.cyl(0, 4, 0, 0.09, 0.14, 8, 0x5a5f66, 8);
-    m.box(0, 7.9, 0.7, 0.1, 0.1, 1.5, 0x5a5f66);
-    m.box(0, 7.8, 1.4, 0.38, 0.14, 0.7, 0x2f3236);
-    m.box(0, 0.3, 0, 0.45, 0.6, 0.45, 0x55585c);
+    const PC = TEEN ? 0x9aa1a8 : 0x5a5f66;
+    m.cyl(0, 4, 0, 0.09, 0.14, 8, PC, 8);
+    m.box(0, 7.9, 0.7, 0.1, 0.1, 1.5, PC);
+    m.box(0, 7.8, 1.4, 0.38, 0.14, 0.7, TEEN ? 0x5d636a : 0x2f3236);
+    m.box(0, 0.3, 0, 0.45, 0.6, 0.45, TEEN ? 0x8d9399 : 0x55585c);
     return m.build();
   })();
   const pmat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.4 });
@@ -310,7 +400,8 @@ export function buildProps(rules: PlaceRules): Props {
   lampBase.forEach((l, i) => {
     M.compose(P.set(l.x, l.y, l.z), Q.setFromAxisAngle(UP, Math.atan2(-l.x, -l.z)), S.set(l.s, l.s, l.s));
     poles.setMatrixAt(i, M);
-    C.setRGB(2.1, 2.2, 2.35); glows.setColorAt(i, C);
+    if (TEEN) C.setRGB(0.78, 0.8, 0.82); else C.setRGB(2.1, 2.2, 2.35); // daytime: the lamps are off
+    glows.setColorAt(i, C);
   });
   extra.forEach((e, k) => {
     M.compose(P.set(e.p[0], e.p[1], e.p[2]), Q.identity(), S.set(e.s, e.s, e.s));
@@ -319,7 +410,8 @@ export function buildProps(rules: PlaceRules): Props {
   });
 
   // ---------------------------------------------------------------- jersey barriers (instanced)
-  const bgeo = (() => { const m = new Merger(); m.box(0, 0.25, 0, 0.6, 0.5, 3, 0x9a9a94); m.box(0, 0.62, 0, 0.32, 0.25, 3, 0x9a9a94); m.box(0, 0.25, 0, 0.62, 0.12, 3.02, 0xb7a744); return m.build(); })();
+  const BC = TEEN ? 0xdcdcd6 : 0x9a9a94;
+  const bgeo = (() => { const m = new Merger(); m.box(0, 0.25, 0, 0.6, 0.5, 3, BC); m.box(0, 0.62, 0, 0.32, 0.25, 3, BC); m.box(0, 0.25, 0, 0.62, 0.12, 3.02, TEEN ? 0xc8392e : 0xb7a744); return m.build(); })();
   const bspots: [number, number, number][] = [];
   for (let i = 0; i < 10; i++) bspots.push([-15, -60 - i * 3.2, 0.02 * i]);
   for (let i = 0; i < 10; i++) bspots.push([15, -62 - i * 3.2, -0.03 * i]);
@@ -341,7 +433,7 @@ export function buildProps(rules: PlaceRules): Props {
 
   // ---------------------------------------------------------------- rubble piles (instanced, jittered rock)
   const rockGeo = (() => {
-    const g = new THREE.IcosahedronGeometry(1, 1);
+    const g = new THREE.IcosahedronGeometry(1, TEEN ? 0 : 1); // daytime: flat low-poly chunks (stylised, a quarter of the triangles)
     const p = g.attributes.position as THREE.BufferAttribute;
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
@@ -358,7 +450,7 @@ export function buildProps(rules: PlaceRules): Props {
       const a = rr.range(0, Math.PI * 2), d = Math.sqrt(rr.next()) * spread;
       const x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d, s = big * rr.range(0.25, 1) * (1 - 0.5 * d / spread);
       if (!clear(x, z, s)) continue;
-      rocks.push({ x, z, s, sy: rr.range(0.35, 0.8), yaw: rr.range(0, 6.28), c: rr.pick([0x77726a, 0x66625c, 0x847e74, 0x58554f]) });
+      rocks.push({ x, z, s, sy: rr.range(0.35, 0.8), yaw: rr.range(0, 6.28), c: rr.pick(TEEN ? [0xb2aa9a, 0x9d9585, 0xc4baa6, 0x8f8778] : [0x77726a, 0x66625c, 0x847e74, 0x58554f]) });
     }
   };
   for (let i = 0; i < 26; i++) pile(rr.range(-180, 180), rr.range(100, 200), 9, 7, 2.6);          // the slope
@@ -378,9 +470,10 @@ export function buildProps(rules: PlaceRules): Props {
     const m = new Merger();
     const beam = (len: number, x: number, rz: number): void => {
       const cx = x + Math.cos(rz) * len / 2, cy = Math.sin(rz) * len / 2;
-      m.add(new THREE.BoxGeometry(len, 0.08, 0.5), 0x585c62, cx, cy + 0.3, 0, 0, 0, rz);
-      m.add(new THREE.BoxGeometry(len, 0.08, 0.5), 0x585c62, cx, cy - 0.3, 0, 0, 0, rz);
-      m.add(new THREE.BoxGeometry(len, 0.6, 0.06), 0x50545a, cx, cy, 0, 0, 0, rz);
+      const G1 = TEEN ? 0xc0473a : 0x585c62, G2 = TEEN ? 0xa63d33 : 0x50545a; // daytime: red-painted steel
+      m.add(new THREE.BoxGeometry(len, 0.08, 0.5), G1, cx, cy + 0.3, 0, 0, 0, rz);
+      m.add(new THREE.BoxGeometry(len, 0.08, 0.5), G1, cx, cy - 0.3, 0, 0, 0, rz);
+      m.add(new THREE.BoxGeometry(len, 0.6, 0.06), G2, cx, cy, 0, 0, 0, rz);
     };
     beam(5, 0, 0); beam(4, 5, 0.6);
     return m.build();
@@ -407,28 +500,37 @@ export function buildProps(rules: PlaceRules): Props {
   const wmat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0.3 });
   const wagonMeshes = wagonSpots.map((_, i) => {
     const m = new Merger(), kind = i % 3;
-    const body = [0x4a3a36, 0x3d4447, 0x4d4a3c, 0x433836, 0x3a4040, 0x4b4638][i];
+    const body = (TEEN ? [0xb8433a, 0x2f8f9a, 0x3a6fb0, 0xd9a93a, 0x3f8f6a, 0x8a96a3] : [0x4a3a36, 0x3d4447, 0x4d4a3c, 0x433836, 0x3a4040, 0x4b4638])[i];
+    const rib = TEEN ? dk(body, 0.78) : 0x2a2b2d;
     m.box(0, 1.15, 0, 2.9, 0.3, 13.6, DARK);
     for (const z of [-4.6, 4.6]) { m.box(0, 0.62, z, 2.4, 0.5, 2.6, 0x1f2124); for (const zz of [-0.85, 0.85]) for (const x of [-0.78, 0.78]) m.cyl(x, 0.46, z + zz, 0.46, 0.46, 0.14, 0x17181a, 12, 0, 0, Math.PI / 2); }
     m.box(0, 1.15, 7.0, 0.4, 0.3, 0.6, 0x222326); m.box(0, 1.15, -7.0, 0.4, 0.3, 0.6, 0x222326);
     if (kind === 0) { // boxcar
-      m.box(0, 2.95, 0, 3.0, 3.3, 13.2, body); m.box(0, 4.68, 0, 3.15, 0.18, 13.4, 0x2f3134);
-      for (let k = -5; k <= 5; k++) m.box(1.52, 2.95, k * 1.2, 0.05, 3.2, 0.1, 0x2a2b2d);
-      m.box(1.53, 2.7, 1.2, 0.06, 2.8, 2.6, 0x333536); m.box(-1.53, 2.7, -1.2, 0.06, 2.8, 2.6, 0x333536);
+      m.box(0, 2.95, 0, 3.0, 3.3, 13.2, body); m.box(0, 4.68, 0, 3.15, 0.18, 13.4, TEEN ? 0xd8d8d4 : 0x2f3134);
+      for (let k = -5; k <= 5; k++) m.box(1.52, 2.95, k * 1.2, 0.05, 3.2, 0.1, rib);
+      m.box(1.53, 2.7, 1.2, 0.06, 2.8, 2.6, TEEN ? dk(body, 0.6) : 0x333536); m.box(-1.53, 2.7, -1.2, 0.06, 2.8, 2.6, TEEN ? dk(body, 0.6) : 0x333536);
     } else if (kind === 1) { // hopper
-      m.box(0, 2.5, 0, 3.0, 2.4, 12.6, body); m.box(0, 3.75, 0, 3.05, 0.12, 12.7, 0x2b2c2e);
+      m.box(0, 2.5, 0, 3.0, 2.4, 12.6, body); m.box(0, 3.75, 0, 3.05, 0.12, 12.7, TEEN ? rib : 0x2b2c2e);
       for (const z of [-3.5, 0, 3.5]) m.box(0, 1.0, z, 1.6, 0.9, 1.6, body, 0, 0.4);
-      m.box(0, 3.35, 0, 2.6, 0.6, 12, 0x2e2c29);
+      m.box(0, 3.35, 0, 2.6, 0.6, 12, TEEN ? 0xc2ab84 : 0x2e2c29);
     } else { // flat with a container
       m.box(0, 1.42, 0, 3.0, 0.25, 13.4, 0x2b2d30);
-      m.box(0, 2.85, -0.6, 2.5, 2.6, 12.1, i === 2 ? 0x3c4a52 : 0x52503c);
-      for (let k = -5; k <= 5; k++) m.box(1.26, 2.85, -0.6 + k * 1.1, 0.04, 2.5, 0.12, 0x2a2b2d);
+      const box = TEEN ? BOX_COLS[(i * 3 + 1) % BOX_COLS.length] : i === 2 ? 0x3c4a52 : 0x52503c;
+      m.box(0, 2.85, -0.6, 2.5, 2.6, 12.1, box);
+      for (let k = -5; k <= 5; k++) m.box(1.26, 2.85, -0.6 + k * 1.1, 0.04, 2.5, 0.12, TEEN ? dk(box, 0.78) : 0x2a2b2d);
     }
+    if (TEEN && kind === 2) m.box(-1.26, 2.85, -0.6, 0.04, 2.5, 12.0, rib);
     const mesh = new THREE.Mesh(m.build(), wmat);
     mesh.name = `wagon${i}`;
     mesh.castShadow = true; mesh.receiveShadow = true;
     return mesh;
   });
 
+  if (TEEN) {
+    // one instanced mesh for every container (yard, quay, ships, trucks): one draw call (+ its shadow pass)
+    near.merge(far);
+    instanced.push(near.build('containers', true, containerMaterial()));
+    statics.push(roadPaint());
+  }
   return { statics, poles, glows, lampCount: lampBase.length, lampBase, workLights, searchBases, solids, wagonMeshes, wagonSpots, instanced };
 }

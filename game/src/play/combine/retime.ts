@@ -21,6 +21,79 @@ export interface Retime {
   toPlan(tau: number): number;
 }
 
+/** per 1/30 s bin interval: the fastest module centre move plus rotWeight x its box corner's rotation sweep (m) */
+function binMoves(plan: BakedPlan, rotWeight: number): Float64Array {
+  const H = plan.header, d = plan.data, n = H.keys.length, S = H.stride, F = H.frames;
+  const half = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const s = H.modules?.[H.keys[i]]?.size;
+    half[i] = s ? 0.5 * Math.hypot(s[0], s[1], s[2]) : 1;
+  }
+  const move = new Float64Array(Math.max(1, F - 1));
+  for (let f = 0; f < F - 1; f++) {
+    let m = 0;
+    for (let i = 0; i < n; i++) {
+      const a = (f * n + i) * S, c = ((f + 1) * n + i) * S;
+      const dp = Math.hypot(d[c] - d[a], d[c + 1] - d[a + 1], d[c + 2] - d[a + 2]);
+      const dot = Math.min(1, Math.abs(d[a + 3] * d[c + 3] + d[a + 4] * d[c + 4] + d[a + 5] * d[c + 5] + d[a + 6] * d[c + 6]));
+      const v = dp + rotWeight * 2 * Math.acos(dot) * half[i];
+      if (v > m) m = v;
+    }
+    move[f] = m;
+  }
+  return move;
+}
+
+/** a Retime (same interface) from a monotonic time map tw[f] (played seconds at each plan frame) */
+function retimeOf(tw: Float64Array, F: number, rate: number, limit: number): Retime {
+  const baked = (F - 1) / rate, played = tw[F - 1];
+  let cur = 0;
+  return {
+    tw, baked, played, limit,
+    toPlay(t) {
+      if (F < 2) return 0;
+      const f = Math.min(F - 1, Math.max(0, t * rate));
+      const f0 = Math.min(F - 2, Math.floor(f));
+      return tw[f0] + (tw[f0 + 1] - tw[f0]) * (f - f0);
+    },
+    toPlan(tau) {
+      if (F < 2) return 0;
+      if (tau <= 0) { cur = 0; return 0; }
+      if (tau >= played) { cur = F - 2; return baked; }
+      if (tw[cur] > tau) cur = 0;
+      while (cur < F - 2 && tw[cur + 1] < tau) cur++;
+      const u = (tau - tw[cur]) / Math.max(1e-9, tw[cur + 1] - tw[cur]);
+      return (cur + u) / rate;
+    },
+  };
+}
+
+/**
+ * R16 (TEEN cutscene, 29 Nov): the build played as a SHORT cutscene. `keys` are [played s, plan s] pairs (monotonic,
+ * starting at [0, 0]): between them the plan plays at the pair's slope (fast through the flights, slower on the locks),
+ * and never faster than `stepLimit` m of module travel per 1/60 s (a readable whip, not a teleport). The paths are the
+ * baked, clearance-checked ones: only the clock changes, so no two pieces pass through each other.
+ */
+export function buildWarp(plan: BakedPlan, keys: readonly (readonly [number, number])[], stepLimit = 3, rotWeight = 0.3): Retime {
+  const H = plan.header, F = H.frames, rate = H.rate;
+  const move = binMoves(plan, rotWeight);
+  const slope = (tPlan: number): number => {
+    for (let i = 1; i < keys.length; i++) {
+      if (tPlan <= keys[i][1] || i === keys.length - 1) {
+        const dp = keys[i][1] - keys[i - 1][1], dq = keys[i][0] - keys[i - 1][0];
+        return dq > 1e-6 ? Math.max(0.05, dp / dq) : 1;
+      }
+    }
+    return 1;
+  };
+  const tw = new Float64Array(F);
+  for (let f = 0; f < F - 1; f++) {
+    const r = Math.min(slope((f + 0.5) / rate), (2 * stepLimit) / Math.max(1e-6, move[f]));
+    tw[f + 1] = tw[f] + 1 / rate / r;
+  }
+  return retimeOf(tw, F, rate, stepLimit);
+}
+
 export function buildRetime(plan: BakedPlan, maxPlayed: number, stepLimit = 1.2, rotWeight = 0.3): Retime {
   const H = plan.header, d = plan.data, n = H.keys.length, S = H.stride, F = H.frames, rate = H.rate;
   const half = new Float64Array(n);

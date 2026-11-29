@@ -26,6 +26,8 @@ import { aspCore, aspCradle, aspGun, aspStern, aspWing } from './aspidochelone';
 import { loadWhole, WHOLE_SPOTS, type WholeModel } from './whole';
 import { FORMS, POSES, ZERO, samplePose, seatsOf, type Pose, type Role, type SeatRt } from './forms';
 import { buildStandKit } from './standkit';
+import { TEEN, teenVehicleUrl } from '../cast';
+import { loadTeenRobot, TEEN_FAR, TEEN_MID, type TeenIn, type TeenRobot } from './teenrobot';
 
 const DEG = Math.PI / 180;
 const BUILD: Record<string, (s: ModuleSpec) => void> = {
@@ -69,8 +71,14 @@ interface UnitLife {
   form: { s: number; want: number; seats: SeatRt[]; refs: ModuleRef[]; last: number[]; wp: number; wa: number; kind: number; u: number; twist: number; stepSin: number; dirty: boolean;
     /** the standing form's own detail meshes (one per role, chassis frame), idle clock, head look (deg) */
     det: { role: Role; mesh: THREE.Mesh; c: THREE.Vector3 }[]; t: number; lookY: number; lookP: number };
+  /** round 3 teen robot (TEEN cast): drawn as the standing form once loaded (null: the code-built form), shown while
+   *  teenOn (the second half of the change and standing) */
+  teen: TeenRobot | null;
+  teenOn: boolean;
+  teenIn: TeenIn;
 }
 const FORM_DUR = 1.0;
+const ZV = new THREE.Vector3();
 
 export function createMachines(ctx: PlayCtx): MachinesLike {
   const modules: Record<string, ModuleRef> = {};
@@ -98,6 +106,7 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
       mat, chassis, rigs: [], dist: 0, rotorAng: 0, rotorFold: 0, sag: 0, smokeT: 0,
       whole: null, wholeOn: false, foot, wMuzzle: new THREE.Vector3(...sp.muzzle).add(foot), wAnchors,
       form: { s: 0, want: 0, seats: seatsOf(id), refs: [], last: [], wp: 0, wa: 0, kind: -1, u: 0, twist: 0, stepSin: 0, dirty: false, det: [], t: 0, lookY: 0, lookP: 0 },
+      teen: null, teenOn: false, teenIn: { t: 0, wp: 0, wa: 0, speed: 0, kind: -1, u: 0, lookY: 0, lookP: 0, fold: 0, twist: 0 },
     };
     life[id] = L;
     for (const pl of VEHICLES[id]) {
@@ -184,6 +193,7 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
         } else L.smokeT = 0;
       },
       muzzle(out) {
+        if (L.teenOn && L.teen) return L.teen.point('alt', out, 0);
         if (L.wholeOn) { chassis.updateWorldMatrix(true, false); return chassis.localToWorld(out.copy(L.wMuzzle)); }
         mainRig.obj.updateWorldMatrix(true, false);
         return mainRig.obj.localToWorld(out.copy(mainLocal));
@@ -251,6 +261,47 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
     const F = life[id].form;
     for (const m of F.refs) { m.obj.position.copy(m.homePos); m.obj.quaternion.copy(m.homeQuat); m.obj.scale.setScalar(1); m.obj.visible = true; if (m.knee !== 0) setKnee(m.key, 0); const r = rigs[m.key]; if (r.extra) r.extra.visible = true; }
     for (const d of F.det) d.mesh.visible = false;
+    teenShow(id, false);
+  }
+  /** the teen robot on / off (the modules and the standing detail are hidden under it) */
+  function teenShow(id: MachineId, on: boolean): void {
+    const L = life[id];
+    if (!L.teen) { L.teenOn = false; return; }
+    L.teenOn = on;
+    L.teen.root.visible = on;
+    for (const m of L.form.refs) m.obj.visible = !on;
+    if (on) for (const d of L.form.det) d.mesh.visible = false;
+  }
+  const tv = new THREE.Vector3(), tq = new THREE.Quaternion(), tq2 = new THREE.Quaternion();
+  /** pose the teen robot from the form inputs; it takes over from the modules at the middle of the change */
+  function teenPose(id: MachineId): void {
+    const L = life[id], F = L.form, R = L.teen;
+    if (!R) return;
+    const on = F.s > 0.5;
+    if (on !== L.teenOn || on) teenShow(id, on);
+    if (!on) return;
+    const I = L.teenIn;
+    I.t = F.t; I.wp = F.wp; I.wa = F.wa; I.speed = Math.abs(units[id].speed); I.kind = F.kind; I.u = F.u;
+    I.lookY = F.lookY; I.lookP = F.lookP; I.twist = F.twist;
+    I.fold = F.s >= 1 ? 0 : 1 - (F.s - 0.5) / 0.5;
+    R.root.scale.setScalar(0.82 + 0.18 * (1 - I.fold));
+    R.pose(I);
+    // the game still fires some alternate attacks from module frames (Kitsune: the tail rack's tips; Behemoth: the
+    // stack mortars): the hidden modules ride the robot so those shots leave from its booms / fists
+    if (id === 'KITSUNE') {
+      const m = modules['kit.tail#0'];
+      R.point('ring', tv); L.chassis.worldToLocal(tv);
+      m.obj.position.copy(tv); m.obj.scale.setScalar(1);
+      L.chassis.getWorldQuaternion(tq).invert(); (R.bones.ring ?? R.bones.torso).getWorldQuaternion(tq2);
+      m.obj.quaternion.copy(tq.multiply(tq2));
+    } else if (id === 'BEHEMOTH') {
+      for (const [key, i] of [['beh.mortar#0', 0], ['beh.mortar#1', 1]] as const) {
+        const m = modules[key], r = rigs[key];
+        R.point('alt', tv, i); L.chassis.worldToLocal(tv);
+        m.obj.quaternion.identity(); m.obj.scale.setScalar(1);
+        m.obj.position.copy(tv).sub(r.muzzle ?? ZV);
+      }
+    }
   }
   function formTick(id: MachineId, dt: number): void {
     const L = life[id], F = L.form;
@@ -358,6 +409,7 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
       d.mesh.scale.setScalar(Math.max(0.001, g));
     }
     void poseB;
+    teenPose(id);
   }
   /** a role's animated transform applied to (pos, quat): the limb about its pivot, then the upper body about the hip */
   function roleXf(D: (typeof FORMS)[MachineId], P: Pose, role: Role, pos: THREE.Vector3, q: THREE.Quaternion): void {
@@ -424,7 +476,7 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
         if (r.extra) r.extra.visible = true;
       }
       for (const id of UNIT_ORDER) {
-        const F = life[id].form; F.s = 0; F.want = 0; F.dirty = false; F.kind = -1; F.wa = 0; F.twist = 0;
+        const F = life[id].form; F.s = 0; F.want = 0; F.dirty = false; F.kind = -1; F.wa = 0; F.twist = 0; teenShow(id, false);
         for (let i = 0; i < F.last.length; i++) F.last[i] = 0;
         units[id].inVehicle = true; showWhole(id, true);
       }
@@ -486,6 +538,7 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
     anchor(id, name, out) {
       const L = life[id];
       if (!L) return false;
+      if (L.teenOn && L.teen && id === 'LADON' && (name === 'jaw' || name === 'hook' || name === 'winch')) { L.teen.point('jaw', out); return true; }
       const wa = L.wholeOn ? L.wAnchors[name] : undefined;
       if (wa) { L.chassis.updateWorldMatrix(true, false); L.chassis.localToWorld(out.copy(wa)); return true; }
       for (const r of L.rigs) {
@@ -499,10 +552,13 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
     },
   };
 
-  const stats = { tris, meshes, glb: {} as Record<string, string>, whole: {} as Record<string, string>, wholeTris: 0 };
+  const stats = { tris, meshes, glb: {} as Record<string, string>, whole: {} as Record<string, string>, wholeTris: 0, teen: {} as Record<string, string>, teenTris: 0 };
   api.modelsReady = loadModels(ctx, rigs, life, stats).catch((e) => { console.info('machines: real models skipped:', String(e)); })
     .then(() => loadWholes(ctx, life, stats, showWhole))
-    .catch((e) => { console.info('machines: whole models skipped:', String(e)); });
+    .catch((e) => { console.info('machines: whole models skipped:', String(e)); })
+    .then(() => loadTeens(ctx, life, stats))
+    .then(() => { for (const id of UNIT_ORDER) if (life[id].form.s > 0) { life[id].form.dirty = true; poseForm(id); } })
+    .catch((e) => { console.info('machines: teen robots skipped:', String(e)); });
   (window as unknown as { __machines: unknown }).__machines = { stats, ready: api.modelsReady, rigs, api, life };
   return api;
 }
@@ -593,11 +649,18 @@ async function loadWholes(ctx: PlayCtx, life: Record<MachineId, UnitLife>, stats
   if (ctx.flags.get('blockout') === '1' || ctx.flags.get('whole') === '0') return;
   const list = ctx.manifest?.whole ?? {};
   await Promise.all(UNIT_ORDER.map(async (id) => {
-    const file = list[id]?.file;
-    if (!file) return;
+    let file = list[id]?.file;
     const L = life[id];
+    // TEEN: the teen vehicle model replaces the whole model when its file exists (a miss keeps the current one)
+    let tw: WholeModel | null = null;
+    if (TEEN) {
+      const tf = teenVehicleUrl(id.toLowerCase()).replace(/^assets\/play\//, '');
+      tw = await loadWhole(tf, id, L.mat.cel).catch(() => null);
+      if (tw) file = tf;
+    }
+    if (!file) return;
     try {
-      const w = await loadWhole(file, id, L.mat.cel);
+      const w = tw ?? await loadWhole(file, id, L.mat.cel);
       if (!w) { console.info(`machines: ${file} missing, code-built ${id}`); stats.whole[id] = 'missing'; return; }
       w.group.position.copy(L.foot);
       L.chassis.add(w.group);
@@ -612,4 +675,27 @@ async function loadWholes(ctx: PlayCtx, life: Record<MachineId, UnitLife>, stats
       stats.whole[id] = 'error';
     }
   }));
+}
+
+// ------------------------------------------------------------------------------------------------------------------
+// Round 3 teen robots (TEEN cast): the standing form's real model, one skinned mesh per machine
+// ------------------------------------------------------------------------------------------------------------------
+async function loadTeens(ctx: PlayCtx, life: Record<MachineId, UnitLife>, stats: { teen: Record<string, string>; teenTris: number }): Promise<void> {
+  if (!TEEN || ctx.flags.get('blockout') === '1' || ctx.flags.get('teen') === '0') return;
+  // one at a time: five 3-4 MB GLBs parsed at once spike memory on small machines
+  for (const id of UNIT_ORDER) {
+    const L = life[id];
+    try {
+      const r = await loadTeenRobot(id, L.mat.cel);
+      if (!r) { console.info(`machines: teen robot ${id} missing, code-built standing form`); stats.teen[id] = 'missing'; continue; }
+      r.root.visible = false;
+      L.chassis.add(r.root);
+      L.teen = r;
+      stats.teen[id] = `${r.tris} tris (mid ${r.midTris} > ${TEEN_MID} m, far ${r.farTris} > ${TEEN_FAR} m)`;
+      stats.teenTris += r.tris;
+    } catch (e) {
+      console.info(`machines: teen robot ${id} not used (${String(e)}), code-built standing form`);
+      stats.teen[id] = 'error';
+    }
+  }
 }

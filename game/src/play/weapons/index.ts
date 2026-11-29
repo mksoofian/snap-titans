@@ -46,6 +46,7 @@
  *   molten orange glow only on Ember wounds and the slag on a lodged cable.
  */
 import * as THREE from 'three';
+import { TEEN } from '../cast';
 import type { Fx } from '../../fx';
 import { Particles, STREAK, GLOW, STAR, PUFF, type Proto } from '../../fx/particles';
 import { Rings, Debris } from '../../fx/rings';
@@ -279,6 +280,8 @@ export function createWeapons(deps: WeaponsDeps): Weapons {
     P.kind = PUFF; P.drag = drag; P.grav = 0; P.bounce = -1; P.lift = lift; P.fadeIn = fadeIn; P.fadePow = 2.4; P.alpha = alpha; P.bias = 0.2; P.sizePow = 2.2; P.stretch = 0;
     setCol(P, hex, rng.range(0.9, 1.08), 0); setCol(P, hex1, 0.9, 1);
     P.life = life * rng.range(0.8, 1.2); P.size0 = s0; P.size1 = s1; P.rot = rng.range(0, 6.28); P.spin = rng.range(-0.6, 0.6); P.seed = rng.next();
+    // R17 (kid-friendly owner, TEEN): every smoke and dust puff is brief and see-through in the sunny harbour
+    if (TEEN) { P.life = Math.min(P.life * 0.55, 1.4); P.alpha = Math.min(alpha * 0.6, 0.45); P.size1 = s0 + (s1 - s0) * 0.75; }
     puffs.emit(x, y, z, vx, vy, vz);
   }
   function ring(at: THREE.Vector3, radius: number, hex: number, life: number, width: number, ground: boolean, k: number, normal?: THREE.Vector3): void {
@@ -620,7 +623,8 @@ export function createWeapons(deps: WeaponsDeps): Weapons {
   function blast(kind: WeaponKind, at: THREE.Vector3, normal: THREE.Vector3, R: number, s: number, what: WeaponHitWhat): void {
     const gy = deps.groundY(at.x, at.z);
     const onGround = at.y - gy < R * 0.6;
-    const life = 1.7 + R * 0.12;
+    // R17 (TEEN): a short fireball (about 1-1.3 s) so the fight is never hidden behind it
+    const life = TEEN ? 0.85 + R * 0.04 : 1.7 + R * 0.12;
     // fireball lobes: a hot heart, lobes thrown up and out, they rise as they cool into black smoke
     // horde owner (A3): several blasts at once must not white out the frame: each blast adds to a decaying load and
     // the flash, glow and light of the next ones are scaled down by it (fireballs keep their shape, lose glare)
@@ -642,7 +646,7 @@ export function createWeapons(deps: WeaponsDeps): Weapons {
       const sp = R * rng.range(0.5, 1.1) * (i === 0 ? 0.3 : 1);
       fbVel[j * 3] = v3.x * sp; fbVel[j * 3 + 1] = v3.y * sp + R * 0.5; fbVel[j * 3 + 2] = v3.z * sp;
       fbAge[j] = -i * 0.012; fbLife[j] = life * rng.range(0.8, 1.15);
-      fbS0[j] = R * (i === 0 ? 0.6 : rng.range(0.32, 0.5)) * (0.65 + 0.35 * kk) * fbK; fbS1[j] = fbS0[j] * rng.range(2.0, 2.6) * (1 - 0.2 * near);
+      fbS0[j] = R * (i === 0 ? 0.6 : rng.range(0.32, 0.5)) * (0.65 + 0.35 * kk) * fbK; fbS1[j] = fbS0[j] * (TEEN ? rng.range(1.35, 1.6) : rng.range(2.0, 2.6)) * (1 - 0.2 * near);
       fbSeed[j] = rng.next(); fbHeat[j] = (i === 0 ? 1.1 : rng.range(0.7, 0.95)) * (0.45 + 0.55 * kk);
     }
     // flash, glow and fire streaks
@@ -671,9 +675,11 @@ export function createWeapons(deps: WeaponsDeps): Weapons {
       ring(at, R * 1.8, 0xffe8c8, 0.35, R * 0.25, false, 2.4);
     }
     // black smoke that takes over as the fire dies
-    const sm = Math.max(2, Math.round((6 + R * 0.7) * (1 - 0.6 * near)));
+    const sm = Math.max(2, Math.round((6 + R * 0.7) * (1 - 0.6 * near) * (TEEN ? 0.5 : 1)));
     for (let i = 0; i < sm; i++) {
       coneDir(UP, 0.7, v3);
+      // R17 (TEEN): a light grey wisp that rises fast and is gone in about a second, not a black cloud
+      if (TEEN) { puff(at.x + v3.x * R * 0.4, Math.max(gy + R * 0.3, at.y) + v3.y * R * 0.3, at.z + v3.z * R * 0.4, v3.x * R * 0.3, R * rng.range(0.9, 1.4), v3.z * R * 0.3, R * 0.4 * smK, R * rng.range(0.8, 1.0) * smK, 0xdedcd8, 2.0, 2.4, 1.4, 0.08, 0.7 * smA, 0xf2f1ee); continue; }
       puff(at.x + v3.x * R * 0.4, Math.max(gy + R * 0.3, at.y) + v3.y * R * 0.3, at.z + v3.z * R * 0.4, v3.x * R * 0.35, R * rng.range(0.25, 0.6), v3.z * R * 0.35, R * 0.5 * smK, R * rng.range(1.2, 1.7) * smK, C.smokeBlack, (4.5 + R * 0.15) * (1 - 0.35 * near), 1.6, 1.0, 0.16, 0.95 * smA, 0x34323a);
     }
     shake(WEAPON_SPECS[kind].shake, at);

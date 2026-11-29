@@ -1,0 +1,65 @@
+{
+ "id": "kitsune",
+ "file": "kitsune-vehicle.glb",
+ "units": "metres",
+ "axes": "glTF: +z forward (the machine faces +z), +y up, +x = the machine's LEFT (same as <id>-whole.glb)",
+ "origin": "ground (lowest vertex y = 0) under the centre of the XZ bounding box",
+ "scale_from_tripo": 7.6215,
+ "yaw_deg_from_tripo": -90,
+ "prep_tris": 399343,
+ "bake": {
+  "method": "Cycles EMIT, selected (pre-simplified 400k Tripo mesh, original UVs + texture) to active, reach 1: cage 0.03 m / ray 0.08 m, reach 2 where 1 missed: cage 0.15 m / ray 0.45 m; misses and gutters filled from neighbouring texels (16 px dilation + push-pull)",
+  "texels_hit_near": 1858567,
+  "texels_hit_far_only": 30628,
+  "atlas_used_frac": 0.45
+ },
+ "parts": {
+  "kitsune_vehicle": {
+   "tris": 21976,
+   "pivot_gl": [
+    0,
+    0,
+    0
+   ]
+  }
+ },
+ "bytes": 1998728,
+ "material": {
+  "name": "kitsune_vehicle",
+  "atlas_px": 2048,
+  "format": "JPEG q86",
+  "roughness": 0.6,
+  "metalness": 0.0
+ },
+ "triangles": 21976,
+ "bounds_min_gl": [
+  -1.554,
+  0.0,
+  -3.757
+ ],
+ "bounds_max_gl": [
+  1.554,
+  3.901,
+  3.757
+ ],
+ "size_m": [
+  3.108,
+  3.901,
+  7.515
+ ],
+ "forward_axis": "+Z",
+ "military_whole": {
+  "file": "kitsune-whole.glb",
+  "size_m": [
+   4.229,
+   4.376,
+   7.478
+  ],
+  "tris": 20653,
+  "bytes": 1664964
+ },
+ "meshes": [
+  "kitsune_vehicle"
+ ],
+ "review_sheet": ".work/round3/vehicles/kitsune-sheet.png (row 1: source picture, full-detail reference; rows 2-3: the exported GLB)"
+}

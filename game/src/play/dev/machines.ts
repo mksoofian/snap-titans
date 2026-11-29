@@ -4,6 +4,9 @@
  *   ?view=row (default)   the five vehicles side by side          ?view=one&id=KITSUNE   one vehicle close
  *   ?view=parts&id=...    that machine's modules laid out apart, with wireframe piece boxes (the R2 fit check)
  *   ?cam=threeq|side|front|top   ?t=<s> drive time (wheels, rotor)   ?speed=<m/s>   ?alt=<m> Phoenix height   ?blockout=1
+ * Teen robots (TEEN cast, the default): ?form=stand shows each machine's teen robot (with melee=<u>, alt=<u>,
+ * walk=<rad>); window.__teen.pose({id, melee|alt|walk}) re-poses, __teen.clash(id) runs the self-intersection check
+ * over idle, a walk cycle, the alternate attack and the melee (pairs whose crossings grew over the bind pose).
  * window.__fit: per module key the largest distance any vertex lies outside its piece box (rule: <= 0.10 m; the
  * Kitsune rack is checked against its own tail boxes). window.__ready once built and the real models are in.
  */
@@ -12,8 +15,9 @@ import { EventBus } from '../events';
 import { createMachines } from '../machines';
 import { UNIT_ORDER, type MachineId, type PlayCtx } from '../types';
 import { pieceBoxes } from '../../sandbox/measure';
+import { grown, pairCounts } from './teenclash';
 
-declare global { interface Window { __ready: boolean; __fit: Record<string, number>; __shot: (o: { cam?: string; id?: string }) => void } }
+declare global { interface Window { __ready: boolean; __fit: Record<string, number>; __shot: (o: { cam?: string; id?: string; cams?: string[]; d?: number; tgt?: number[] }) => void } }
 window.__ready = false;
 const q = new URLSearchParams(location.search);
 const W = Number(q.get('w') ?? 960), H = Number(q.get('h') ?? 540);
@@ -60,7 +64,7 @@ async function boot(): Promise<void> {
   if (stand && (q.get('melee') || q.get('walk') || q.get('alt'))) {
     for (const id of UNIT_ORDER) {
       if (q.get('melee')) machines.formAnim!(id, 0, 0, 0, Number(q.get('melee')), 0);
-      else if (q.get('alt')) machines.formAnim!(id, 0, 0, 2, Number(q.get('alt')), 0);
+      else if (q.get('alt')) { machines.formAnim!(id, 0, 0, 2, Number(q.get('alt')), 0); for (let i = 0; i < 10; i++) machines.update(1 / 60, 0); }
       else machines.formAnim!(id, Number(q.get('walk')), 1, -1, 0, 0);
     }
     machines.update(1 / 60, 0);
@@ -127,19 +131,77 @@ async function boot(): Promise<void> {
   const bad = Object.entries(fit).filter(([, d]) => d > 0.1);
   const st = (window as unknown as { __machines: { stats: { tris: number; meshes: number; glb: Record<string, string>; whole: Record<string, string>; wholeTris: number } } }).__machines.stats;
   info.textContent = `tris ${st.tris}  meshes ${st.meshes}  glb ${JSON.stringify(st.glb)}\nwhole (R4, ?whole=0 hides) ${st.wholeTris} tris ${JSON.stringify(st.whole)}\nfit > 0.10 m: ${bad.length ? bad.map(([k, d]) => `${k} ${d}`).join(', ') : 'none'}`;
-  const shot = (o: { cam?: string; id?: string }): void => {
+  const shot = (o: { cam?: string; id?: string; cams?: string[]; d?: number; tgt?: number[] }): void => {
+    if (o.cams) { // several views side by side (teen robot stills: front / side / back in one picture)
+      const n = o.cams.length, w = Math.floor(W / n);
+      renderer.setScissorTest(true);
+      camera.aspect = w / H; camera.updateProjectionMatrix();
+      o.cams.forEach((c, i) => { renderer.setViewport(i * w, 0, w, H); renderer.setScissor(i * w, 0, w, H); shot({ cam: c, id: o.id, d: o.d, tgt: o.tgt }); });
+      renderer.setScissorTest(false); renderer.setViewport(0, 0, W, H); camera.aspect = W / H; camera.updateProjectionMatrix();
+      return;
+    }
     const cam = o.cam ?? q.get('cam') ?? 'threeq';
     const id = (o.id ?? only) as MachineId;
     if (view === 'one') for (const u of UNIT_ORDER) machines.units[u].root.visible = u === id;
     const tgt = view === 'row' ? new THREE.Vector3(3, stand ? 5 : 3, 0) : view === 'parts' ? new THREE.Vector3(4, 1.5, 0) : machines.units[id].root.position.clone().add(new THREE.Vector3(0, stand ? 5.5 : 2.5, 0));
-    const d = view === 'row' ? 66 : view === 'parts' ? 30 : stand ? 25 : 17;
-    const dir = cam === 'side' ? new THREE.Vector3(1, 0.15, 0) : cam === 'front' ? new THREE.Vector3(0, 0.2, 1) : cam === 'top' ? new THREE.Vector3(0.01, 1, 0.2) : cam === 'back' ? new THREE.Vector3(-0.7, 0.45, -0.8) : new THREE.Vector3(0.75, 0.42, 0.85);
+    if (o.tgt) tgt.set(o.tgt[0], o.tgt[1], o.tgt[2]);
+    const d = o.d ?? (view === 'row' ? 66 : view === 'parts' ? 30 : stand ? 25 : 17);
+    const dir = cam === 'side' ? new THREE.Vector3(1, 0.15, 0) : cam === 'sideR' ? new THREE.Vector3(-1, 0.15, 0) : cam === 'backflat' ? new THREE.Vector3(0, 0.15, -1) : cam === 'front' ? new THREE.Vector3(0, 0.2, 1) : cam === 'top' ? new THREE.Vector3(0.01, 1, 0.2) : cam === 'back' ? new THREE.Vector3(-0.7, 0.45, -0.8) : cam === 'frontR' ? new THREE.Vector3(-0.8, 0.3, 0.6) : cam === 'top' ? new THREE.Vector3(0.01, 1, 0.2) : cam === 'topR' ? new THREE.Vector3(-0.5, 1, 0.3) : new THREE.Vector3(0.75, 0.42, 0.85);
     if (view === 'parts') dir.set(0.25, 0.55, 1);
     camera.position.copy(tgt).addScaledVector(dir.normalize(), d);
     camera.lookAt(tgt);
     renderer.render(scene, camera);
   };
   window.__shot = shot;
+  // ---- teen robots (dev): pose and self-intersection checks
+  type Life = { teen: { mesh: THREE.SkinnedMesh; root: THREE.Group; last: Record<string, number>; tris: number } | null; teenOn: boolean };
+  const life = (window as unknown as { __machines: { life: Record<MachineId, Life> } }).__machines.life;
+  const poseOne = (id: MachineId, o: { melee?: number; alt?: number; walk?: number }): void => {
+    if (o.melee !== undefined) machines.formAnim!(id, 0, 0, 0, o.melee, 0);
+    else if (o.alt !== undefined) { machines.formAnim!(id, 0, 0, 2, o.alt, 0); for (let i = 0; i < 10; i++) machines.update(1 / 60, 0); } // the alt pose eases in
+    else if (o.walk !== undefined) machines.formAnim!(id, o.walk, 1, -1, 0, 0);
+    else machines.formAnim!(id, 0, 0, -1, 0, 0);
+    machines.update(1 / 60, 0);
+  };
+  (window as unknown as { __teen: unknown }).__teen = {
+    life,
+    pose(o: { id?: MachineId; melee?: number; alt?: number; walk?: number }) { poseOne((o.id ?? only) as MachineId, o); shot({}); return life[(o.id ?? only) as MachineId].teen?.last; },
+    size(id: MachineId) { const L = life[id]; if (!L.teen) return null; const b = new THREE.Box3().setFromObject(L.teen.mesh, true); return { min: b.min.toArray(), max: b.max.toArray() }; },
+    /** several panels side by side, each its own pose and camera: [{cam, melee|alt|walk}] (stills) */
+    panels(id: MachineId, list: { cam: string; melee?: number; alt?: number; walk?: number }[], d = 27) {
+      const n = list.length, w = Math.floor(W / n);
+      for (const u of UNIT_ORDER) machines.units[u].root.visible = u === id;
+      renderer.setScissorTest(true);
+      camera.aspect = w / H; camera.updateProjectionMatrix();
+      list.forEach((o, i) => { poseOne(id, o); renderer.setViewport(i * w, 0, w, H); renderer.setScissor(i * w, 0, w, H); shot({ cam: o.cam, id, d }); });
+      renderer.setScissorTest(false); renderer.setViewport(0, 0, W, H); camera.aspect = W / H; camera.updateProjectionMatrix();
+    },
+    /** crossing counts for the pairs whose names contain `has` in the current pose, with dev channels `over` */
+    counts(id: MachineId, over: Record<string, number>, has = '') {
+      const R = life[id].teen as unknown as { mesh: THREE.SkinnedMesh; over: Record<string, number> } | null; if (!R) return null;
+      for (const k in R.over) delete R.over[k];
+      Object.assign(R.over, over); poseOne(id, {});
+      const c = pairCounts(R.mesh, (a, b) => !has || (a + '|' + b).includes(has));
+      for (const k in R.over) delete R.over[k];
+      return c;
+    },
+    clash(id: MachineId, step = 0.04) {
+      const R = life[id].teen; if (!R) return 'no teen robot';
+      const sk = R.mesh.skeleton;
+      const holder = { p: R.mesh.position.clone(), r: R.mesh.rotation.clone() };
+      sk.pose(); R.mesh.position.set(0, 0, 0); R.mesh.rotation.set(0, 0, 0);
+      const rest = pairCounts(R.mesh);
+      R.mesh.position.copy(holder.p); R.mesh.rotation.copy(holder.r);
+      const out: Record<string, Record<string, [number, number]>> = {};
+      const run = (name: string, o: { melee?: number; alt?: number; walk?: number }): void => { poseOne(id, o); const g = grown(pairCounts(R.mesh), rest); if (Object.keys(g).length) out[name] = g; };
+      run('idle', {});
+      for (let k = 0; k < 8; k++) run(`walk${k}`, { walk: k * Math.PI / 4 });
+      for (let u = 0.04; u < 1; u += 0.08) run(`alt${u.toFixed(2)}`, { alt: u });
+      for (let u = 0; u <= 1.0001; u += step) run(`melee${u.toFixed(2)}`, { melee: u });
+      poseOne(id, {});
+      return { restPairs: Object.keys(rest).length, bad: out };
+    },
+  };
   shot({});
   window.__ready = true;
 }

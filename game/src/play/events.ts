@@ -147,6 +147,13 @@ export interface PlayEvents {
   'chimera.guard': { on: boolean; at: THREE.Vector3 };
   /** the weapon row: the selected slot changed */
   'chimera.weapon': { slot: number; id: string };
+  // ---- R16 transformation cutscene (cutscene owner 29 Nov, TEEN cast). The world stands still while it plays ----
+  /** a frozen-world cutscene starts: kind 'chimera' (the five combine) or 'titan' (CHIMERA becomes the Grand Titan) */
+  'cut.start': { kind: string; at: THREE.Vector3 };
+  /** the finished giant's hero pose (name card time) */
+  'cut.hero': { kind: string; at: THREE.Vector3 };
+  /** the cutscene is over (skipped = a press cut it short); the world runs again */
+  'cut.end': { kind: string; skipped: boolean; seconds: number };
 }
 export type PlayEventName = keyof PlayEvents;
 type Handler<K extends PlayEventName> = (e: PlayEvents[K]) => void;
