@@ -4,7 +4,8 @@
  *
  *  - Toggle: C on the keyboard, the pad's View / Back / Select button (standard index 8: free in every layout; R3 stays
  *    lock-on), or the small eye button on the kid HUD. Remembered in localStorage `snap-titans.view` ('fp' | 'tp');
- *    URL `view=fp` / `view=tp` forces it (stills). `cast=mil` never uses it.
+ *    URL `view=fp` / `view=tp` forces it (stills). R22: `cast=mil` uses it for its five standing forms (MIL_SPEC,
+ *    machines.cockpit on the code-built head; C toggles it while standing, the chase distance otherwise; stored apart).
  *  - Who: a STANDING teen robot (settled, not mid-change), CHIMERA and the Grand Titan. Vehicles always use the chase
  *    camera; standing up blends back into first person (0.3 s), driving off blends out.
  *  - Where: the eye point of the form (robots: `machines.cockpit`, the teen robot's head; CHIMERA: the fox head's eyes in
@@ -30,7 +31,8 @@ import type { MachineId, PlayCtx } from '../types';
 import { CF_INFO } from '../game/chimerafight';
 
 export type FpKind = MachineId | 'CHIMERA' | 'TITAN';
-const STORE = 'snap-titans.view';
+/** R22 (cast=mil): the military cast remembers its own choice (it starts over the shoulder) */
+const STORE = TEEN ? 'snap-titans.view' : 'snap-titans.view.mil';
 const COL: Record<FpKind, string> = { KITSUNE: '#4f86ff', BEHEMOTH: '#ff4561', LADON: '#2fd08f', PHOENIX: '#ffc928', ASPIDOCHELONE: '#a77bff', CHIMERA: '#36d6ff', TITAN: '#ff9f1c' };
 /** the eye pushed forward of the head's pivot along the view (m; min, max), the stride-bob cap (m), the fov (deg) */
 /** up: the eye raised over the head's eye point (m); back / lift: the short pull-out for full-body moves (m) */
@@ -42,6 +44,16 @@ const SPEC: Record<FpKind, { fMin: number; fMax: number; bob: number; fov: numbe
   ASPIDOCHELONE: { fMin: 0.6, fMax: 1.8, bob: 0.1, fov: 72, near: 0.25, up: 0.6, back: 10, lift: 3, dev: 1.4 },
   CHIMERA: { fMin: 0, fMax: 0, bob: 0.2, fov: 74, near: 0.4, up: 0, back: 30, lift: 9, dev: 9 },
   TITAN: { fMin: 1.2, fMax: 6, bob: 0.35, fov: 74, near: 0.5, up: 0, back: 20, lift: 6, dev: 2.5 },
+};
+/** R22 (cast=mil): the military standing forms (code-built, no elbows): the eye follows the head forward further (lunges
+ *  and leans keep the fists in frame instead of pulling out), a pull-out only for spins / flips past `dev`; the shell's
+ *  head sits far forward of its body */
+const MIL_SPEC: Partial<Record<FpKind, (typeof SPEC)[FpKind]>> = {
+  KITSUNE: { fMin: -1.2, fMax: 4.5, bob: 0.12, fov: 80, near: 0.2, up: 0, back: 9, lift: 3, dev: 3.5 },
+  BEHEMOTH: { fMin: 0.6, fMax: 5, bob: 0.12, fov: 74, near: 0.2, up: 0.5, back: 10, lift: 3, dev: 3.5 },
+  LADON: { fMin: 0.5, fMax: 4.5, bob: 0.12, fov: 74, near: 0.2, up: 0.4, back: 10, lift: 3, dev: 3.5 },
+  PHOENIX: { fMin: 0.5, fMax: 4.5, bob: 0.12, fov: 74, near: 0.2, up: 0.3, back: 8, lift: 3, dev: 2.0 },
+  ASPIDOCHELONE: { fMin: 1, fMax: 10, bob: 0.12, fov: 74, near: 0.2, up: 0.8, back: 11, lift: 4, dev: 2.5 },
 };
 /** CHIMERA's eye in the beast frame (teen model, TEEN_PTS eyes (-0.43, 10.75, 7.25)): a little forward of the eyes */
 const CHIM_EYE = new THREE.Vector3(-0.43, 10.9, 8.2);
@@ -67,7 +79,7 @@ function readWant(flags: Map<string, string> | URLSearchParams | { get(k: string
 /** tests: window.__fp (want, k, ok, kind, toggles) */
 (globalThis as unknown as { __fp?: typeof FP }).__fp = FP;
 export function toggleFp(): void {
-  if (!TEEN) return;
+  // R22: both casts (cast=mil: the game decides C = first person while standing, else the chase distance)
   FP.want = !FP.want; FP.toggles++;
   try { localStorage.setItem(STORE, FP.want ? 'fp' : 'tp'); } catch { /* private window: not remembered */ }
 }
@@ -83,15 +95,14 @@ export class FpView {
   private near0 = 0.5;
 
   constructor(private ctx: PlayCtx) {
-    FP.want = TEEN && readWant(ctx.flags as never);
+    FP.want = readWant(ctx.flags as never); // R22: cast=mil too (its own stored choice; default over the shoulder)
     this.near0 = ctx.camera.near;
   }
 
   /** per tick, before the camera: the toggle (C / pad View / the HUD button) */
   input(): void {
-    if (!TEEN) return;
     const inp = this.ctx.input;
-    let hit = inp.hit('c');
+    let hit = TEEN && inp.hit('c'); // R22 (cast=mil): C is read by game/index.ts (first person while standing, else distance)
     let pads: (Gamepad | null)[] | null = null;
     try { pads = typeof navigator !== 'undefined' && navigator.getGamepads ? (navigator.getGamepads() as (Gamepad | null)[]) : null; } catch { pads = null; }
     let dn = false;
@@ -103,9 +114,9 @@ export class FpView {
 
   /** the eye point and the view for what the chase camera follows; false = no first person for it now */
   pose(kind: FpKind, target: THREE.Object3D, yaw: number, pitch: number, dt: number, P: THREE.Vector3, Lk: THREE.Vector3, standK: number): number {
-    const ctx = this.ctx, S = SPEC[kind];
-    let ok = TEEN && FP.want;
+    const ctx = this.ctx, S = (!TEEN && MIL_SPEC[kind]) || SPEC[kind];
     const mech = kind !== 'CHIMERA' && kind !== 'TITAN';
+    let ok = FP.want && (TEEN || mech); // R22 (cast=mil): the five standing forms only
     if (ok && mech) {
       const id = kind as MachineId, m = ctx.machines;
       ok = !!m.cockpit && standK > 0.9 && (m.formK?.(id) ?? 0) >= 0.999 && (m.formBusy?.(id) ?? 0) <= 0 && !!m.cockpit(id, this.eye, this.dir);

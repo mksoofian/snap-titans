@@ -108,26 +108,53 @@ function robotBot(ctx: PlayCtx, game: GameLike, u: { root: THREE.Object3D; yaw: 
 }
 function standingBot(ctx: PlayCtx, game: GameLike, u: { root: THREE.Object3D; yaw: number; muzzle(o: THREE.Vector3): THREE.Vector3 }, _dt: number): boolean {
   if (TEEN) return robotBot(ctx, game, u);
-  const ember = ctx.ember, m = ctx.machines, F = INFO.forms[game.active];
+  return milBrawlBot(ctx, game, u);
+}
+/** R22 / R23 (cast=mil): the bot brawls in standing form some of the time: it stands up for an opening (core open,
+ *  staggered, toppled, hooked) and, every other 30 s of game time, whenever a Ridgeback is up within 55 m. Standing: walk
+ *  to its flank and mash the LIGHT chain in reach (a press every 0.12 s), the HEAVY after every second chain, the
+ *  SIGNATURE on its refill, DASH in from 18-40 m then the dash attack, BLOCK (or dash out) a slam / sweep wind-up close
+ *  by; out of reach the main button is the gun. Back to the vehicle when it burrows or moves past 75 m. */
+let brawlTapT = -9, brawlChains = 0, brawlLastStep = 0;
+function milBrawlBot(ctx: PlayCtx, game: GameLike, u: { root: THREE.Object3D; yaw: number; muzzle(o: THREE.Vector3): THREE.Vector3 }): boolean {
+  const ember = ctx.ember, m = ctx.machines, F = INFO.forms[game.active], B = INFO.brawl;
   if (!m.formK || !F) return false;
-  const p = u.root.position;
+  const p = u.root.position, t = game.time;
   const d = Math.hypot(ember.pos.x - p.x, ember.pos.z - p.z);
   const open = ember.coreOpen > 0 || (ember.staggered ?? 0) > 0 || (ember.toppled ?? 0) > 0 || (INFO.tow.on && INFO.tow.tension > 0.22);
-  const slamNear = (ember.state === 'slam' || ember.windup === 'slam') && d < 32;
-  const want = ember.exposed && ember.state !== 'dead' && !slamNear && (F.stand ? d < 70 : open && d < 48);
-  const t = game.time;
-  if (want !== F.stand && t - formTapT > 2 && F.melee < 0) { ctx.input.tap('v'); formTapT = t; }
+  const window = Math.floor(t / 30) % 2 === 0;
+  const up = ember.exposed && ember.state !== 'dead';
+  const want = up && (F.stand ? d < 75 : (open || window) && d < 55);
+  if (want !== F.stand && t - formTapT > 2 && F.melee < 0 && !B.move) { ctx.input.tap('v'); formTapT = t; }
   if (!F.stand && m.formK(game.active) <= 0) return false;
-  // walk to its flank, a few metres off
+  if (m.formK(game.active) < 1) return true;
+  const wu = ember.windup ?? '', left = ember.windLeft ?? 9;
+  const danger = up && (wu === 'slam' || wu === 'sweep') && left < 0.55 && d < 34;
+  // its flank, close
   const fx = Math.sin(ember.yaw), fz = Math.cos(ember.yaw);
   const along = Math.max(-10, Math.min(10, (p.x - ember.pos.x) * fx + (p.z - ember.pos.z) * fz));
   const side = ((p.x - ember.pos.x) * fz - (p.z - ember.pos.z) * fx) >= 0 ? 1 : -1;
-  goal.set(ember.pos.x + fx * along + fz * side * 10, 0, ember.pos.z + fz * along - fx * side * 10);
-  if (slamNear) goal.set(p.x + (p.x - ember.pos.x), 0, p.z + (p.z - ember.pos.z));
-  steer(p, u.yaw, goal, 3);
+  goal.set(ember.pos.x + fx * along + fz * side * 10.5, 0, ember.pos.z + fz * along - fx * side * 10.5);
   ember.aimPoint(v1); u.muzzle(v2); aimAt(ctx, v1, 900, v2);
-  if (d < 18 && F.cd <= 0 && F.melee < 0 && m.formK(game.active) >= 1) ctx.input.tap('k');
-  else keys.j = d >= 18 && !!ctx.aim && ctx.aim.hit !== 'ground' && ctx.aim.hit !== 'nothing';
+  if (danger) {
+    // block it (alternating with a dash out, so both get used)
+    if (Math.floor(t / 7) % 2 === 0 || INFO.mob.dashCd > 0) keys.shift = true;
+    else { goal.set(p.x + (p.x - ember.pos.x), 0, p.z + (p.z - ember.pos.z)); steer(p, u.yaw, goal, 0); if (t - dashTapT > 0.6) { ctx.input.tap('x'); dashTapT = t; } }
+    return true;
+  }
+  const gd = steer(p, u.yaw, goal, 2.5);
+  void gd;
+  if (B.mode === 'fists') {
+    if (B.step === 3 && brawlLastStep !== 3) brawlChains++;
+    brawlLastStep = B.step;
+    if (B.sigCd <= 0 && !B.move && brawlChains >= 1) { ctx.input.tap('f'); brawlChains = 0; }
+    else if (B.kind === 'light' && B.step === 3 && brawlChains % 2 === 1) ctx.input.tap('k'); // HEAVY off the third hit
+    else if (t - brawlTapT >= 0.12) { brawlTapT = t; ctx.input.tap('j'); }
+  } else {
+    if (d > 18 && d < 30 && INFO.mob.dashCd <= 0 && t - dashTapT > 1.5) { ctx.input.tap('x'); dashTapT = t; }
+    else if (INFO.mob.dashCd > 0.5 && t - dashTapT < 0.4) ctx.input.tap('j'); // the dash attack if it got in reach
+    keys.j = d >= 26 && !!ctx.aim && ctx.aim.hit !== 'ground' && ctx.aim.hit !== 'nothing';
+  }
   return true;
 }
 /** R17 (TEEN): CHIMERA has FIRE, POWER (charge and smash) and GUARD: walk at the focus, fire at it, charge it from

@@ -1082,3 +1082,91 @@ is POWER while ROTOR BLADES is picked ("WEAPON changes your power"). The bot (`g
   goal and core moving all the way (`.work/round5/integrate/repro-300.txt`); CHIMERA root to the monster's spine at least
   14.2 m (sampled every 0.5 s). Still `stills/repro-chim-mid2.png`: the teen model clawing the monster. Regression: cold
   teen bot 600 s wave 11, 27 kills, no console errors; `cast=mil` bot identical to the run before the fix.
+
+## Standing-form brawling and first person, military (R22, R23) (brawl owner, 30 Nov; `cast=mil` only, the teen cast untouched by this section)
+Ruling: play-round2.md R22 (hand to hand first; first person) and R23 (nobody plays alike), for the five military STANDING
+FORMS (CHIMERA and TITAN are other pieces). Code: `src/play/game/milbrawl.ts` (the controller; built only when `!TEEN`,
+`brawl` in game/index.ts), `src/play/machines/milstyles.ts` (every number and key track per machine, the first-person eye
+`MIL_EYE`, the guard stance). Reused from the teen robot fighting: the `Move` / `Hit` model of `machines/styles.ts` (hits
+at u, chainAt buffering, lunge assist, fwd drives, hops, Phoenix's dive, invulnerable windows, armour), its melee contact
+through the weapons module's `claw` (and `crusher` for the clamps), its stagger gap per monster, and its key-track idea
+(driven here through `machines.robotAnim` onto the military rig's Pose channels: `formAnim` kind 3, machines/index.ts
+`poseForm`); the teen first-person view `fxcam/fpview.ts` (now also for `cast=mil`, `MIL_SPEC`). The military mobility
+(R19 mil: faces the sight, strafes, its dash) is unchanged.
+- Keys, standing (both layouts on the start / pause sheet, `ui/prompts.ts`):
+  | slot | keys + mouse | pad | what |
+  | --- | --- | --- | --- |
+  | LIGHT | left button (J) | RT | a body in reach (in front, within the first light hit's reach + lunge + 4 m): the 3-hit chain, mash or hold; out of reach the same button fires the standing form's gun (Phoenix: hold to charge the lance) |
+  | HEAVY | right button (K) | LT | the heavy; pressed during a light hit it comes off that hit |
+  | SIGNATURE | F | X | the launcher or grab, on its own refill |
+  | BLOCK | Shift (hold) | B | front arc, damage x k; raised within `perfect` s before the hit = no damage (Aspidochelone: and a counter bash); walks at 35 % |
+  | DASH | X (or Space + a direction) | D-pad down | the R19 dash; LIGHT during it or within 0.3 s after = the DASH ATTACK; a DASH cancels a move's recovery |
+  | VIEW | C | View / Back (button 8) | first person on / off while standing (C still steps the chase distance in a vehicle); remembered in localStorage `snap-titans.view.mil`; URL `view=fp` / `view=tp` |
+  The old R13 single melee on special (`MELEE[id]` hits) is no longer used in `cast=mil`; its guns (`MELEE[id].alt`) stay.
+- Moves (dmg = raw hit damage; reach = from the chest to the Ember's body surface; s = whole move; chain = seconds per
+  3-hit set when held, chaining at each chainAt; dps = chain damage / chain time):
+  | machine | LIGHT chain (dmg, s, chainAt) | chain s / dmg / dps, reach | HEAVY | SIGNATURE (refill) | DASH ATTACK | BLOCK arc, k, perfect | gun dps (all hit) |
+  | --- | --- | --- | --- | --- | --- | --- | --- |
+  | Kitsune (fast kicks, tail flicks) | claw jab 16 (0.24, 0.45), snap kick 16 (0.26, 0.45), flying kick 26 + stagger 0.6 (0.42, hop 7) | 0.65 s / 58 / 90, 11-12 m | axe kick 46, stagger 1.0 (0.62 s) | tail flick: the nine tails flick over the shoulders, 30 + knock-down (toss 7 m) (0.75 s, 5 s) | dash kick 30 (24 m/s, invulnerable) | 70 deg, x0.35, 0.2 s | tail shot 35 |
+  | Behemoth (slow grabs, headbutt, blade slam) | hook R 34 (0.5, 0.7), hook L 34 (0.5, 0.7), headbutt 56 + stagger 0.8 (0.7, armour) | 1.4 s / 124 / 89, 11 m | blade slam 90 + shockwave r 14 (24), stagger 1.4 (1.1 s, armour) | grab + slam: clamp 20 (pin 1.2) then slam 70 + knock-down (1.6 s, 7 s, armour) | shoulder barge 36, shove 6 m | 80 deg, x0.25, 0.2 s | fist shotgun 47 (pellets 7 -> 3 in `cast=mil`, was 110) |
+  | Ladon (hook whips, throws) | hook whip 20 (0.4, 0.55), boom jab 22 (0.42, 0.55), backhand whip 30 + shove 3 (0.55, 0.6) | 1.0 s / 72 / 72, 15-17 m | boom smash 56, stagger 1.0 (0.85 s, reach 16) | grab + throw: clamp 22 (pin 1.0) then throw 50 + knock-down (toss 12 m) (1.4 s, 6 s, reach 16-18) | hook lunge 30 (reach 14) | 70 deg, x0.3, 0.2 s | thrown block 18 |
+  | Phoenix (aerial dives, rotor slashes) | rotor slash R 18 (0.3, 0.5), rotor slash L 18 (0.3, 0.5), spin slash 28 all round (0.45, 0.6) | 0.75 s / 64 / 85, 12-13 m | dive kick: jump, dive at the body, 48 + ring r 9 (12), stagger 0.8 (0.85 s); LIGHT in the air = air dive 40 | rising rotor: a spinning jump, 20 + 28 all round + knock-down (0.9 s, 5 s, invulnerable) | strafe slash 28 | 80 deg, x0.35, 0.2 s | lance 36 (charged) |
+  | Aspidochelone (shield bashes, shell spin) | shell bash L 26 (0.42, 0.6), shell bash R 26 (0.42, 0.6), head ram 38 + stagger 0.6 (0.55, 0.6) | 1.05 s / 90 / 85, 11-12 m | shell spin: two turns, 30 + 40 all round, shove 5, stagger 1.0 (1.1 s, invulnerable 0.15-0.8) | shell slam: rears up, crashes down, 60 + ring r 12 (20) + knock-down (1.3 s, 6 s, armour) | shell slide 34, shove 5 (invulnerable) | 100 deg, x0.1, 0.35 s + counter bash 40, stagger 1.2 | mines 17 |
+  Lunges stop 4.5 m from the body (teen: 3.2). Reactions on the Ember: a flinch on every hit (0.35 + dmg / 40), the head
+  knocked by bashes / headbutts / hooks, plates levered by kicks / slams / dives, a stagger (`stun`; then 3.5 s before the
+  next brawl stagger on that monster: it is opened, not locked; a stagger opens the core as before), a knock-down (`toss`:
+  a short arc, lands toppled 1.4 s; its own 7 s gap per monster), shoves (`tow`). Armoured moves take hits x0.5;
+  invulnerable windows take none.
+- First person (R22): the existing view (`fxcam/fpview.ts`) for the five military standing forms; over the shoulder stays
+  the default. The eye comes from `machines.cockpit` on the code-built head mesh (`MIL_EYE` in the chassis frame), the
+  head pieces are hidden while the camera is in them (`cockpitHide`: the head detail mesh and head-role modules). While
+  first person is on and nothing plays, the machine holds a guard stance (`fpGuard`: fists up in the lower frame).
+  POLISHED ON KITSUNE: its eye sits above the head over the shoulder line (at the head's own eyes the forearms and
+  pauldrons filled the frame as blue slabs 1-2 m from the lens; behind the shoulders the nine tails stood in front of the
+  lens), FOV 80 deg, the eye follows lunges and leans (fMax 4.5 m, pull-out only past 3.5 m). The other four use the
+  same code with first guesses for the eye (not looked at in first person).
+- HUD (`ui/index.ts`, 8 key slots standing): the main button says what a press does now (`JAB + KICKS 1/3` in reach, `out
+  of reach: tail sniper` outside), HEAVY / SIGNATURE (with its refill) / BLOCK / DASH (+ the dash attack's name) / VIEW /
+  VEHICLE / SWITCH, each with this machine's own words (`MilStyle.btn`). Taught once in wave 1: the set the first time a
+  body is in reach standing, the block on the first slam / sweep wind-up close by, first person after six moves.
+- Bot (`game/bot.ts milBrawlBot`): stands up for an opening and, every other 30 s of game time, whenever a Ridgeback is up
+  within 55 m; mashes LIGHT in reach (a press every 0.12 s), HEAVY off every second chain's third hit, SIGNATURE on its
+  refill, DASH in from 18-30 m then the dash attack, BLOCK (or dash out, alternating every 7 s) a wind-up close by; the gun
+  out of reach. AI squad (`aiStand`): in reach of the body it chains the light set, the heavy every other set, the
+  signature every third attack; Aspidochelone and Behemoth block a wind-up close by.
+- Start gate (R22 brief, step 5): `cast=mil` now waits for the models like the teen cast: play starts and the call is
+  accepted only once `machines.modelsReady` (machines + CHIMERA's model) has settled (`INFO.loading`; the start card reads
+  "Loading..."). Tests that loop `__play.advance` synchronously must `await __play.ctx.machines.modelsReady` first.
+- Tests: `__gameInfo.brawl` {mode ('fists' | 'gun'), move, kind, step, sigCd, sigMax, block, btn, moves, lights, chains,
+  heavies, sigs, dashAtks, airs, counters, hits, whiffs, whiffD (last 40 whiffs' nearest body m), flinches, staggers,
+  knockdowns, blocks, blocked, perfect, slipped, dmgMelee, dmgGun (raw, standing machines), player {moves, hits, dmgMelee,
+  dmgGun, by (per kind), fpTime, standTime}, by[id] {...}}; `window.__brawl` {S, MIL_STYLES, api}; `__fp` (shared with
+  the teen view). Scripts in `.work/round2/brawl/`: `bot_mil.js` (300 s bot), `setup.js` + `func.js` (every machine's
+  set as the player), `stills.sh` (stills in `stills/`).
+- Measured 30 Nov (headless 960x540, `manual=1`, no console errors in any run):
+  - Cold `cast=mil` bot, 300 s of loop (`bot-mil-final.txt`, final code): CHIMERA 58.0 s, first kill 69.2 s, wave 5, 9
+    kills, 2 splits. Brawl: 92 moves (72 light, 24 full chains, 14 heavy, 5 signature, 1 dash attack), 87 hits, 7 whiffs,
+    3 staggers, 2 knock-downs, 0 blocks this run; raw damage from standing machines melee 1738 : gun 260 (player 1296 :
+    143, 90 %); the player stood 31 s (CHIMERA is called at about 42 s). Peak 208 draw calls / 564k triangles (shadow
+    pass included; standing: 208 / 524k).
+  - `nochimera=1` bot, 258 s (`bot-mil-nochimera.txt`, before the knock-down got its own gap): the player stood 210 s: 506 moves (393 light, 71 heavy, 33
+    signature, 9 dash attacks), 444 hits / 62 whiffs, 24 staggers, 8 knock-downs, 21 blocks (6 perfect); melee 9300 :
+    gun 1079 (90 % hand to hand); wave 2, 1 kill (the squad alone rarely opens the core). Peak 211 calls / 526k.
+  - Every machine as the player (`func.txt`): chain 3/3, heavy and signature (a knock-down each) on all five; the scripted
+    dash attack landed on all five in the pass before the knock-down fix, on Ladon only in the final pass (the knock-down
+    had thrown the monster out of the scripted 16 m dash, and the press fired the gun instead).
+  - Teen bot 300 s (round 5 integrator's `bot10.js`, `bot-teen-300.txt`): wave 6, 11 kills, 3 titan calls, robots 91 %
+    melee, `__brawl` undefined, 5 HUD key slots. Every change is behind `!TEEN` / `brawl`; not compared against a run
+    from before this change (no baseline kept).
+  - `npx tsc --noEmit` 0; `npx vite build` ok.
+- Stills (`.work/round2/brawl/stills/s4-*`, looked at): `kit-sig`, `beh-sig`, `lad-sig`, `phx-sig`, `asp-sig` (pinned
+  side three-quarter, just before or at the signature's hit), `kit-jab-tp`, `kit-fp-idle` (guard), `kit-fp-jab` (mid
+  jab, the claw fist reaching), `kit-fp-jab-hit`, `kit-fp-axe`, `kit-fp-flick`.
+- Not done / wrong: no human has played it, no pad was used. The AI Behemoth and Ladon almost never brawl (their trench
+  dig and tow jobs keep them in the vehicle; 0 moves in both bot runs); the AI Phoenix and Aspidochelone brawl a little
+  (8-12 moves a run). At melee range the monster fills the first-person frame and its glowing wound discs and the hit
+  sparks (3-5 m from the lens) cover the middle of it; the axe kick's leg is below the first-person frame (only the arms
+  show). In third person the white hit rings / glints cover the pose at the moment of impact. The standing forms are
+  rigid pieces (no elbows / knees), so punches are straight-arm swings and kicks straight-leg swings. The other four
+  machines' first-person eyes are untested guesses (Aspidochelone's is on its head 7.7 m forward of its body).
+  Whiffs: about 1 in 4 bot presses (the monster walks or dives away mid-chain; a held chain keeps swinging).

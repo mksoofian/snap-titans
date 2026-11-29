@@ -27,6 +27,7 @@ import { aspCore, aspCradle, aspGun, aspStern, aspWing } from './aspidochelone';
 import { loadWhole, TEEN_SPOTS, WHOLE_SPOTS, type WholeModel } from './whole';
 import { FORMS, POSES, ZERO, samplePose, seatsOf, type Pose, type Role, type SeatRt } from './forms';
 import { buildStandKit } from './standkit';
+import { MIL_EYE } from './milstyles';
 import { TEEN, teenVehicleUrl } from '../cast';
 import { gaitOf, loadTeenRobot, TEEN_FAR, TEEN_MID, type TeenIn, type TeenRobot } from './teenrobot';
 import { EYE_COLOR, MACHINE_COLOR, styleModel, type Styled } from './teenstyle';
@@ -85,6 +86,8 @@ interface UnitLife {
   hideKit: boolean;
   /** round 4 (TEEN): the vehicle <-> robot change between the two real models (null: the old module change) */
   tf: TeenForm | null;
+  /** R22 (cast=mil): the first-person camera sits in the standing form's head: its head pieces are hidden */
+  fpHide?: boolean;
 }
 /** round 4: the teen change. Vehicle box (model frame, unscaled): centre c, half extents hy / hz; vs its base scale;
  *  pitch (rad) it rears to; kRear its extra scale when reared (so its upright height = the folded robot's); the
@@ -504,6 +507,12 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
     const P = poseA;
     if (F.kind === 0) samplePose(POSES[id].melee, F.u, P);
     else if (F.kind === 2) samplePose(POSES[id].alt, F.u, P);
+    else if (F.kind === 3 && !TEEN && L.teenIn.track) {
+      // R22 / R23 (cast=mil, game/milbrawl.ts): a brawl move's own key track (forms.ts Pose channels), faded by trackW
+      samplePose(L.teenIn.track as [number, Partial<Pose>][], F.u, P);
+      const w = L.teenIn.trackW ?? 1;
+      if (w < 1) for (const k in P) P[k as keyof Pose] *= w;
+    }
     else Object.assign(P, ZERO);
     if (D.rest) for (const k in D.rest) { const kk = k as keyof Pose; P[kk] += D.rest[kk] ?? 0; }
     const sw = Math.sin(F.wp) * F.wa;
@@ -530,6 +539,7 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
       m.obj.quaternion.slerpQuaternions(m.homeQuat, fq, b);
       if (st.scale !== 1) m.obj.scale.setScalar(1 + (st.scale - 1) * Math.max(0, Math.min(1, b)));
       if (st.hide) m.obj.visible = b < 0.9;
+      if (!TEEN && st.role === 'head') m.obj.visible = !L.fpHide && (!st.hide || b < 0.9); // R22 (mil): first person
       const r = rigs[m.key];
       if (r.extra) r.extra.visible = b < 0.5;
       const kn = st.knee * Math.max(0, Math.min(1.08, b));
@@ -540,6 +550,7 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
     for (const d of F.det) {
       d.mesh.visible = g > 0.02;
       if (!d.mesh.visible) continue;
+      if (L.fpHide && d.role === 'head') d.mesh.visible = false; // R22 (mil): the camera sits in the head (still posed)
       fp.set(0, 0, 0); fq.identity();
       roleXf(D, P, d.role, fp, fq);
       // x -> g * q x + q c (1 - g) + t: scaled about the pivot c
@@ -681,6 +692,17 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
     robotAnim(id, o) { const I = life[id].teenIn; I.track = o.track; I.trackW = o.trackW; I.keepWalk = o.keepWalk; I.lean = o.lean; I.bank = o.bank; },
     robotGait(id, speed) { const R = life[id]?.teen; return R ? gaitOf(R.legLen, speed).w : 0; },
     cockpit(id, pos, dir) {
+      if (!TEEN) {
+        // R22 (cast=mil): the code-built standing form's eye (milstyles MIL_EYE, chassis frame) through its head mesh
+        const L = life[id], hd = L?.form.det.find((d) => d.role === 'head');
+        if (!L || !hd || L.form.s < 1 || L.form.want !== 1) return false;
+        hd.mesh.updateWorldMatrix(true, false);
+        const e = MIL_EYE[id];
+        pos.set(e[0], e[1], e[2]).applyMatrix4(hd.mesh.matrixWorld);
+        hd.mesh.getWorldQuaternion(tq);
+        dir.set(0, 0, 1).applyQuaternion(tq).normalize();
+        return true;
+      }
       const L = life[id], R = L?.teen;
       if (!R || !L.teenOn) return false;
       // round 5 integrator: measured with the head at full size (cockpitHide shrinks it while the camera sits in it)
@@ -694,6 +716,7 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
       return true;
     },
     cockpitHide(id, hidden) {
+      if (!TEEN) { const L = life[id]; if (L) { L.fpHide = hidden; if (L.form.s > 0) poseForm(id); } return; } // R22 (mil)
       const hh = life[id]?.teen?.bones.helm;
       if (hh) hh.scale.setScalar(hidden ? 0.001 : 1);
     },

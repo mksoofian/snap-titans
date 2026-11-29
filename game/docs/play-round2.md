@@ -318,6 +318,8 @@ must play exactly as before unless a line says otherwise: both versions are kept
 - Each machine, in each of its forms, and each combination has its own style: its own reach, speed, chain, heavy and
   signature (Kitsune fast kicks and tail-launcher flicks; Behemoth slow grabs, headbutt, blade slam; Ladon hook whips and
   throws; Phoenix aerial dives and rotor slashes; Aspidochelone shield bashes and shell spins). No two share a move set.
+- Done for the five military STANDING FORMS (R22 brawling + first person polished on Kitsune, R23 move sets): see play.md
+  "Standing-form brawling and first person, military (R22, R23)". CHIMERA and TITAN: not in that piece.
 
 ### R20 for the TEEN cast (owner playtest ruling, 30 Nov; teen CHIMERA only, `cast=mil` keeps its own R20 above)
 Owner: "Chimera bite attack should be discarded. Instead it's a tail whip that strikes opponents, and if they are out of

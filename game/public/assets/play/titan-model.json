@@ -1,0 +1,584 @@
+{
+ "scale_m_per_tripo_unit": 29.5305,
+ "height_m": 29.0,
+ "groups": {
+  "armR_fore": {
+   "tripo_parts": [
+    0
+   ],
+   "prep_tris": 28895,
+   "tris": 6000,
+   "parent": "armR_upper",
+   "pivot": [
+    -9.461,
+    18.505,
+    0.752
+   ],
+   "local": [
+    -4.783,
+    -2.981,
+    1.029
+   ],
+   "min": [
+    -12.266,
+    6.18,
+    -0.672
+   ],
+   "max": [
+    -7.339,
+    19.467,
+    9.257
+   ]
+  },
+  "armR_upper": {
+   "tripo_parts": [
+    0
+   ],
+   "prep_tris": 31104,
+   "tris": 6999,
+   "parent": "torso",
+   "pivot": [
+    -4.678,
+    21.486,
+    -0.277
+   ],
+   "local": [
+    -3.033,
+    5.593,
+    0.236
+   ],
+   "min": [
+    -11.812,
+    17.424,
+    -3.133
+   ],
+   "max": [
+    -3.639,
+    24.06,
+    3.06
+   ]
+  },
+  "armL_fore": {
+   "tripo_parts": [
+    1
+   ],
+   "prep_tris": 17971,
+   "tris": 4000,
+   "parent": "armL_upper",
+   "pivot": [
+    5.798,
+    16.604,
+    1.435
+   ],
+   "local": [
+    2.634,
+    -5.345,
+    3.23
+   ],
+   "min": [
+    2.183,
+    10.685,
+    -0.495
+   ],
+   "max": [
+    9.455,
+    18.721,
+    5.707
+   ]
+  },
+  "shield": {
+   "tripo_parts": [
+    1
+   ],
+   "prep_tris": 42029,
+   "tris": 3999,
+   "parent": "armL_fore",
+   "pivot": [
+    5.561,
+    15.237,
+    3.311
+   ],
+   "local": [
+    -0.237,
+    -1.367,
+    1.876
+   ],
+   "min": [
+    3.243,
+    5.217,
+    -0.495
+   ],
+   "max": [
+    10.138,
+    24.427,
+    5.699
+   ]
+  },
+  "legL_lower": {
+   "tripo_parts": [
+    2
+   ],
+   "prep_tris": 60000,
+   "tris": 7000,
+   "parent": "legL_upper",
+   "pivot": [
+    3.875,
+    9.742,
+    0.351
+   ],
+   "local": [
+    1.797,
+    -3.483,
+    1.288
+   ],
+   "min": [
+    2.03,
+    0.037,
+    -5.901
+   ],
+   "max": [
+    8.536,
+    10.999,
+    3.517
+   ]
+  },
+  "legR_lower": {
+   "tripo_parts": [
+    3,
+    16
+   ],
+   "prep_tris": 74678,
+   "tris": 7000,
+   "parent": "legR_upper",
+   "pivot": [
+    -6.421,
+    9.009,
+    2.003
+   ],
+   "local": [
+    -3.69,
+    -5.474,
+    1.951
+   ],
+   "min": [
+    -11.227,
+    -0.044,
+    -3.728
+   ],
+   "max": [
+    -4.268,
+    9.432,
+    5.979
+   ]
+  },
+  "head": {
+   "tripo_parts": [
+    4
+   ],
+   "prep_tris": 4572,
+   "tris": 4572,
+   "parent": "torso",
+   "pivot": [
+    -1.291,
+    23.312,
+    -0.49
+   ],
+   "local": [
+    0.353,
+    7.418,
+    0.023
+   ],
+   "min": [
+    -3.84,
+    23.036,
+    -1.893
+   ],
+   "max": [
+    1.484,
+    26.366,
+    2.166
+   ]
+  },
+  "torso": {
+   "tripo_parts": [
+    4,
+    6,
+    13
+   ],
+   "prep_tris": 134643,
+   "tris": 11000,
+   "parent": "pelvis",
+   "pivot": [
+    -1.645,
+    15.893,
+    -0.513
+   ],
+   "local": [
+    -1.631,
+    2.112,
+    0.847
+   ],
+   "min": [
+    -7.277,
+    15.378,
+    -5.735
+   ],
+   "max": [
+    6.855,
+    26.228,
+    3.158
+   ]
+  },
+  "tailfan": {
+   "tripo_parts": [
+    5,
+    7,
+    14
+   ],
+   "prep_tris": 163551,
+   "tris": 6000,
+   "parent": "pelvis",
+   "pivot": [
+    -2.061,
+    14.435,
+    -3.608
+   ],
+   "local": [
+    -2.047,
+    0.653,
+    -2.248
+   ],
+   "min": [
+    -10.716,
+    5.792,
+    -8.148
+   ],
+   "max": [
+    4.107,
+    15.03,
+    -2.644
+   ]
+  },
+  "armL_upper": {
+   "tripo_parts": [
+    6,
+    10,
+    19
+   ],
+   "prep_tris": 126574,
+   "tris": 6000,
+   "parent": "torso",
+   "pivot": [
+    3.164,
+    21.949,
+    -1.794
+   ],
+   "local": [
+    4.809,
+    6.055,
+    -1.282
+   ],
+   "min": [
+    1.443,
+    14.674,
+    -4.595
+   ],
+   "max": [
+    7.491,
+    24.107,
+    3.682
+   ]
+  },
+  "legR_upper": {
+   "tripo_parts": [
+    8,
+    16
+   ],
+   "prep_tris": 105322,
+   "tris": 5000,
+   "parent": "pelvis",
+   "pivot": [
+    -2.732,
+    14.483,
+    0.052
+   ],
+   "local": [
+    -2.717,
+    0.701,
+    1.411
+   ],
+   "min": [
+    -8.026,
+    8.054,
+    -1.95
+   ],
+   "max": [
+    -1.882,
+    16.648,
+    5.438
+   ]
+  },
+  "legL_upper": {
+   "tripo_parts": [
+    9
+   ],
+   "prep_tris": 60000,
+   "tris": 5000,
+   "parent": "pelvis",
+   "pivot": [
+    2.078,
+    13.225,
+    -0.936
+   ],
+   "local": [
+    2.092,
+    -0.557,
+    0.423
+   ],
+   "min": [
+    -0.607,
+    8.267,
+    -2.694
+   ],
+   "max": [
+    5.418,
+    15.084,
+    3.904
+   ]
+  },
+  "pelvis": {
+   "tripo_parts": [
+    11,
+    15,
+    20
+   ],
+   "prep_tris": 119578,
+   "tris": 2500,
+   "parent": null,
+   "pivot": [
+    -0.014,
+    13.782,
+    -1.36
+   ],
+   "local": [
+    -0.014,
+    13.782,
+    -1.36
+   ],
+   "min": [
+    -4.46,
+    11.138,
+    -4.63
+   ],
+   "max": [
+    4.432,
+    16.425,
+    1.911
+   ]
+  },
+  "rotorR": {
+   "tripo_parts": [
+    12
+   ],
+   "prep_tris": 59999,
+   "tris": 1499,
+   "parent": "torso",
+   "pivot": [
+    -1.759,
+    25.555,
+    -1.922
+   ],
+   "local": [
+    -0.114,
+    9.661,
+    -1.409
+   ],
+   "min": [
+    -12.027,
+    25.192,
+    -3.975
+   ],
+   "max": [
+    -1.386,
+    28.255,
+    0.471
+   ]
+  },
+  "rotorL": {
+   "tripo_parts": [
+    17,
+    18
+   ],
+   "prep_tris": 78994,
+   "tris": 1499,
+   "parent": "torso",
+   "pivot": [
+    0.546,
+    24.997,
+    -1.641
+   ],
+   "local": [
+    2.19,
+    9.104,
+    -1.128
+   ],
+   "min": [
+    0.225,
+    23.988,
+    -3.234
+   ],
+   "max": [
+    10.636,
+    29.006,
+    2.289
+   ]
+  }
+ },
+ "points": {
+  "soleL": [
+   5.456,
+   0.0,
+   -1.034
+  ],
+  "soleR": [
+   -7.817,
+   0.0,
+   1.371
+  ],
+  "hookTip": [
+   -11.506,
+   6.18,
+   8.715
+  ],
+  "hook": [
+   -11.508,
+   6.87,
+   8.387
+  ],
+  "rotorHubL": [
+   0.546,
+   24.997,
+   -1.641
+  ],
+  "rotorAxisL": [
+   -0.27,
+   0.956,
+   -0.114
+  ],
+  "rotorHubR": [
+   -1.759,
+   25.555,
+   -1.922
+  ],
+  "rotorAxisR": [
+   0.18,
+   0.962,
+   -0.204
+  ],
+  "head": [
+   -1.178,
+   24.701,
+   0.137
+  ],
+  "eyes": [
+   [
+    -0.561,
+    24.576,
+    1.803
+   ],
+   [
+    -1.227,
+    24.388,
+    1.754
+   ]
+  ],
+  "muzzle": [
+   -1.135,
+   23.559,
+   2.166
+  ],
+  "shieldCentre": [
+   6.69,
+   14.822,
+   2.602
+  ],
+  "shieldOut": [
+   0.702,
+   0.022,
+   0.712
+  ],
+  "cannonMuzzle": [
+   3.206,
+   11.724,
+   5.378
+  ],
+  "fistL": [
+   5.184,
+   15.657,
+   2.694
+  ],
+  "tailfanTips": [
+   [
+    -9.188,
+    7.249,
+    -4.96
+   ],
+   [
+    -7.477,
+    7.107,
+    -5.769
+   ],
+   [
+    -5.759,
+    6.86,
+    -6.387
+   ],
+   [
+    -3.998,
+    6.401,
+    -6.71
+   ],
+   [
+    -2.234,
+    6.102,
+    -6.82
+   ],
+   [
+    -0.64,
+    6.305,
+    -6.979
+   ],
+   [
+    0.912,
+    6.599,
+    -6.979
+   ],
+   [
+    2.646,
+    6.252,
+    -6.865
+   ]
+  ]
+ },
+ "pivot_rule": {
+  "pelvis": "pelvis bbox centre",
+  "torso": "contact with pelvis (151 verts within 0.15 m)",
+  "head": "contact with torso (556 verts within 0.15 m)",
+  "armR_upper": "contact with torso (191 verts within 0.15 m)",
+  "armR_fore": "contact with armR_upper (231 verts within 0.15 m)",
+  "armL_upper": "contact with torso (502 verts within 0.15 m)",
+  "armL_fore": "contact with armL_upper (351 verts within 0.15 m)",
+  "shield": "contact with armL_fore (348 verts within 0.15 m)",
+  "legL_upper": "contact with pelvis (460 verts within 0.15 m)",
+  "legL_lower": "contact with legL_upper (397 verts within 0.15 m)",
+  "legR_upper": "contact with pelvis (188 verts within 0.15 m)",
+  "legR_lower": "contact with legR_upper (217 verts within 0.15 m)",
+  "tailfan": "contact with pelvis (131 verts within 0.15 m)",
+  "rotorL": "rotor hub (blade roots), axis = blade plane normal",
+  "rotorR": "rotor hub (blade roots), axis = blade plane normal"
+ },
+ "tris": 78068,
+ "bytes": 5321592,
+ "frame": "metres; glTF +y up, +z forward (the giant faces +z), +x its own LEFT; soles on y = 0; x = 0 on the pelvis mid-plane, z = 0 halfway between the soles. Node translations are relative to the parent; 'pivot' and every point are in the model (root) frame.",
+ "source": "art/concept/mythic/models/titan/tripo/titan-h35-parts-meshopt.glb via game/tools/blender/titan_model.py"
+}

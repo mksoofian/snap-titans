@@ -33,6 +33,9 @@ import type { TitanEvent } from '../grandtitan';
 import { createTeenCut, SPLIT_LEN, SPLIT_SIDE } from '../combine/teencut';
 import { CF_INFO, createChimFight } from './chimerafight';
 import { createRobotFight, type RobotFight } from './robotfight';
+import { createMilBrawl, type MilBrawl } from './milbrawl';
+import { MIL_GUN_DAMAGE } from '../machines/milstyles';
+import { FP, toggleFp } from '../fxcam/fpview';
 
 const wrap = (a: number): number => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
 const clamp = (x: number, a: number, b: number): number => Math.max(a, Math.min(b, x));
@@ -283,11 +286,14 @@ export function createGame(ctx: PlayCtx): GameLike {
   // round 5 integrator (TEEN): play starts only once every model is in (machines, the teen CHIMERA, the Grand Titan).
   // A quick start used to TEAM UP before chimera-teen.glb was adopted: the code-built kit stood in for CHIMERA, it has no
   // teen moves (chimera.moves undefined), so the whip did nothing and the beast walked into the monster for good.
-  let teenLoaded = !TEEN;
+  // R22 (cast=mil): the same gate for the military cast: the machine models and CHIMERA's (machines.modelsReady waits
+  // for both) before the start card lets play begin or a call can start (INFO.loading; the start card says Loading...)
+  let teenLoaded = false;
   INFO.kidLoading = TEEN;
-  if (TEEN) {
-    const done = (): void => { teenLoaded = true; INFO.kidLoading = false; };
-    Promise.all([machines.modelsReady, chimera.root.userData.modelReady, titan ? titan.ready : true]).then(done, done);
+  {
+    const done = (): void => { teenLoaded = true; INFO.kidLoading = false; INFO.loading = false; };
+    if (TEEN) Promise.all([machines.modelsReady, chimera.root.userData.modelReady, titan ? titan.ready : true]).then(done, done);
+    else Promise.resolve(machines.modelsReady).then(done, done);
   }
   if (titan) {
     titan.gt.on('hit', (e) => titanHit(e));
@@ -314,6 +320,7 @@ export function createGame(ctx: PlayCtx): GameLike {
     if (shellT > 0 && !asp.disabled && u.root.position.distanceTo(asp.root.position) <= SPECIAL.shellRange) amount *= 0.5;
     if (standK(u.id) > 0.5) amount *= STAND.armour; // R13: the standing form is tougher
     if (rf) { amount = rf.hurt(u, amount, at); if (amount <= 0) return; } // R19: dash / roll dodges, GUARD, armour
+    if (brawl) { amount = brawl.hurt(u, amount, at); if (amount <= 0) return; } // R22 (mil): block, invulnerable moves, armour
     if (TEEN) amount *= KID.hurtK; // R17: forgiving
     u.hp = Math.max(0, u.hp - amount);
     damageTaken += amount;
@@ -672,7 +679,7 @@ export function createGame(ctx: PlayCtx): GameLike {
     INFO.forms[id] = { stand: false, k: 0, melee: -1, cd: 0, hits: 0, alts: 0, changes: 0, melees: 0 };
   }
   const clawHit = { e: null as EmberLike | null, at: new THREE.Vector3() };
-  const fv1 = new THREE.Vector3(), fv2 = new THREE.Vector3();
+  const fv1 = new THREE.Vector3(), fv2 = new THREE.Vector3(), chestV = new THREE.Vector3();
   const standK = (id: MachineId): number => machines.formK?.(id) ?? 0;
   const isStanding = (id: MachineId): boolean => machines.standing?.(id) ?? false;
   // round 5 (R19, robot fighting owner): TEEN only. The standing robots fight hand to hand (combos, POWER, DASH, the
@@ -693,14 +700,33 @@ export function createGame(ctx: PlayCtx): GameLike {
       return e;
     },
   }) : null;
+  // R22 / R23 (cast=mil): the five standing forms brawl, each its own move set (game/milbrawl.ts, machines/milstyles.ts).
+  // TEEN never builds it (brawl stays null and every line below falls back to the old code).
+  const brawl: MilBrawl | null = TEEN ? null : createMilBrawl({
+    ctx, units, embers, standK, live, time: () => time, active: () => active, hop: INFO.hop, hopV,
+    bodyDist: (e, p, out) => tgtOf(e).closest(p, out),
+    dashT: (id) => mob[id].dashT,
+    endDash: (id) => { const S = mob[id]; if (S.dashT > 0) { S.dashT = 0; S.vx *= 0.3; S.vz *= 0.3; } },
+    teach: (k, t, sec) => teach(k, t, sec),
+    key: (a) => keyName(a, controls.device),
+    strike(u, at, dir, dmg, scale, crusher) {
+      clawHit.e = null;
+      const o = fo0(); o.damage = dmg; o.reach = 4; o.scale = scale;
+      if (crusher) { o.hold = 0.8; weapons.fire('crusher', at, dir, u.id, o); } else weapons.fire('claw', at, dir, u.id, o);
+      lastFire[u.id] = time;
+      const e = clawHit.e as EmberLike | null;
+      if (e) INFO.forms[u.id].hits++;
+      return e;
+    },
+  });
   /** change form (true = stand); refused while it cools down, mid-melee, disabled or flying high */
   function changeForm(u: MachineUnit, stand: boolean, quiet = false): boolean {
     const F = fs[u.id];
-    if (!machines.setForm || F.cd > 0 || F.mel >= 0 || (u.disabled && stand) || isStanding(u.id) === stand || rf?.busy(u.id)) return false;
+    if (!machines.setForm || F.cd > 0 || F.mel >= 0 || (u.disabled && stand) || isStanding(u.id) === stand || rf?.busy(u.id) || brawl?.busy(u.id)) return false;
     if (!machines.setForm(u.id, stand)) return false;
     F.cd = rf ? 1.0 : STAND.formCd; INFO.forms[u.id].changes++;
-    rf?.reset(u.id);
-    if (!quiet && u.id === active) teach('formWhy', stand ? `STANDING: slower and tougher. ${keyName('fire', controls.device)} ${MELEE[u.id].alt.label}, ${keyName('special', controls.device)} ${MELEE[u.id].label}` : 'Back in the vehicle: fast, long-range weapons', 3.4);
+    rf?.reset(u.id); brawl?.reset(u.id);
+    if (!quiet && u.id === active && !brawl) teach('formWhy', stand ? `STANDING: slower and tougher. ${keyName('fire', controls.device)} ${MELEE[u.id].alt.label}, ${keyName('special', controls.device)} ${MELEE[u.id].label}` : 'Back in the vehicle: fast, long-range weapons', 3.4);
     return true;
   }
   /** the tail tips of Kitsune's rack (module frame), one per shot in turn */
@@ -727,6 +753,7 @@ export function createGame(ctx: PlayCtx): GameLike {
       case 'KITSUNE': tailTip(m0); o.spread = Math.min(spread ?? 0.002, 0.004); weapons.fire('tailshot', m0, aimIn, u.id, o); break;
       case 'BEHEMOTH': {
         o.spread = undefined;
+        if (brawl) o.damage = MIL_GUN_DAMAGE.BEHEMOTH ?? A.damage; // R22 (mil): the fists clearly out-damage the fist shotgun
         for (const k of MORTAR_KEYS) { anchorKey(k, m0); weapons.fire('shotgun', m0, aimIn, u.id, o); }
         break;
       }
@@ -830,7 +857,9 @@ export function createGame(ctx: PlayCtx): GameLike {
       // R19 (cast=mil): the strafe counts as walking too; longer strides at the quicker walk
       const spw = TEEN ? sp : Math.hypot(u.speed, mob[u.id].lat);
       if (k > 0) F.wp += dt * (1.2 + spw * (TEEN ? 0.9 : 0.62));
-      machines.formAnim?.(u.id, F.wp, k >= 1 && F.mel < 0 ? Math.min(1, spw / 3) : 0, kind, uu, 0);
+      const wa = k >= 1 && F.mel < 0 ? Math.min(1, spw / 3) : 0;
+      // R22 / R23 (mil): a brawl move, the block or the first-person guard plays its own key track
+      if (!(brawl && k > 0 && brawl.anim(u, F.wp, wa))) machines.formAnim?.(u.id, F.wp, wa, kind, uu, 0);
     }
     const kv = kb[u.id];
     if (kv.lengthSq() > 1e-4) { u.root.position.x += kv.x * dt; u.root.position.z += kv.z * dt; kv.multiplyScalar(Math.exp(-dt * 4)); }
@@ -1272,6 +1301,7 @@ export function createGame(ctx: PlayCtx): GameLike {
   function aiStand(u: MachineUnit, dt: number): void {
     const F = fs[u.id];
     if (F.mel >= 0) return;
+    if (brawl && brawl.drive(u, dt)) return; // R22 (mil): a brawl move drives the machine
     const e = ember, p = u.root.position;
     if (!live(e) || !e.exposed) { slotOf(UNIT_ORDER.indexOf(u.id) % 4, goal); steer(u, goal, dt, SPD(u.id) * STAND_MUL); return; }
     // the near side of its body, a few metres off (the Ridgeback is 35 m long: aim at its flank)
@@ -1283,6 +1313,16 @@ export function createGame(ctx: PlayCtx): GameLike {
     if (e.state === 'slam' || (e.windup ?? '') === 'slam') pushOut(goal, e.pos, RULES.slamFlee);
     const d = steer(u, goal, dt, SPD(u.id) * STAND_MUL);
     const close = Math.hypot(e.pos.x - p.x, e.pos.z - p.z) < 17;
+    if (brawl) {
+      // R22 / R23 (mil): in reach of its body: brawl (the chain, the heavy every other set, the signature on its refill);
+      // the shell and the blades block a wind-up close by; the gun only on the way in
+      const danger = (e.state === 'slam' || (e.windup ?? '') === 'slam' || (e.windup ?? '') === 'sweep') && (e.windLeft ?? 9) < 0.7;
+      chestV.set(p.x, p.y + 6, p.z);
+      const bd = tgtOf(e).closest(chestV, fv1);
+      if (bd < 12 && d < 7) brawl.aiAttack(u, e, danger);
+      else if (fireCd[u.id] <= 0 && bd > 22) { aiAim(u, u.id === 'KITSUNE' ? 900 : u.id === 'BEHEMOTH' ? 340 : 60, aimPt); pull(u, aimPt, undefined); }
+      return;
+    }
     if (close && d < 6 && F.melCd <= 0 && e.state !== 'slam') { u.yaw = wrap(u.yaw + clamp(wrap(Math.atan2(e.pos.x - p.x, e.pos.z - p.z) - u.yaw), -0.5, 0.5)); startMelee(u); return; }
     if (fireCd[u.id] <= 0 && !close) { aiAim(u, u.id === 'KITSUNE' ? 900 : u.id === 'BEHEMOTH' ? 340 : 60, aimPt); pull(u, aimPt, undefined); }
   }
@@ -1293,7 +1333,7 @@ export function createGame(ctx: PlayCtx): GameLike {
    *  back-step, eased in about 0.25 s; u.speed = the forward share (the walk, the camera and the Ridgeback's sweep read
    *  it), mob.lat = the side share (the walk); the dash overrides the velocity for its short burst */
   function milStandMove(u: MachineUnit, dt: number): void {
-    const S = mob[u.id], top = SPD(u.id) * STAND_MUL;
+    const S = mob[u.id], top = SPD(u.id) * STAND_MUL * (brawl?.blocking(u.id) ? 0.35 : 1); // R22: blocking walks slowly
     u.yaw = wrap(u.yaw + clamp(wrap(aim.yaw - u.yaw), -MOBILITY.standTurn * dt, MOBILITY.standTurn * dt));
     const planted = u.id === 'LADON' && tow.on && controls.down('brace');
     const mx = planted ? 0 : controls.moveX, my = planted ? 0 : controls.moveY, mag = Math.min(1, Math.hypot(mx, my));
@@ -1338,6 +1378,8 @@ export function createGame(ctx: PlayCtx): GameLike {
     const sk = standK(u.id), F = fs[u.id];
     if (rf && sk > 0) { rf.player(u, dt); return; } // R19 (TEEN): the robot moves and fights (robotfight.ts)
     if (F.mel >= 0) return; // the melee drives the machine
+    if (brawl && sk > 0) { INFO.brawl.player.standTime += dt; if (FP.k > 0.5) INFO.brawl.player.fpTime += dt; }
+    if (brawl && sk > 0 && brawl.player(u, dt)) { INFO.mob.dashCd = mob[u.id].dashCd; return; } // R22 (mil): a brawl move drives it
     const spdMul = sk > 0 ? STAND_MUL : 1;
     const h = rf ? rf.handling(u.id) : HND(u.id);
     const topSpeed = rf ? rf.speed(u.id) : SPD(u.id);
@@ -1377,6 +1419,9 @@ export function createGame(ctx: PlayCtx): GameLike {
       // R13 standing: fire = the alternate attack (the Phoenix's lance charges while held, fires on release), special = melee
       if (u.id === 'PHOENIX' && TEEN) {
         if (controls.down('fire') && fireCd[u.id] <= 0) { aimPt.copy(aim.point); altPull(u, aimPt, undefined, KID.lanceCharge); }
+      } else if (brawl && !brawl.gunOk(u)) {
+        // R22 (mil): a body in reach: the main button is the fists (game/milbrawl.ts); the lance charge drops
+        F.charge = 0; F.down = false;
       } else if (u.id === 'PHOENIX') {
         const dn = controls.down('fire');
         if (dn && fireCd[u.id] <= 0) F.charge = Math.min(1, F.charge + dt);
@@ -1384,7 +1429,8 @@ export function createGame(ctx: PlayCtx): GameLike {
         if (!dn) F.charge = 0;
         F.down = dn;
       } else if (controls.down('fire')) fireAimed(u);
-      if (controls.hit('special')) { if (!startMelee(u)) events.emit('ui', { kind: 'buzz' }); }
+      if (brawl) { /* R22 (mil): heavy / signature / block are read by game/milbrawl.ts */ }
+      else if (controls.hit('special')) { if (!startMelee(u)) events.emit('ui', { kind: 'buzz' }); }
       else if (controls.hit('grab') && u.id === 'BEHEMOTH') { /* no digging while standing */ }
       return;
     }
@@ -1424,6 +1470,7 @@ export function createGame(ctx: PlayCtx): GameLike {
     cut.on = false; INFO.cut.on = false; INFO.cut.stage = ''; INFO.cut.kind = ''; hiddenE.length = 0; endTitan(); INFO.formSaves = 0;
     teenCut?.clear(); chimCarry = 0; wonCall = '';
     rf?.reset(); // R19: no move, dash or knock-back carries over
+    brawl?.reset();
     ember = focusE();
     embers[0].coreMax = FIGHT.coreMax; embers[0].coreHp = FIGHT.coreMax; INFO.coreHp = FIGHT.coreMax; INFO.coreMax = FIGHT.coreMax;
     if (TEEN && embers[0].spawn) {
@@ -1785,6 +1832,7 @@ export function createGame(ctx: PlayCtx): GameLike {
       fs[id].mel = -1; fs[id].cd = 0; kb[id].set(0, 0, 0);
       if (u.disabled) { u.disabled = false; u.hp = Math.max(u.hp, 50); }
       machines.snapForm?.(id, false);
+      brawl?.reset(id);
       rf?.reset(id); // round 5 integrator: a robot snapped out mid-move kept rs.move: rf.busy() refused STAND UP for good after the split
       u.root.position.copy(c.to); u.yaw = c.toYaw; u.speed = 0; INFO.hop[id] = 0; hopV[id] = 0; rideAt[id] = NaN;
       c.parked = true; INFO.parkAt[id] = 0;
@@ -2226,6 +2274,7 @@ export function createGame(ctx: PlayCtx): GameLike {
   function vehiclePlay(dt: number): void {
     shellT = Math.max(0, shellT - dt);
     rf?.tick(dt); // R19: POWER refills, monsters knocked back, props bumped
+    brawl?.tick(dt); // R22 (mil): monsters knocked back by brawl hits
     INFO.prepos = !TEEN && phase === 'fight' && link >= 0.8 && level.trenchDone >= 4; // R16: no gathering for a drive
     let ai = 0;
     for (const id of UNIT_ORDER) {
@@ -2911,7 +2960,9 @@ export function createGame(ctx: PlayCtx): GameLike {
     }
     ember = focusE();
     if (input.hit('m')) { muted = !muted; ctx.audio.setMuted(muted); }
-    if (input.hit('c') && !TEEN) fxcam.cycle(); // round 5 integrator (TEEN): C toggles the first-person view (fxcam/fpview.ts)
+    // round 5 integrator (TEEN): C toggles the first-person view (fxcam/fpview.ts). R22 (cast=mil): C toggles it while
+    // the player's machine stands (or first person is on), else it still steps the chase distance
+    if (input.hit('c') && !TEEN) { if (phase !== 'start' && ((phase === 'approach' || phase === 'fight') && standK(active) > 0 || FP.want)) toggleFp(); else fxcam.cycle(); }
     if (controls.hit('lock')) { aim.lockOn = !aim.lockOn; say(aim.lockOn ? 'Camera locked on the Ridgeback' : 'Lock-on off', 0.9); }
     if (!live(ember)) aim.lockOn = false;
     updateAim(dt);

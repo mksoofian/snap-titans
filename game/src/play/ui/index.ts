@@ -15,6 +15,7 @@ import { HUD_CSS } from './style';
 import { createSights } from './sights';
 import { keyName, LAYOUT } from './prompts';
 import { TEEN } from '../cast';
+import { FP } from '../fxcam/fpview';
 import { createKidHud, glyph, KID_CSS, kidControls } from './kid';
 
 const NAMES: Record<MachineId, string> = { KITSUNE: 'Kitsune', BEHEMOTH: 'Behemoth', LADON: 'Ladon', PHOENIX: 'Phoenix', ASPIDOCHELONE: 'Aspidochelone' };
@@ -101,7 +102,7 @@ export function createHud(ctx: PlayCtx): HudLike {
   });
   // key prompt slots (built once, text/classes changed only when they differ)
   const keyEls: { box: HTMLElement; kbd: HTMLElement; txt: HTMLElement; fill: HTMLElement }[] = [];
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < (TEEN ? 5 : 8); i++) { // R22 (mil): a standing form shows its brawl buttons too (8 slots)
     const box = document.createElement('div'); box.className = 'key panel';
     const kbd = document.createElement('kbd'); const txt = document.createElement('span'); const fill = document.createElement('div'); fill.className = 'fill';
     box.append(kbd, txt, fill); el.keys.appendChild(box); keyEls.push({ box, kbd, txt, fill });
@@ -154,7 +155,7 @@ export function createHud(ctx: PlayCtx): HudLike {
   const show = (e: HTMLElement, on: boolean, disp = 'block'): void => sty(e, 'display', on ? disp : 'none');
   const pct = (x: number): string => `${Math.round(Math.max(0, Math.min(1, x)) * 1000) / 10}%`;
 
-  let msgT = 0, nameT = 0, cardBad = false, dev: 'keys' | 'pad' = 'keys';
+  let msgT = 0, nameT = 0, cardBad = false, dev: 'keys' | 'pad' = 'keys', startLoad = false;
   const K = (a: Parameters<typeof keyName>[0]): string => keyName(a, dev);
   const v = new THREE.Vector3();
   ctx.events.on('phase', (e) => { if (e.phase === 'chimera' && e.prev === 'build') { nameT = RULES.nameCard; nameLen = RULES.nameCard; txt(el.nameH, 'CHIMERA'); txt(el.nameP, 'five machines, one beast'); } });
@@ -250,6 +251,12 @@ export function createHud(ctx: PlayCtx): HudLike {
       cls(root, 'cut', INFO.cut.on);
       if (INFO.cut.on) txt(el.skipK, dev === 'pad' ? 'A' : 'SPACE');
       show(el.start, phase === 'start', 'flex');
+      // R22 (mil): the start card waits for the models ("Loading..." instead of "Press Enter to deploy")
+      if (!TEEN && phase === 'start' && INFO.loading !== startLoad) {
+        startLoad = INFO.loading;
+        const go = el.start.querySelector('.go');
+        if (go) go.textContent = startLoad ? 'Loading...' : 'Press Enter to deploy';
+      }
       show(el.pause, s.paused && playing, 'flex');
       const vehicles = phase === 'approach' || phase === 'fight' || phase === 'call';
       // squad
@@ -329,6 +336,20 @@ export function createHud(ctx: PlayCtx): HudLike {
         // R13: the standing form's own attacks (alternate fire, melee with its cooldown) and the form key
         const F = INFO.forms[s.active], st = !!F && F.k > 0;
         const M = MELEE[s.active];
+        const BR = INFO.brawl;
+        if (st && !TEEN) {
+          // R22 / R23 (mil): the brawl buttons say this machine's own moves; the main button says what a press does now
+          // (fists in reach: the light chain with its step; out of reach: the gun)
+          const fists = BR.mode === 'fists';
+          keySlot(n++, K('fire'), fists ? (BR.kind === 'light' ? `${BR.btn.light} ${BR.step}/3` : BR.btn.light) : M.alt.kind === 'lance' ? 'out of reach: lance (hold)' : `out of reach: ${M.alt.label}`, 0, 0, fists ? BR.kind === 'light' : fireOn);
+          keySlot(n++, K('special'), BR.btn.heavy, 0, 0, BR.kind === 'heavy');
+          keySlot(n++, K('grab'), BR.btn.sig, BR.sigCd, BR.sigMax, BR.kind === 'sig');
+          keySlot(n++, K('brace'), BR.btn.block, 0, 0, BR.block);
+          keySlot(n++, K('dash'), `dash (+${K('fire')} ${BR.btn.dash})`, INFO.mob.dashCd, 0.9, BR.kind === 'dash');
+          keySlot(n++, K('camera'), FP.want ? 'over shoulder' : 'first person', 0, 0, FP.k > 0.5);
+          keySlot(n++, K('form'), 'vehicle', 0, 0);
+          keySlot(n++, K('switch'), 'switch', 0, 0);
+        } else {
         keySlot(n++, K('fire'), st ? M.alt.kind === 'lance' ? 'lance: hold, release' : M.alt.label : KEY_NAMES[s.active].j, 0, 0, fireOn);
         if (st) keySlot(n++, K('special'), F.melee >= 0 ? 'MELEE' : M.label, F.melee >= 0 ? 0 : F.cd, M.cd + M.dur, F.melee >= 0);
         else keySlot(n++, K('special'), KEY_NAMES[s.active].k, u.specialCd, u.specialMax);
@@ -337,6 +358,7 @@ export function createHud(ctx: PlayCtx): HudLike {
         if (st && !TEEN) keySlot(n++, K('dash'), 'dash', INFO.mob.dashCd, 0.9);
         else keySlot(n++, K('hop'), s.active === 'PHOENIX' && !st ? 'climb' : 'hop', 0, 0);
         keySlot(n++, K('switch'), 'switch', 0, 0);
+        }
       } else if (building) {
         keySlot(n++, K('fire'), 'hold: cover fire', 0, 0, INFO.covering);
         keySlot(n++, K('special'), INFO.guardT > 0 ? `shell guard ON ${INFO.guardT.toFixed(1)}` : INFO.guardCd > 0 ? `shell guard ${INFO.guardCd.toFixed(1)} s` : 'shell guard', INFO.guardT > 0 ? 0 : INFO.guardCd, INFO.guardMax, INFO.guardT > 0);

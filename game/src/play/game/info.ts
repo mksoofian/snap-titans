@@ -123,4 +123,29 @@ export const INFO = {
   kidSmash: 0, kidRetries: 0,
   /** round 5 integrator (TEEN): true until every model is loaded (the start card says Loading..., TEAM UP waits) */
   kidLoading: false,
+  /** R22 (both casts): true until the machine models (and CHIMERA's) are in; the start card says Loading..., the call waits */
+  loading: true,
+  // ---- R22 / R23 (cast=mil): standing-form brawling (game/milbrawl.ts) ----
+  /** the player's main button now ('fists' | 'gun'), the move playing (name, kind, light chain step 1-3), the signature's
+   *  refill left / length, blocking, the button words; counts for tests (whole squad unless under `player` / `by`):
+   *  moves, lights, chains (third light hits started), heavies, sigs, dashAtks, airs (Phoenix air dives), counters
+   *  (Aspidochelone's perfect-block bash), hits, whiffs, flinches, staggers, knockdowns, blocks (raised), blocked (hits
+   *  taken on the block), perfect, slipped (hits in an invulnerable window); raw damage melee vs gun from standing machines */
+  brawl: {
+    mode: '' as string, move: '' as string, kind: '' as string, step: 0, sigCd: 0, sigMax: 1, block: false,
+    btn: { light: '', heavy: '', sig: '', dash: '', block: '' },
+    moves: 0, lights: 0, chains: 0, heavies: 0, sigs: 0, dashAtks: 0, airs: 0, counters: 0,
+    hits: 0, whiffs: 0, flinches: 0, staggers: 0, knockdowns: 0, blocks: 0, blocked: 0, perfect: 0, slipped: 0,
+    dmgMelee: 0, dmgGun: 0,
+    /** tests: the nearest live body (m from the chest) at each of the last 40 whiffs (999 = none up) */
+    whiffD: [] as number[],
+    player: { moves: 0, hits: 0, dmgMelee: 0, dmgGun: 0, by: {} as Record<string, number>, fpTime: 0, standTime: 0 },
+    by: {
+      KITSUNE: { moves: 0, lights: 0, chains: 0, heavies: 0, sigs: 0, dashAtks: 0, airs: 0, counters: 0, hits: 0, whiffs: 0, blocks: 0, blocked: 0, dmgMelee: 0, dmgGun: 0 },
+      BEHEMOTH: { moves: 0, lights: 0, chains: 0, heavies: 0, sigs: 0, dashAtks: 0, airs: 0, counters: 0, hits: 0, whiffs: 0, blocks: 0, blocked: 0, dmgMelee: 0, dmgGun: 0 },
+      LADON: { moves: 0, lights: 0, chains: 0, heavies: 0, sigs: 0, dashAtks: 0, airs: 0, counters: 0, hits: 0, whiffs: 0, blocks: 0, blocked: 0, dmgMelee: 0, dmgGun: 0 },
+      PHOENIX: { moves: 0, lights: 0, chains: 0, heavies: 0, sigs: 0, dashAtks: 0, airs: 0, counters: 0, hits: 0, whiffs: 0, blocks: 0, blocked: 0, dmgMelee: 0, dmgGun: 0 },
+      ASPIDOCHELONE: { moves: 0, lights: 0, chains: 0, heavies: 0, sigs: 0, dashAtks: 0, airs: 0, counters: 0, hits: 0, whiffs: 0, blocks: 0, blocked: 0, dmgMelee: 0, dmgGun: 0 },
+    } as Record<MachineId, { moves: number; lights: number; chains: number; heavies: number; sigs: number; dashAtks: number; airs: number; counters: number; hits: number; whiffs: number; blocks: number; blocked: number; dmgMelee: number; dmgGun: number }>,
+  },
 };
