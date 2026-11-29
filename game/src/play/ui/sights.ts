@@ -42,6 +42,17 @@ export const SIGHTS: Record<WeaponKind, SightSpec> = {
   crusher: { sight: 'arc', speed: 0, gravity: 0, reach: 14, spread0: 0, spreadMax: 0, label: 'crusher' },
   ram: { sight: 'arc', speed: 0, gravity: 0, reach: 16, spread0: 0, spreadMax: 0, label: 'ram' },
   drones: { sight: 'none', speed: 0, gravity: 0, reach: 60, spread0: 0, spreadMax: 0, label: 'drones' },
+  // R13 standing forms: the sniper tail (a tight cross), the mortar shotgun (a wide fixed cone), thrown rubble and rolled
+  // mines (ground ring where it lands), the melee (reach arc)
+  tailshot: { sight: 'cross', speed: W.tailshot.speed, gravity: W.tailshot.gravity, reach: 0, spread0: 0.002, spreadMax: 0.006, label: 'tail sniper' },
+  shotgun: { sight: 'cross', speed: W.shotgun.speed, gravity: W.shotgun.gravity, reach: 0, spread0: 0.1, spreadMax: 0.1, label: 'mortar shotgun' },
+  rubble: { sight: 'ring', speed: W.rubble.speed, gravity: W.rubble.gravity, reach: 0, spread0: 0.02, spreadMax: 0.03, label: 'thrown rubble' },
+  mine: { sight: 'ring', speed: W.mine.speed, gravity: W.mine.gravity, reach: 0, spread0: 0.02, spreadMax: 0.03, label: 'rolled mines' },
+  claw: { sight: 'arc', speed: 0, gravity: 0, reach: 12, spread0: 0, spreadMax: 0, label: 'melee' },
+};
+/** R13: each machine's [fire, special] in its STANDING form (special = its melee) */
+export const STAND_WEAPONS: Record<MachineId, [WeaponKind, WeaponKind]> = {
+  KITSUNE: ['tailshot', 'claw'], BEHEMOTH: ['shotgun', 'claw'], LADON: ['rubble', 'claw'], PHOENIX: ['lance', 'claw'], ASPIDOCHELONE: ['mine', 'claw'],
 };
 /** each machine's [fire, special] weapon ('' = the special is not a weapon) */
 export const MACHINE_WEAPONS: Record<MachineId, [WeaponKind, WeaponKind | '']> = {

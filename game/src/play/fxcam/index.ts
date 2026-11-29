@@ -119,6 +119,30 @@ export function createFxCam(ctx: PlayCtx): FxCamLike {
     fx.steam(e.at, UP, { count: 8, speed: 8, size: 1.6, life: 1.8, color: 0x56555c });
     snd('pl.down', e.at);
   });
+  // R13 standing forms: the change is the show (a flash and a servo on the press, sparks and a clank as each module
+  // seats, a dust ring when it lands), and every footfall of a walker thuds (dust, a little shake when it is mine)
+  E.on('machine.form', (e) => {
+    const mine = e.id === ctx.game.active;
+    if (e.beat === 'start') {
+      fx.glint(e.at, { size: 10, color: 0xeaf4ff, intensity: 3.2, life: 0.18 });
+      fx.ring(e.at, { radius: 7, color: STEEL, life: 0.35, intensity: 2.2 });
+      if (mine) fx.post.flash(0.07, STEEL);
+      snd('servo', e.at, { dur: 0.9, gain: 0.8 });
+    } else if (e.beat === 'clank') {
+      fx.sparks(e.at, UP, { count: Math.round(10 + 14 * e.k), speed: 14, spread: 1.6, size: 0.15, life: 0.45, color: 0xffffff, color2: 0x8fa8c8 });
+      fx.glint(e.at, { size: 2 + 2 * e.k, color: 0xeaf4ff, intensity: 2.5, life: 0.08 });
+      sndLimited('clank', e.at, { size: 0.5 + 0.5 * e.k, gain: 0.7 });
+    } else if (e.beat === 'end') {
+      fx.dust(groundAt(e.at, v2), { radius: 5, count: 12, life: 1.4, color: DUST });
+      fx.ring(v2, { ground: true, radius: 9, color: 0xd8e2f0, life: 0.5, intensity: 1.2 });
+      if (mine) shake(0.3, null);
+      snd('clank', e.at, { size: 1, gain: 0.9 });
+    } else {
+      fx.dust(groundAt(e.at, v2), { radius: 1.6 + e.k, count: 4, life: 1.0, color: DUST, height: 0.5 });
+      if (mine) shake(0.08 * e.k, null);
+      sndLimited('clank', e.at, { size: 0.35, gain: 0.35 * e.k });
+    }
+  });
   E.on('machine.smoke', (e) => {
     fx.steam(e.at, v2.set(0.15, 1, 0.05), { count: 2, speed: 3 + 2 * e.k, size: 1.5, life: 2.4, color: SMOKE });
   });

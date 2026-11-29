@@ -109,6 +109,8 @@ export interface PlayEvents {
   /** machines (added 28 Nov): a disabled machine smokes; emitted about 3 times a second while it is disabled and in its
    *  vehicle. at = a point on top of its core (world); k 0..1 how far it has sagged. The fx owner draws the smoke */
   'machine.smoke': { id: MachineId; at: THREE.Vector3; k: number };
+  /** (R13, standing forms owner) a form change: start (flash), clank (a module seats), end; and a footfall */
+  'machine.form': { id: MachineId; at: THREE.Vector3; stand: boolean; beat: 'start' | 'clank' | 'end' | 'step'; k: number };
   // ---- added 29 Nov (round 2, weapons owner: R5, R14). Emitted by src/play/weapons. owner = a machine id, 'CHIMERA',
   //      or any id string the caller passed to fire(). cue = a sound slot name for the audio owner (no audio is built) ----
   /** weapons: a shot left the muzzle (one per projectile; a salvo emits nine). recoil 0..1 (bow cannon 1: the hull rocks) */

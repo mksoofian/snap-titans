@@ -24,6 +24,7 @@ import { ladBoom, ladCarriage, ladCore, ladGrab, ladStab } from './ladon';
 import { phxCore, phxFan, phxGun, phxRotor, phxTail } from './phoenix';
 import { aspCore, aspCradle, aspGun, aspStern, aspWing } from './aspidochelone';
 import { loadWhole, WHOLE_SPOTS, type WholeModel } from './whole';
+import { FORMS, POSES, ZERO, samplePose, seatsOf, type Pose, type SeatRt } from './forms';
 
 const DEG = Math.PI / 180;
 const BUILD: Record<string, (s: ModuleSpec) => void> = {
@@ -62,7 +63,11 @@ interface UnitLife {
   /** main muzzle and anchors of the whole model, chassis frame */
   wMuzzle: THREE.Vector3;
   wAnchors: Record<string, THREE.Vector3>;
+  /** R13 standing form: s 0 vehicle .. 1 standing, the target, seats (change order), per-seat last blend (clanks),
+   *  animation inputs from the game */
+  form: { s: number; want: number; seats: SeatRt[]; refs: ModuleRef[]; last: number[]; wp: number; wa: number; kind: number; u: number; twist: number; stepSin: number; dirty: boolean };
 }
+const FORM_DUR = 1.0;
 
 export function createMachines(ctx: PlayCtx): MachinesLike {
   const modules: Record<string, ModuleRef> = {};
@@ -89,6 +94,7 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
     const L: UnitLife = {
       mat, chassis, rigs: [], dist: 0, rotorAng: 0, rotorFold: 0, sag: 0, smokeT: 0,
       whole: null, wholeOn: false, foot, wMuzzle: new THREE.Vector3(...sp.muzzle).add(foot), wAnchors,
+      form: { s: 0, want: 0, seats: seatsOf(id), refs: [], last: [], wp: 0, wa: 0, kind: -1, u: 0, twist: 0, stepSin: 0, dirty: false },
     };
     life[id] = L;
     for (const pl of VEHICLES[id]) {
@@ -108,6 +114,7 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
       tris += rig.tris;
       meshes += 1 + (rig.bodyB ? 1 : 0) + (rig.extra ? 1 : 0) + rig.wheels.length + rig.treads.length + rig.spinners.length;
     }
+    for (const st of L.form.seats) { L.form.refs.push(modules[st.key]); L.form.last.push(0); }
     const mainRig = rigs[MAIN_KEY[id]];
     const mainLocal = (mainRig.muzzle ?? mainRig.anchors.jaw ?? new THREE.Vector3()).clone();
     const isPhx = id === 'PHOENIX';
@@ -209,12 +216,118 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
     for (const r of L.rigs) r.obj.visible = !on;
   };
 
+  // ---------------------------------------------------------------- R13 standing forms
+  const formAt = new THREE.Vector3(), fp = new THREE.Vector3(), fq = new THREE.Quaternion(), rq = new THREE.Quaternion(), bq = new THREE.Quaternion();
+  const fe = new THREE.Euler(0, 0, 0, 'YXZ'), piv = new THREE.Vector3(), hipV = new THREE.Vector3(), poseA: Pose = { ...ZERO }, poseB: Pose = { ...ZERO };
+  const backOut = (x: number): number => { const c = 1.9; const y = x - 1; return 1 + (c + 1) * y * y * y + c * y * y; };
+  /** blend of seat i at change progress s (staggered; overshoot on the side it arrives at) */
+  function seatBlend(F: UnitLife['form'], i: number): number {
+    const n = F.seats.length, start = n > 1 ? (F.seats[i].order / (n - 1)) * 0.42 : 0;
+    const x = Math.max(0, Math.min(1, (F.s - start) / 0.58));
+    return F.want === 1 ? backOut(x) : 1 - backOut(1 - x);
+  }
+  function homeForm(id: MachineId): void {
+    const F = life[id].form;
+    for (const m of F.refs) { m.obj.position.copy(m.homePos); m.obj.quaternion.copy(m.homeQuat); if (m.knee !== 0) setKnee(m.key, 0); }
+  }
+  function formTick(id: MachineId, dt: number): void {
+    const L = life[id], F = L.form;
+    if (F.s === F.want && !F.dirty && F.s === 0) return;
+    const prev = F.s;
+    if (F.s < F.want) F.s = Math.min(F.want, F.s + dt / FORM_DUR);
+    else if (F.s > F.want) F.s = Math.max(F.want, F.s - dt / FORM_DUR);
+    F.dirty = false;
+    // clanks: a seat that just arrived (sparks and a clank each), and the end beat
+    if (prev !== F.s) {
+      for (let i = 0; i < F.seats.length; i++) {
+        const b = seatBlend(F, i), was = F.last[i];
+        const arrived = F.want === 1 ? (was < 0.97 && b >= 0.97) : (was > 0.03 && b <= 0.03);
+        F.last[i] = b;
+        if (arrived) {
+          const m = F.refs[i];
+          m.obj.updateWorldMatrix(true, false); m.obj.getWorldPosition(formAt);
+          ctx.events.emit('machine.form', { id, at: formAt, stand: F.want === 1, beat: 'clank', k: Math.min(1, m.piece.mass_t / 10) });
+        }
+      }
+      if (F.s === F.want) {
+        L.chassis.updateWorldMatrix(true, false);
+        formAt.set(0, F.want ? FORMS[id].mid * 0.5 : 1, 0); L.chassis.localToWorld(formAt);
+        ctx.events.emit('machine.form', { id, at: formAt, stand: F.want === 1, beat: 'end', k: 1 });
+      }
+    }
+    if (F.s === 0) { homeForm(id); showWhole(id, true); return; }
+    // footfalls: one per half walk cycle
+    if (F.s === 1 && F.wa > 0.2) {
+      const sn = Math.sin(F.wp);
+      if ((sn >= 0) !== (F.stepSin >= 0)) {
+        L.chassis.updateWorldMatrix(true, false);
+        formAt.set(sn >= 0 ? 1.5 : -1.5, 0, 0.5); L.chassis.localToWorld(formAt);
+        ctx.events.emit('machine.form', { id, at: formAt, stand: true, beat: 'step', k: F.wa });
+      }
+      F.stepSin = sn;
+    }
+    poseForm(id);
+  }
+  function rot(out: THREE.Quaternion, p: number, y: number, r: number): THREE.Quaternion { fe.set(p * DEG, y * DEG, r * DEG, 'YXZ'); return out.setFromEuler(fe); }
+  /** write every module of a unit: its standing seat (animated by the game's walk / melee inputs) blended from home */
+  function poseForm(id: MachineId): void {
+    const L = life[id], F = L.form, D = FORMS[id];
+    // the animation pose: melee / alternate attack keys plus the walk
+    const P = poseA;
+    if (F.kind === 0) samplePose(POSES[id].melee, F.u, P);
+    else if (F.kind === 2) samplePose(POSES[id].alt, F.u, P);
+    else Object.assign(P, ZERO);
+    if (D.rest) for (const k in D.rest) { const kk = k as keyof Pose; P[kk] += D.rest[kk] ?? 0; }
+    const sw = Math.sin(F.wp) * F.wa;
+    P.ll += D.swing * sw; P.lr -= D.swing * sw;
+    P.dy += D.bob * Math.abs(Math.cos(F.wp)) * F.wa - D.bob * 0.5 * F.wa;
+    P.br += D.sway * sw; P.al -= D.swing * 0.6 * sw; P.ar += D.swing * 0.6 * sw;
+    P.by += F.twist;
+    hipV.set(D.hip[0], D.hip[1], D.hip[2]);
+    rot(bq, P.bp, P.by, P.br);
+    for (let i = 0; i < F.seats.length; i++) {
+      const st = F.seats[i], m = F.refs[i];
+      fp.copy(st.pos); fq.copy(st.quat);
+      const pv = D.pivots[st.role];
+      let lp = 0, ly = 0, lr = 0;
+      switch (st.role) {
+        case 'legL': lp = P.ll; break;
+        case 'legR': lp = P.lr; break;
+        case 'armL': lp = P.al; lr = P.alr; break;
+        case 'armR': lp = P.ar; lr = P.arr; break;
+        case 'head': lp = P.hp; ly = P.hy; break;
+        case 'tail': lp = P.tp; break;
+        default: break;
+      }
+      if (pv && (lp !== 0 || ly !== 0 || lr !== 0)) {
+        piv.set(pv[0], pv[1], pv[2]);
+        rot(rq, lp, ly, lr);
+        fp.sub(piv).applyQuaternion(rq).add(piv);
+        fq.premultiply(rq);
+      }
+      if (st.role !== 'legL' && st.role !== 'legR' && st.role !== 'base') {
+        fp.sub(hipV).applyQuaternion(bq).add(hipV);
+        fq.premultiply(bq);
+        fp.y += P.dy;
+        fp.z += P.dz;
+      }
+      const b = seatBlend(F, i);
+      m.obj.position.lerpVectors(m.homePos, fp, b);
+      m.obj.position.y += Math.sin(Math.PI * Math.max(0, Math.min(1, b))) * (1.2 + 0.08 * m.piece.mass_t);
+      m.obj.quaternion.slerpQuaternions(m.homeQuat, fq, b);
+      const kn = st.knee * Math.max(0, Math.min(1.08, b));
+      if (st.knee !== 0 && kn !== m.knee) setKnee(m.key, kn);
+    }
+    void poseB;
+  }
+
   const api: MachinesLike = {
     units, modules, showWhole,
     wholeShown: (id) => !!life[id]?.wholeOn,
     takeModule(key, parent) {
       const m = modules[key];
       const r = rigs[key];
+      if (life[m.unit].form.s > 0 && units[m.unit].inVehicle) { api.snapForm!(m.unit, false); showWhole(m.unit, false); } // a standing machine is in its vehicle seats first
       if (life[m.unit].wholeOn) showWhole(m.unit, false); // the call: the modules take over before the first one moves
       parent.attach(m.obj);
       units[m.unit].inVehicle = false;
@@ -245,15 +358,45 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
         const r = rigs[key];
         if (r.extra) r.extra.visible = true;
       }
-      for (const id of UNIT_ORDER) { units[id].inVehicle = true; showWhole(id, true); }
+      for (const id of UNIT_ORDER) {
+        const F = life[id].form; F.s = 0; F.want = 0; F.dirty = false; F.kind = -1; F.wa = 0; F.twist = 0;
+        for (let i = 0; i < F.last.length; i++) F.last[i] = 0;
+        units[id].inVehicle = true; showWhole(id, true);
+      }
     },
     update(dt, t) {
       for (const id of UNIT_ORDER) {
-        const u = units[id];
-        if (u.inVehicle) u.drive(dt, u.speed, t);
+        const u = units[id], F = life[id].form;
+        if (u.inVehicle) { u.drive(dt, F.s > 0 ? 0 : u.speed, t); formTick(id, dt); }
         else spin(life[id], dt, 0, 0, id === 'PHOENIX'); // out of the vehicle: rotor stays folded, fans idle
       }
     },
+    setForm(id, stand) {
+      const L = life[id], F = L.form, u = units[id];
+      if (!u.inVehicle || !L.rigs.every((r) => r.obj.parent === L.chassis)) return false;
+      const want = stand ? 1 : 0;
+      if (F.want === want) return false;
+      if (F.s > 0 && F.s < 1) return false; // mid-change: no spam
+      F.want = want; F.dirty = true;
+      if (stand) { showWhole(id, false); }
+      L.chassis.updateWorldMatrix(true, false);
+      formAt.set(0, FORMS[id].mid * 0.6, 0); L.chassis.localToWorld(formAt);
+      ctx.events.emit('machine.form', { id, at: formAt, stand, beat: 'start', k: 1 });
+      return true;
+    },
+    snapForm(id, stand) {
+      const L = life[id], F = L.form;
+      if (!units[id].inVehicle) return;
+      F.want = F.s = stand ? 1 : 0; F.dirty = true;
+      for (let i = 0; i < F.last.length; i++) F.last[i] = F.s;
+      if (stand) showWhole(id, false);
+      poseForm(id);
+      if (!stand) { homeForm(id); showWhole(id, true); }
+    },
+    formK: (id) => life[id].form.s,
+    standing: (id) => life[id].form.want === 1,
+    formBusy: (id) => { const F = life[id].form; return F.s !== F.want ? Math.abs(F.want - F.s) * FORM_DUR : 0; },
+    formAnim(id, wp, wa, kind, u, twist) { const F = life[id].form; F.wp = wp; F.wa = wa; F.kind = kind; F.u = u; F.twist = twist; },
     reset() {
       api.returnAll();
       for (const id of UNIT_ORDER) {

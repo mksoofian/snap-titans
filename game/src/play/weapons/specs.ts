@@ -72,6 +72,17 @@ export const WEAPON_SPECS: Record<WeaponKind, WeaponSpec> = {
   gunpod: S({ speed: 520, gravity: 3, life: 1.4, damage: 6, cap: 40, gap: 0.2, recoil: 0.15, spread: 0.005, impulse: 40, hitStop: 0, shake: 0.08 }),
   // CHIMERA gold chin lance: an instant beam, precise, core bonus (x2 on the core, applied here)
   lance: S({ damage: 30, reach: 320, cap: 4, gap: 1.5, recoil: 0.3, hitStop: 2, shake: 0.3, impulse: 150 }),
+  // ---- R13 standing forms (standing forms owner, 29 Nov): each its own look and flight ----
+  // Kitsune standing: one tail fires a single aimed round: a long ice-blue streak, very fast, hard thud
+  tailshot: S({ speed: 900, gravity: 0.5, life: 0.9, damage: 26, cap: 8, gap: 0.75, recoil: 0.25, spread: 0.0015, hitStop: 2, shake: 0.25, impulse: 140 }),
+  // Behemoth standing: both stack mortars fired flat: a short cone of white-hot pellets (dies out at ~45 m)
+  shotgun: S({ speed: 340, gravity: 6, life: 0.14, damage: 7, cap: 40, gap: 1.15, recoil: 0.6, spread: 0.1, shake: 0.5, impulse: 60 }),
+  // Ladon standing: a wagon drum / rubble block thrown by the grab on a low arc; lands with a crushing thud and dust
+  rubble: S({ speed: 40, gravity: 22, life: 6, damage: 30, radius: 6, cap: 6, gap: 1.7, recoil: 0.5, hitStop: 3, shake: 0.7, impulse: 400 }),
+  // Aspidochelone standing: drums rolled along the ground as mines; burst when an Ember is within 6 m or after 8 s
+  mine: S({ speed: 18, gravity: 22, life: 9, damage: 34, radius: 8, explosive: true, cap: 6, gap: 2.0, recoil: 0.3, shake: 0.6, impulse: 200 }),
+  // the standing forms' melee contact (claws, horns, blades, kicks, the shell): no projectile; sparks, chips, slag
+  claw: S({ damage: 24, reach: 12, cap: 8, gap: 1, recoil: 0.5, hitStop: 4, shake: 0.6, impulse: 900 }),
 };
 
 /** muzzle speed per kind (m/s): what a sight needs for lead and arcs */
@@ -80,9 +91,9 @@ export const MUZZLE_SPEED: Record<WeaponKind, number> = Object.fromEntries(
 ) as Record<WeaponKind, number>;
 
 /** arcing kinds (the ground-ring sight): mortar high arc, drum low arc */
-export const ARC_KINDS: readonly WeaponKind[] = ['mortar', 'drum'];
+export const ARC_KINDS: readonly WeaponKind[] = ['mortar', 'drum', 'rubble', 'mine'];
 /** which arc fire() picks when given a target point */
-export const HIGH_ARC: Partial<Record<WeaponKind, boolean>> = { mortar: true, drum: false, bowcannon: false, hook: false };
+export const HIGH_ARC: Partial<Record<WeaponKind, boolean>> = { mortar: true, drum: false, bowcannon: false, hook: false, rubble: false, mine: false };
 
 /** the squad's real fire pattern (used by the dev page's budget run): kind, owner, seconds between fire() calls */
 export const SQUAD_RATES: readonly { kind: WeaponKind; owner: string; gap: number }[] = [

@@ -42,11 +42,28 @@ async function boot(): Promise<void> {
   await machines.modelsReady;
   const view = q.get('view') ?? 'row';
   const only = (q.get('id') ?? 'KITSUNE') as MachineId;
-  const X: Record<MachineId, number> = { KITSUNE: -26, BEHEMOTH: -12, LADON: 2, PHOENIX: 16, ASPIDOCHELONE: 32 };
+  const X: Record<MachineId, number> = { KITSUNE: -28, BEHEMOTH: -13, LADON: 2, PHOENIX: 16, ASPIDOCHELONE: 32 };
   for (const id of UNIT_ORDER) {
     const u = machines.units[id];
     u.root.position.set(view === 'row' ? X[id] : 0, id === 'PHOENIX' ? Number(q.get('alt') ?? 0) : 0, 0);
     u.root.visible = view === 'row' || id === only;
+  }
+  // R13: ?form=stand shows the standing forms; ?form=0.5 a mid-change frame (s of the change, toward standing);
+  // ?melee=<u> the melee pose at u, ?walk=<phase rad> a walk pose
+  const form = q.get('form');
+  const stand = form === 'stand' || (form !== null && Number(form) > 0);
+  if (form === 'stand') for (const id of UNIT_ORDER) machines.snapForm!(id, true);
+  else if (form !== null && Number(form) > 0) {
+    for (const id of UNIT_ORDER) machines.setForm!(id, true);
+    for (let i = 0; i < Math.round(Number(form) * 60); i++) machines.update(1 / 60, i / 60);
+  }
+  if (stand && (q.get('melee') || q.get('walk') || q.get('alt'))) {
+    for (const id of UNIT_ORDER) {
+      if (q.get('melee')) machines.formAnim!(id, 0, 0, 0, Number(q.get('melee')), 0);
+      else if (q.get('alt')) machines.formAnim!(id, 0, 0, 2, Number(q.get('alt')), 0);
+      else machines.formAnim!(id, Number(q.get('walk')), 1, -1, 0, 0);
+    }
+    machines.update(1 / 60, 0);
   }
   const t = Number(q.get('t') ?? 0), speed = Number(q.get('speed') ?? 0);
   for (let i = 0; i < Math.round(t * 60); i++) for (const id of UNIT_ORDER) machines.units[id].drive(1 / 60, speed, i / 60);
@@ -114,8 +131,8 @@ async function boot(): Promise<void> {
     const cam = o.cam ?? q.get('cam') ?? 'threeq';
     const id = (o.id ?? only) as MachineId;
     if (view === 'one') for (const u of UNIT_ORDER) machines.units[u].root.visible = u === id;
-    const tgt = view === 'row' ? new THREE.Vector3(3, 3, 0) : view === 'parts' ? new THREE.Vector3(4, 1.5, 0) : machines.units[id].root.position.clone().add(new THREE.Vector3(0, 2.5, 0));
-    const d = view === 'row' ? 62 : view === 'parts' ? 30 : 17;
+    const tgt = view === 'row' ? new THREE.Vector3(3, stand ? 5 : 3, 0) : view === 'parts' ? new THREE.Vector3(4, 1.5, 0) : machines.units[id].root.position.clone().add(new THREE.Vector3(0, stand ? 5.5 : 2.5, 0));
+    const d = view === 'row' ? 66 : view === 'parts' ? 30 : stand ? 25 : 17;
     const dir = cam === 'side' ? new THREE.Vector3(1, 0.15, 0) : cam === 'front' ? new THREE.Vector3(0, 0.2, 1) : cam === 'top' ? new THREE.Vector3(0.01, 1, 0.2) : cam === 'back' ? new THREE.Vector3(-0.7, 0.45, -0.8) : new THREE.Vector3(0.75, 0.42, 0.85);
     if (view === 'parts') dir.set(0.25, 0.55, 1);
     camera.position.copy(tgt).addScaledVector(dir.normalize(), d);

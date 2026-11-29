@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import { UNIT_ORDER, type HudLike, type MachineId, type PlayCtx } from '../types';
 import { INFO } from '../game/info';
 import { CHIMERA_ROW, GRAPPLE, KEY_NAMES, RULES } from '../game/rules';
+import { MELEE } from '../machines/forms';
 import { HUD_CSS } from './style';
 import { createSights } from './sights';
 import { keyName, LAYOUT } from './prompts';
@@ -84,7 +85,7 @@ export function createHud(ctx: PlayCtx): HudLike {
   });
   // key prompt slots (built once, text/classes changed only when they differ)
   const keyEls: { box: HTMLElement; kbd: HTMLElement; txt: HTMLElement; fill: HTMLElement }[] = [];
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 5; i++) {
     const box = document.createElement('div'); box.className = 'key panel';
     const kbd = document.createElement('kbd'); const txt = document.createElement('span'); const fill = document.createElement('div'); fill.className = 'fill';
     box.append(kbd, txt, fill); el.keys.appendChild(box); keyEls.push({ box, kbd, txt, fill });
@@ -295,9 +296,14 @@ export function createHud(ctx: PlayCtx): HudLike {
       let n = 0;
       if (vehicles && phase !== 'call') {
         const u = units[s.active], fireOn = ctx.controls ? ctx.controls.down('fire') : ctx.input.down('j');
-        keySlot(n++, K('fire'), KEY_NAMES[s.active].j, 0, 0, fireOn);
-        keySlot(n++, K('special'), KEY_NAMES[s.active].k, u.specialCd, u.specialMax);
-        keySlot(n++, K('hop'), s.active === 'PHOENIX' ? 'climb' : 'hop', 0, 0);
+        // R13: the standing form's own attacks (alternate fire, melee with its cooldown) and the form key
+        const F = INFO.forms[s.active], st = !!F && F.k > 0;
+        const M = MELEE[s.active];
+        keySlot(n++, K('fire'), st ? M.alt.kind === 'lance' ? 'lance: hold, release' : M.alt.label : KEY_NAMES[s.active].j, 0, 0, fireOn);
+        if (st) keySlot(n++, K('special'), F.melee >= 0 ? 'MELEE' : M.label, F.melee >= 0 ? 0 : F.cd, M.cd + M.dur, F.melee >= 0);
+        else keySlot(n++, K('special'), KEY_NAMES[s.active].k, u.specialCd, u.specialMax);
+        keySlot(n++, K('form'), st ? 'vehicle' : 'stand up', 0, 0);
+        keySlot(n++, K('hop'), s.active === 'PHOENIX' && !st ? 'climb' : 'hop', 0, 0);
         keySlot(n++, K('switch'), 'switch', 0, 0);
       } else if (building) {
         keySlot(n++, K('fire'), 'hold: cover fire', 0, 0, INFO.covering);

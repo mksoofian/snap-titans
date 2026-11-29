@@ -32,6 +32,10 @@ const CHASE: Record<MachineId | 'CHIMERA', ChaseSpec> = {
   CHIMERA: { back: 36, up: 6, side: 8, look: 9, fov: 58, pitch: -0.08, mid: 7, alpha: 0.17 },
 };
 const FAR = [1, 1.45];
+/** R13: how much higher the body of a standing machine is than its vehicle (m): the orbit centre rises by this */
+const STAND_MID: Record<MachineId, number> = { KITSUNE: 3.0, BEHEMOTH: 2.6, LADON: 3.8, PHOENIX: 1.2, ASPIDOCHELONE: 1.4 };
+/** R13: orbit distance factor when standing (closer for the low wide ones, a little further for the tall Kitsune) */
+const STAND_BACK: Record<MachineId, number> = { KITSUNE: 1.2, BEHEMOTH: 0.92, LADON: 1.0, PHOENIX: 0.62, ASPIDOCHELONE: 0.9 };
 const PITCH_MIN = -1.05, PITCH_MAX = 0.42;
 /** seconds without look input before the camera eases back behind a moving machine */
 const RECENTRE_AFTER = 1.2;
@@ -45,6 +49,8 @@ export class PlayCam {
   wide = false;
   target: THREE.Object3D | null = null;
   kind: MachineId | 'CHIMERA' = 'KITSUNE';
+  /** R13: eased standing-form blend of the chased machine */
+  standK = 0;
   far = 0;
   // live pose
   private pos = new THREE.Vector3(0, 10, -190);
@@ -391,14 +397,19 @@ export class PlayCam {
     const up = em.exposed && em.state !== 'dead' && Math.hypot(em.pos.x - tp.x, em.pos.z - tp.z) < 170;
     this.surfK += ((up ? 1 : 0) - this.surfK) * (1 - Math.exp(-dt * 1.5));
     const pull = Math.min(1.3, (1 + 0.1 * this.fireK + 0.1 * this.surfK + 0.6 * this.lockK) * (1 + 0.08 * sk));
-    const back = S.back * far * pull;
+    // R13: a standing machine is framed a little closer and lower (looking up at the walker), centred on its body
+    const U2 = this.kind !== 'CHIMERA' ? ctx.machines : null;
+    const fk = U2 && U2.formK ? U2.formK(this.kind as MachineId) : 0;
+    this.standK += (fk - this.standK) * (1 - Math.exp(-dt * 3));
+    const back = S.back * far * pull * (1 + (STAND_BACK[this.kind === 'CHIMERA' ? 'KITSUNE' : this.kind] - 1) * this.standK);
+    const sideK = 1 + 0.5 * this.standK;
     const sy = Math.sin(this.camYaw), cy = Math.cos(this.camYaw), sp = Math.sin(this.camPitch), cp = Math.cos(this.camPitch);
     const F = this.fwd.set(sy * cp, sp, cy * cp);
-    const px = this.pivot.x, py = this.pivot.y + S.mid, pz = this.pivot.z;
+    const px = this.pivot.x, py = this.pivot.y + S.mid + this.standK * STAND_MID[this.kind === 'CHIMERA' ? 'KITSUNE' : this.kind], pz = this.pivot.z;
     // the line from the camera to the machine is the sight line turned down by alpha: the machine stays at the same
     // screen spot (lower third) at any pitch; right of the camera = (-cos yaw, 0, sin yaw)
-    const pd = Math.max(-1.2, this.camPitch - S.alpha), cd = Math.cos(pd), sd = Math.sin(pd);
-    P.set(px - sy * cd * back - cy * S.side * far, py - sd * back, pz - cy * cd * back + sy * S.side * far);
+    const pd = Math.max(-1.2, this.camPitch - S.alpha * (1 - 0.35 * this.standK)), cd = Math.cos(pd), sd = Math.sin(pd);
+    P.set(px - sy * cd * back - cy * S.side * far * sideK, py - sd * back, pz - cy * cd * back + sy * S.side * far * sideK);
     // lean: rise a touch during a nearby tell
     this.leanT = Math.max(0, this.leanT - dt);
     const want = this.leanT > 0 && this.leanAt.distanceToSquared(tp) < 160 * 160 ? 1 : 0;

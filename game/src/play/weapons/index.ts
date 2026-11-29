@@ -113,9 +113,12 @@ const C = {
 const TRACER_RGB: Partial<Record<WeaponKind, [number, number, number, number, number]>> = {
   // r, g, b (HDR), width, length
   autocannon: [2.0, 2.7, 4.2, 0.3, 12], chin: [4.2, 3.2, 0.9, 0.22, 18], gunpod: [3.6, 3.7, 4.0, 0.4, 14],
+  // R13: the sniper tail is a long wide ice streak; the shotgun pellets short white-hot slugs
+  tailshot: [2.6, 3.6, 6.0, 0.55, 40], shotgun: [4.0, 3.8, 3.2, 0.32, 5],
 };
 const WOUND_KINDS: Partial<Record<WeaponKind, number>> = {
   // wound size per kind (m); rapid guns build one wound by re-heating it
+  tailshot: 1.3, shotgun: 0.9, rubble: 2.0, mine: 1.8, claw: 1.7,
   autocannon: 1.0, chin: 0.8, gunpod: 1.2, rocket: 1.4, salvo: 1.4, mortar: 2.0, bowcannon: 2.8, drum: 1.8, hook: 1.3, crusher: 1.6, lance: 1.5, ram: 1.6,
 };
 
@@ -148,7 +151,7 @@ export function createWeapons(deps: WeaponsDeps): Weapons {
   debris.mesh.castShadow = false;
   const ribbons = new RibbonBuffer(6000);
   glow.mesh.name = 'wpn.glow'; puffs.mesh.name = 'wpn.puffs'; rings.mesh.name = 'wpn.rings'; debris.mesh.name = 'wpn.debris'; ribbons.mesh.name = 'wpn.ribbons';
-  const CAP = { fireball: 96, wound: 28, decal: 64, tracer: 140, rocket: 40, shell: 24, drum: 12, harpoon: 6, drone: 8, cable: 6 };
+  const CAP = { fireball: 96, wound: 28, decal: 64, tracer: 140, rocket: 40, shell: 24, drum: 18, harpoon: 6, drone: 8, cable: 6 };
   const M = createWeaponMeshes(CAP);
   overlay.add(M.fireball, glow.mesh, puffs.mesh, rings.mesh, ribbons.mesh, M.tracer);
   scene.add(debris.mesh, M.wound, M.decal, M.rocket, M.shell, M.drum, M.harpoon, M.drone, M.cable);
@@ -161,7 +164,7 @@ export function createWeapons(deps: WeaponsDeps): Weapons {
   const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3(), v4 = new THREE.Vector3(), v5 = new THREE.Vector3();
   const u1 = new THREE.Vector3(), u2 = new THREE.Vector3(), cw = new THREE.Vector3();
   const impAt = new THREE.Vector3(), impN = new THREE.Vector3(), wv1 = new THREE.Vector3(), wv2 = new THREE.Vector3(), lgAt = new THREE.Vector3(), lgN = new THREE.Vector3();
-  const UP = new THREE.Vector3(0, 1, 0), ZP = new THREE.Vector3(0, 0, 1);
+  const UP = new THREE.Vector3(0, 1, 0), ZP = new THREE.Vector3(0, 0, 1), XP = new THREE.Vector3(1, 0, 0), YP = UP;
   const q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), m4 = new THREE.Matrix4(), m5 = new THREE.Matrix4(), s3 = new THREE.Vector3(), col = new THREE.Color();
   const hitInfo: TargetHitInfo = { point: new THREE.Vector3(), normal: new THREE.Vector3(), part: 'body' };
   const bestInfo: TargetHitInfo = { point: new THREE.Vector3(), normal: new THREE.Vector3(), part: 'body' };
@@ -411,6 +414,25 @@ export function createWeapons(deps: WeaponsDeps): Weapons {
         glint(at, 2 * s, C.white, 2.5, 0.07);
         for (let i = 0; i < 6; i++) puff(at.x, at.y, at.z, dir.x * 8 + rng.range(-3, 3), dir.y * 8 + rng.range(-1, 2), dir.z * 8 + rng.range(-3, 3), 0.4, 1.8, 0xeef2f8, 0.7, 1.2, 3);
         break;
+      case 'tailshot':
+        glint(at, 3 * s, C.blueWhite, 4, 0.09);
+        sparks(at, dir, 6, 40, C.white, C.kitBlue, 0.18 * s, 0.12, 0.2, 0);
+        ball(at.x, at.y, at.z, dir.x * 4, dir.y * 4, dir.z * 4, 1.2 * s, 2.2 * s, C.fireHot, 2.6, C.fire, 0.6, 0.07);
+        for (let i = 0; i < 3; i++) puff(at.x, at.y, at.z, -dir.x * 3 + rng.range(-1, 1), rng.range(0, 1.5), -dir.z * 3 + rng.range(-1, 1), 0.4, 2.0, C.smokeWhite, 1.0, 0.6, 2.4);
+        break;
+      case 'shotgun': {
+        glint(at, 6 * s, C.fireHot, 3.5, 0.1);
+        sparks(at, dir, 26, 50, C.fireHot, C.fire, 0.3 * s, 0.14, 0.5, 4);
+        for (let i = 0; i < 3; i++) { const f = i * 1.4; ball(at.x + dir.x * f, at.y + dir.y * f, at.z + dir.z * f, dir.x * 12, dir.y * 12, dir.z * 12, (2.6 - i * 0.5) * s, (4 - i * 0.6) * s, C.fireHot, 3.2, C.fire, 0.7, 0.14); }
+        for (let i = 0; i < 8; i++) puff(at.x, at.y, at.z, dir.x * 10 + rng.range(-4, 4), dir.y * 10 + rng.range(0, 3), dir.z * 10 + rng.range(-4, 4), 1.0 * s, 4 * s, C.smokeGrey, 1.8, 0.8, 2.2);
+        ring(at, 5 * s, C.fireHot, 0.22, 1.2 * s, false, 2.4, dir);
+        light(at, 0xffb060, 90, 26, 0.14);
+        break;
+      }
+      case 'rubble': case 'mine':
+        for (let i = 0; i < 6; i++) puff(at.x, at.y, at.z, dir.x * 4 + rng.range(-2, 2), rng.range(0.5, 2.5), dir.z * 4 + rng.range(-2, 2), 0.8, 3.0, C.dust, 1.4, 0.5, 2.4);
+        chunks(at, 3, 6, 0.3, 0x4a4038, 1.0, 0.6);
+        break;
       case 'lance':
         glint(at, 5 * s, C.gold, 4, 0.2);
         ball(at.x, at.y, at.z, 0, 0, 0, 2.5 * s, 3.5 * s, C.goldWhite, 3.5, C.gold, 1, 0.25);
@@ -427,7 +449,24 @@ export function createWeapons(deps: WeaponsDeps): Weapons {
     const hasPt = aimOf(aim, muzzle, fDir, fPt);
     const dmg = opts.damage ?? sp.damage;
     switch (kind) {
-      case 'autocannon': case 'chin': case 'gunpod': {
+      case 'shotgun': {
+        // a cone of pellets from both stacks, one flash
+        let first = 0;
+        const base = v5.copy(fDir);
+        for (let i = 0; i < 9; i++) {
+          fDir.copy(base); jitter(fDir, opts.spread ?? sp.spread);
+          const p = alloc('shotgun');
+          if (!first) first = p.id;
+          p.owner = owner; p.damage = dmg; p.scale = s; p.life = sp.life * rng.range(0.85, 1.15);
+          p.pos.copy(muzzle); p.prev.copy(muzzle); p.vel.copy(fDir).multiplyScalar(sp.speed * rng.range(0.9, 1.08)); p.dir.copy(fDir);
+        }
+        muzzleFlash('shotgun', muzzle, base, s);
+        emitFire('shotgun', owner, muzzle, base);
+        shake(sp.shake * 0.6, muzzle);
+        return first;
+      }
+      case 'claw': return fireClaw(muzzle, fDir, owner, dmg, s, opts.reach ?? sp.reach);
+      case 'autocannon': case 'chin': case 'gunpod': case 'tailshot': {
         jitter(fDir, opts.spread ?? sp.spread);
         const p = alloc(kind);
         p.owner = owner; p.damage = dmg; p.scale = s; p.life = sp.life;
@@ -464,7 +503,7 @@ export function createWeapons(deps: WeaponsDeps): Weapons {
         }
         return first;
       }
-      case 'mortar': case 'drum': case 'bowcannon': case 'hook': {
+      case 'mortar': case 'drum': case 'bowcannon': case 'hook': case 'rubble': case 'mine': {
         const p = alloc(kind);
         p.owner = owner; p.damage = dmg; p.scale = s; p.life = sp.life; p.reach = opts.reach ?? sp.reach;
         p.pos.copy(muzzle); p.prev.copy(muzzle);
@@ -472,7 +511,7 @@ export function createWeapons(deps: WeaponsDeps): Weapons {
         jitter(fDir, opts.spread ?? sp.spread);
         p.dir.copy(fDir); p.vel.copy(fDir).multiplyScalar(sp.speed);
         p.spinAx.set(rng.range(-1, 1), rng.range(-1, 1), rng.range(-1, 1)).normalize();
-        p.spin = kind === 'drum' ? rng.range(6, 10) : kind === 'mortar' ? 9 : 0;
+        p.spin = kind === 'drum' || kind === 'mine' ? rng.range(6, 10) : kind === 'mortar' ? 9 : kind === 'rubble' ? rng.range(3, 6) : 0;
         if (kind === 'hook') {
           p.anchor = opts.anchor ?? null; p.anchorPos.copy(muzzle); p.state = 0;
         }
@@ -558,6 +597,18 @@ export function createWeapons(deps: WeaponsDeps): Weapons {
         emitHit(kind, p.owner, v3, v4.normalize().negate(), 'body', t.id, p.damage * k, v4.negate(), true, R);
       }
       if (target && (what === 'body' || what === 'core')) addWound(target, at, normal, WOUND_KINDS[kind] ?? 1.5, 1);
+    } else if (kind === 'rubble') {
+      // a crushing thud: no fire; a dust burst, a ground ring, the block breaks into chunks; splash on what is near
+      const R = sp.radius;
+      const gy = deps.groundY(at.x, at.z);
+      thud('gunpod', at, normal, what, 1.6, v2);
+      ring(v3.set(at.x, gy, at.z), R * 2, 0xd8cfc0, 0.5, R * 0.3, true, 2);
+      for (let i = 0; i < 14; i++) { const a = (i / 14) * Math.PI * 2; puff(at.x, Math.max(gy, at.y - 1) + 0.5, at.z, Math.cos(a) * R * 2, rng.range(1, 4), Math.sin(a) * R * 2, R * 0.3, R * 0.8, C.dust, 2.0, 0.8, 2.4); }
+      chunks(at, 12, 12, 0.6, 0x4a4038, 2.0, 0.8);
+      emitHit(kind, p.owner, at, normal, what, target ? target.id : null, dmg, v2, false, R);
+      if (target && (what === 'body' || what === 'core')) addWound(target, at, normal, WOUND_KINDS.rubble!, 0.8);
+      if (target && what !== 'ground') hitStop(sp.hitStop, at);
+      shake(sp.shake, at);
     } else {
       thud(kind, at, normal, what, p.scale, v2);
       emitHit(kind, p.owner, at, normal, what, target ? target.id : null, dmg, v2, false, 0);
@@ -631,9 +682,9 @@ export function createWeapons(deps: WeaponsDeps): Weapons {
   }
 
   function thud(kind: WeaponKind, at: THREE.Vector3, normal: THREE.Vector3, what: WeaponHitWhat, s: number, dir: THREE.Vector3): void {
-    const c0 = kind === 'chin' || kind === 'lance' ? C.goldWhite : kind === 'autocannon' ? C.blueWhite : C.white;
-    const c1 = kind === 'chin' || kind === 'lance' ? C.gold : kind === 'autocannon' ? C.kitBlue : 0x8fa8c8;
-    const heavy = kind === 'gunpod' || kind === 'lance' || kind === 'hook';
+    const c0 = kind === 'chin' || kind === 'lance' ? C.goldWhite : kind === 'autocannon' || kind === 'tailshot' ? C.blueWhite : C.white;
+    const c1 = kind === 'chin' || kind === 'lance' ? C.gold : kind === 'autocannon' || kind === 'tailshot' ? C.kitBlue : 0x8fa8c8;
+    const heavy = kind === 'gunpod' || kind === 'lance' || kind === 'hook' || kind === 'tailshot';
     v3.copy(normal).multiplyScalar(0.7).addScaledVector(dir, -0.3).normalize();
     if (what === 'ground') {
       // a ground hit kicks a spray of dust and bright chips: a strafing run reads as a line of these
@@ -845,6 +896,57 @@ export function createWeapons(deps: WeaponsDeps): Weapons {
     return nextId++;
   }
 
+  /** R13 mine: rolls along the ground (slows), arms after 0.5 s, bursts near an Ember or when the fuse runs out */
+  function stepMine(p: Proj, dt: number): void {
+    p.age += dt; p.prev.copy(p.pos);
+    const k = Math.exp(-dt * 0.55);
+    p.vel.x *= k; p.vel.z *= k;
+    p.pos.x += p.vel.x * dt; p.pos.z += p.vel.z * dt;
+    p.pos.y = deps.groundY(p.pos.x, p.pos.z) + 0.9;
+    p.dir.set(p.vel.x, 0, p.vel.z); if (p.dir.lengthSq() < 1e-6) p.dir.set(0, 0, 1); p.dir.normalize();
+    p.emitAcc += dt;
+    if (p.emitAcc >= 0.12 && p.vel.lengthSq() > 4) { p.emitAcc = 0; puff(p.pos.x, p.pos.y - 0.7, p.pos.z, 0, 0.8, 0, 0.4, 1.6, C.dust, 0.8, 0.3, 2.4, 0.02, 0.7); }
+    // a blinking cold lamp so the player sees it lying there
+    if (Math.floor(p.age * 3) !== Math.floor((p.age - dt) * 3)) glint(v1.set(p.pos.x, p.pos.y + 1.0, p.pos.z), 1.2, C.kitBlue, 3, 0.12);
+    p.fuse -= dt;
+    let near: WeaponTarget | null = null;
+    if (p.age > 0.5) for (const t of targets()) { if (!t.alive() || (t as WeaponTarget & { solid?: boolean }).solid) continue; if (t.closest(p.pos, v2) < 6) { near = t; break; } }
+    // a solid (prop, wreck) in the way stops it
+    if (sweep(p.prev, p.pos, false) >= 0 && !near) { p.vel.multiplyScalar(-0.2); p.pos.copy(p.prev); }
+    if (near || p.fuse <= 0 || p.age >= p.life) {
+      impact(p, v3.copy(p.pos), UP, near ? 'body' : 'ground', near);
+      kill(p);
+    }
+  }
+  /** R13 melee contact (claws, horns, blades, a kick, the shell): the target nearest `at` within reach is struck:
+   *  sparks, chips and slag, a slash ring, a wound, hit-stop. Misses whoosh. No projectile. */
+  function fireClaw(at: THREE.Vector3, dir: THREE.Vector3, owner: string, dmg: number, s: number, reach: number): number {
+    let best: WeaponTarget | null = null, bd = Infinity;
+    for (const t of targets()) { if (!t.alive()) continue; const d = t.closest(at, v5); if (d < bd) { bd = d; best = t; v2.copy(v5); } }
+    emitFire('claw', owner, at, dir);
+    if (best && bd <= reach) {
+      v3.subVectors(at, v2); if (v3.lengthSq() < 1e-6) v3.copy(dir).negate(); v3.normalize();
+      best.raycast(v4.copy(v2).addScaledVector(v3, 3), v5.copy(v2).addScaledVector(v3, -2), hitInfo);
+      const what: WeaponHitWhat = hitInfo.part === 'core' ? 'core' : hitInfo.part;
+      sparks(v2, v3, Math.round(34 * s), 26, C.white, 0x8fa8c8, 0.22 * s, 0.6, 1.4);
+      glint(v2, 5 * s, C.white, 3.5, 0.12);
+      ring(v2, 6 * s, C.white, 0.3, 1.2, false, 2.6, dir);
+      chunks(v2, Math.round(6 * s), 11, 0.42, what === 'plate' ? 0x3a3640 : C.slag, 1.6, 0.8);
+      for (let i = 0; i < 6; i++) puff(v2.x, v2.y, v2.z, v3.x * 5 + rng.range(-3, 3), rng.range(1, 4), v3.z * 5 + rng.range(-3, 3), 0.8, 3.2, 0x6a6560, 1.2, 0.5, 2.2);
+      // molten slag spurts from flesh (the Ember's own glow)
+      if (what !== 'plate') sparks(v2, v3, 14, 12, C.molten, 0x7a2a08, 0.26, 0.9, 0.9, 20);
+      emitHit('claw', owner, v2, v3, what, best.id, dmg * partMul('claw', what), dir, false, 0);
+      if (what !== 'plate') addWound(best, v2, v3, WOUND_KINDS.claw! * s, 1);
+      hitStop(WEAPON_SPECS.claw.hitStop, v2);
+      shake(WEAPON_SPECS.claw.shake * s, v2);
+    } else {
+      sparks(at, dir, 4, 10, C.white, 0x8fa8c8, 0.1, 0.25, 1.4);
+      for (let i = 0; i < 3; i++) puff(at.x, at.y, at.z, dir.x * 8 + rng.range(-2, 2), rng.range(0, 2), dir.z * 8 + rng.range(-2, 2), 0.5, 2.4, C.dust, 0.6, 0.6, 2.6);
+      emitHit('claw', owner, at, UP, 'nothing', null, 0, dir, false, 0);
+    }
+    return nextId++;
+  }
+
   // ---------------------------------------------------------------------------------------------- the step
   function pushHist(p: Proj): void {
     const w = (p.hh + p.hn) % HN;
@@ -891,9 +993,17 @@ export function createWeapons(deps: WeaponsDeps): Weapons {
         p.histAcc += dt; if (p.histAcc >= 1 / 30) { p.histAcc = 0; pushHist(p); }
         break;
       }
+      case 'mine': if (p.bounced) { stepMine(p, dt); return; } // falls through while airborne
+      // eslint-disable-next-line no-fallthrough
+      case 'rubble':
       case 'mortar': case 'bowcannon': case 'drum': case 'hook': {
         if (p.kind === 'hook' && p.state !== 0) { stepHook(p, dt); return; }
         stepBallistic(p.pos, p.vel, sp.gravity, dt);
+        if (p.kind === 'rubble') {
+          // a dust trail and bits falling off the block
+          p.emitAcc += dt;
+          while (p.emitAcc >= 0.06) { p.emitAcc -= 0.06; puff(p.pos.x, p.pos.y, p.pos.z, rng.range(-0.6, 0.6), rng.range(-0.5, 0.4), rng.range(-0.6, 0.6), 0.6, 2.4, C.dust, 1.1, 0.2, 1.6, 0.02, 0.8); if (rng.chance(0.3)) chunks(p.pos, 1, 2, 0.22, 0x4a4038, 0.9, 0.2); }
+        }
         p.dir.copy(p.vel).normalize();
         p.emitAcc += dt;
         const every = p.kind === 'bowcannon' ? 0.03 : p.kind === 'mortar' ? 0.045 : 0.07;
@@ -928,6 +1038,14 @@ export function createWeapons(deps: WeaponsDeps): Weapons {
     if (f >= 0) {
       const what = lastWhat, tgt = bestTarget;
       v3.copy(bestInfo.point); v4.copy(bestInfo.normal);
+      if (p.kind === 'mine' && (what === 'ground' || what === 'prop') && !p.bounced) {
+        // lands and starts to roll along the ground
+        p.bounced = true; p.fuse = 8; p.pos.copy(v3); p.pos.y = deps.groundY(v3.x, v3.z) + 0.9;
+        p.vel.y = 0; v1.set(p.vel.x, 0, p.vel.z); const hs = v1.length(); if (hs > 1e-3) p.vel.multiplyScalar(Math.max(14, hs) / hs);
+        puff(v3.x, v3.y + 0.3, v3.z, 0, 2, 0, 0.8, 2.8, C.dust, 1.0, 0.5, 2.5);
+        ring(v3, 3, 0xd8d0c4, 0.3, 0.6, true, 1.4);
+        return;
+      }
       if (p.kind === 'drum' && what === 'ground' && !p.bounced) {
         // bounce once, then burst
         p.bounced = true; p.fuse = 0.42;
@@ -1162,10 +1280,12 @@ export function createWeapons(deps: WeaponsDeps): Weapons {
         }
         strip(n);
         if (k === 'mortar') nsh = shadow(p, nsh, 2.2 * p.scale);
-      } else if (k === 'drum') {
+      } else if (k === 'drum' || k === 'mine' || k === 'rubble') {
         if (nd >= CAP.drum) continue;
-        q1.setFromAxisAngle(p.spinAx, p.age * p.spin);
-        m4.compose(p.pos, q1, s3.setScalar(1.8 * p.scale));
+        if (k === 'mine' && p.bounced) { q1.setFromUnitVectors(ZP, p.dir); q2.setFromAxisAngle(XP, -p.age * 4); q1.multiply(q2); q2.setFromAxisAngle(YP, Math.PI / 2); q1.multiply(q2); }
+        else q1.setFromAxisAngle(p.spinAx, p.age * p.spin);
+        if (k === 'rubble') m4.compose(p.pos, q1, s3.set(3.0, 2.2, 3.6)); else
+        m4.compose(p.pos, q1, s3.setScalar((k === 'mine' ? 2.0 : 1.8) * p.scale));
         M.drum.setMatrixAt(nd++, m4);
         nsh = shadow(p, nsh, 1.8 * p.scale);
       } else if (k === 'hook') {

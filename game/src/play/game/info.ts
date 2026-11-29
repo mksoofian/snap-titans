@@ -35,6 +35,8 @@ export const INFO = {
   skipHold: 0,
   // ---- fight integrator 29 Nov (R7, R8, R12) ----
   /** one live word per machine (FIRING HOOKED REPAIRING DIGGING MOVING DOWN) and a hit flash timer (s) */
+  /** R13 standing forms per machine: stand (target), k (0 vehicle .. 1 standing), melee (s into it, -1 none), cd, hits landed, alt shots */
+  forms: {} as Record<MachineId, { stand: boolean; k: number; melee: number; cd: number; hits: number; alts: number; changes: number; melees: number }>,
   squadWord: { KITSUNE: 'MOVING', BEHEMOTH: 'MOVING', LADON: 'MOVING', PHOENIX: 'MOVING', ASPIDOCHELONE: 'MOVING' } as Record<MachineId, string>,
   squadFlash: { KITSUNE: 0, BEHEMOTH: 0, LADON: 0, PHOENIX: 0, ASPIDOCHELONE: 0 } as Record<MachineId, number>,
   /** the Ridgeback's core health (R8) */

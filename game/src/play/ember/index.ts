@@ -256,6 +256,10 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
   const sweepAt = new THREE.Vector3(), throwTo = new THREE.Vector3(), throwFrom = new THREE.Vector3();
   /** fight integrator 29 Nov (R8, R12, R14): cable hold, topple, flinch spring, trench trip */
   let holdT = 0, toppleT = 0, toppleSide = 1, toppleAnim = 0, flinchRoll = 0, flinchYaw = 0, tripNext = false, tripped = false;
+  // standing forms owner (R13): melee marks. torn: spine plate sections torn off (hidden; a raw patch the game makes
+  // take extra damage); liftT / liftI: a section levered up for a moment; headKnock: the head knocked aside (rad)
+  const torn = [false, false, false];
+  let tornN = 0, liftT = 0, liftI = 0, headKnock = 0;
   /** chimera owner 29 Nov (R9): thrown by CHIMERA's slam (an arc, then it lands toppled) */
   let tossT = 0, tossDur = 0, tossDx = 0, tossDz = 0, tossSide = 1, tossDown = 0;
   const pos = new THREE.Vector3(), target = new THREE.Vector3(), slamAt = new THREE.Vector3(), site = new THREE.Vector3();
@@ -401,6 +405,21 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
     get toppled() { return toppleT; },
     get staggered() { return staggerT; },
     get tripped() { return tripped; },
+    get torn() { return tornN; },
+    tearPlate(near) {
+      if (state === 'dead' || !api.exposed) return -1;
+      // the section nearest to the grab point (body frame z) that is still on
+      let best = -1, bd = Infinity;
+      root.updateMatrixWorld();
+      const lz = near ? near.clone().applyMatrix4(rig.pose.matrixWorld.clone().invert()).z : 0;
+      for (let i = 0; i < 3; i++) { if (torn[i]) continue; const d = Math.abs(PIV.ridge[i][2] - lz); if (d < bd) { bd = d; best = i; } }
+      if (best < 0) return -1;
+      torn[best] = true; tornN++;
+      rig.ridge[best].visible = false;
+      return best;
+    },
+    liftPlate(seconds) { if (state === 'dead' || !api.exposed) return; liftT = Math.max(liftT, seconds); liftI = (liftI + 1) % 3; if (torn[liftI]) liftI = (liftI + 1) % 3; },
+    knockHead(side, k) { if (state === 'dead' || !api.exposed) return; headKnock = Math.max(-0.7, Math.min(0.7, headKnock + side * 0.55 * k)); },
     flinch(side, k) {
       if (state === 'dead' || !api.exposed) return;
       flinchRoll = Math.max(-0.22, Math.min(0.22, flinchRoll + side * 0.09 * k));
@@ -527,6 +546,8 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
       pose(dt);
     },
     reset() {
+      for (let i = 0; i < 3; i++) { torn[i] = false; rig.ridge[i].visible = true; }
+      tornN = 0; liftT = 0; headKnock = 0;
       holdT = 0; tossT = 0; toppleT = 0; toppleAnim = 0; flinchRoll = 0; flinchYaw = 0; tripNext = false; tripped = false; api.coreHp = api.coreMax ?? CORE_MAX;
       state = 'burrow'; st = 0; mode = 'hunt'; core = 0; coreAnim = 0; pinT = 0; slamCd = 0; api.heat = 0; heatBand = 0; firstChimera = true;
       sweepT = 0; sweepCd = 3; sweepAnim = 0; throwT = 0; throwCd = 4;
@@ -1113,7 +1134,8 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
     for (let i = 0; i < rig.ridge.length; i++) {
       const r = rig.ridge[i], pv = PIV.ridge[i];
       const settle = 0.015 * noise1(clock * 0.35 + i * 7, 31 + i);
-      r.position.y = pv[1] + ridgeUp * (1.6 + 0.4 * i) + rattle * 0.12 * Math.sin(clock * 41 + i * 2.3);
+      const lev = i === liftI && liftT > 0 ? Math.min(1, liftT * 2) : 0;
+      r.position.y = pv[1] + ridgeUp * (1.6 + 0.4 * i) + rattle * 0.12 * Math.sin(clock * 41 + i * 2.3) + lev * 2.4;
       r.rotation.set(ridgeUp * (i === 0 ? -0.12 : i === 2 ? 0.12 : 0) + settle, 0, rattle * 0.07 * Math.sin(clock * 33 + i * 1.9) + settle);
     }
     // legs: slow walk cycle on the spade legs, braced in the slam, flailing when pinned
@@ -1126,7 +1148,8 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
       L.position.y = PIV.legs[i][1] + Math.max(0, Math.cos(ph)) * 0.35 * walkAmt;
     }
     // head: dips to feed, rises in the breach, digs in the dive; tail sways
-    rig.head.rotation.set(feedAmt * (0.22 + 0.1 * Math.sin(clock * 2.6)) + (state === 'dive' ? 0.2 : 0) + (pinned ? 0.1 * Math.sin(clock * 7) : 0), 0.04 * Math.sin(clock * 0.7), 0);
+    liftT = Math.max(0, liftT - dt); headKnock *= Math.exp(-dt * 1.4);
+    rig.head.rotation.set(feedAmt * (0.22 + 0.1 * Math.sin(clock * 2.6)) + (state === 'dive' ? 0.2 : 0) + (pinned ? 0.1 * Math.sin(clock * 7) : 0), 0.04 * Math.sin(clock * 0.7) + headKnock, -headKnock * 0.4);
     // A2 tail sweep: cocks away from the victim in the wind-up, then lashes through toward it
     sweepAnim = Math.max(0, sweepAnim - dt * 1.6);
     const cock = sweepT > 0 ? -sweepSide * 0.5 * Math.min(1, 1 - sweepT / (RIDGEBACK.sweepWind * tune.tells) + 0.2) : 0;

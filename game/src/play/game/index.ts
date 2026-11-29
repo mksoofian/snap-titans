@@ -21,7 +21,8 @@ import { bodySeg, fitBodies, rectDepth, segSeg } from './bodies';
 import { INFO } from './info';
 import { buildGrid, findPath } from './nav';
 import { resolveAim } from '../input/aim';
-import { CHIMERA_WEAPONS, MACHINE_WEAPONS, SIGHTS } from '../ui/sights';
+import { CHIMERA_WEAPONS, MACHINE_WEAPONS, SIGHTS, STAND_WEAPONS } from '../ui/sights';
+import { MELEE } from '../machines/forms';
 import { keyName, type PromptAction } from '../ui/prompts';
 
 const wrap = (a: number): number => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
@@ -183,7 +184,9 @@ export function createGame(ctx: PlayCtx): GameLike {
     phase = p; phaseTime = 0;
     events.emit('phase', { phase: p, prev });
   }
-  const flying = (id: MachineId): boolean => id === 'PHOENIX' && (phase !== 'call' || units.PHOENIX.root.position.y - level.groundY(units.PHOENIX.root.position.x, units.PHOENIX.root.position.z) > 4);
+  const flying = (id: MachineId): boolean => id === 'PHOENIX' && phxAlt > 4 && (phase !== 'call' || units.PHOENIX.root.position.y - level.groundY(units.PHOENIX.root.position.x, units.PHOENIX.root.position.z) > 4);
+  /** R13: the Phoenix's flight height eases down to the ground when it stands and back up when it flies again */
+  let phxAlt: number = RULES.phoenixAlt;
 
   // ------------------------------------------------------------------ damage
   function damageUnit(u: MachineUnit, amount: number, at: THREE.Vector3): void {
@@ -191,6 +194,7 @@ export function createGame(ctx: PlayCtx): GameLike {
     if (INFO.hop[u.id] >= RULES.dodgeHeight) return; // hopped clear
     const asp = units.ASPIDOCHELONE;
     if (shellT > 0 && !asp.disabled && u.root.position.distanceTo(asp.root.position) <= SPECIAL.shellRange) amount *= 0.5;
+    if (standK(u.id) > 0.5) amount *= STAND.armour; // R13: the standing form is tougher
     u.hp = Math.max(0, u.hp - amount);
     damageTaken += amount;
     INFO.hurtAge = 0; INFO.hurtAmount = amount;
@@ -210,7 +214,12 @@ export function createGame(ctx: PlayCtx): GameLike {
         if (flying(id)) continue;
         const d = Math.hypot(u.root.position.x - at.x, u.root.position.z - at.z);
         // horde owner: a wreck between the blast and the machine is cover
-        if (d <= radius) damageUnit(u, behindWreck(at, u.root.position) ? amount * 0.35 : amount, at);
+        if (d <= radius) {
+          damageUnit(u, behindWreck(at, u.root.position) ? amount * 0.35 : amount, at);
+          // R13: the blast throws a machine back; a standing one plants its feet and goes a third as far
+          const k = (1 - d / Math.max(1, radius)) * STAND.throwV * (standK(id) > 0.5 ? STAND.throwK : 1) / Math.max(1, d);
+          kb[id].x += (u.root.position.x - at.x) * k; kb[id].z += (u.root.position.z - at.z) * k;
+        }
       }
     } else if ((phase === 'chimera' || phase === 'strike') && chimera.active) {
       // chimera owner (R9): it fights CHIMERA as an equal (x vsChimera); guard and brace halve; unbraced = knock-back
@@ -310,9 +319,13 @@ export function createGame(ctx: PlayCtx): GameLike {
     const cu = COVER_UNIT[h.owner];
     const hitE = h.target ? byTarget[h.target] : undefined;
     if (cu) { ember = hitE ?? focusE(); coverHit(h, cu); return; }
+    if (h.kind === 'claw' || h.kind === 'crusher') { clawHit.e = hitE ?? null; clawHit.at.copy(h.at); }
     if (!hitE || h.damage <= 0) return;
     ember = hitE;
-    dealToEmber(h.owner as MachineId | 'CHIMERA', h.damage, h.at, h.what, h.kind);
+    // R13 / R14: a torn-off plate leaves a raw patch: hits on the spine there count as flesh, and harder
+    let what = h.what, dmg = h.damage;
+    if (what === 'plate' && (hitE.torn ?? 0) > 0) { what = 'body'; dmg *= 2.6 * (1 + 0.15 * (hitE.torn ?? 0)); }
+    dealToEmber(h.owner as MachineId | 'CHIMERA', dmg, h.at, what, h.kind);
     ember = focusE();
   }
   /** covering fire (R3 a): counts as in the fight at 60 % (doubled for 2 s after a Perfect tap), adds heat; shells
@@ -341,6 +354,7 @@ export function createGame(ctx: PlayCtx): GameLike {
   /** pull a machine's trigger at a world point (player: the sight; AI: its own aim). One source for every machine. */
   function pull(u: MachineUnit, point: THREE.Vector3, spread: number | undefined): boolean {
     if (u.disabled || !u.inVehicle || fireCd[u.id] > 0) return false;
+    if (standK(u.id) > 0) return altPull(u, point, spread, 0.7);
     const A = ARMS[u.id];
     fireCd[u.id] = A.gap;
     u.muzzle(m0);
@@ -397,7 +411,7 @@ export function createGame(ctx: PlayCtx): GameLike {
   }
   /** R11: the player's weapon fires where the sight points, at any distance, any time (no auto-aim, no range gate) */
   function fireAimed(u: MachineUnit): void {
-    const S = SIGHTS[MACHINE_WEAPONS[u.id][0]];
+    const S = SIGHTS[standK(u.id) > 0 ? STAND_WEAPONS[u.id][0] : MACHINE_WEAPONS[u.id][0]];
     aimPt.copy(aim.point);
     if (pull(u, aimPt, Math.max(S.spread0, aim.spread))) aim.spread = Math.min(S.spreadMax, aim.spread + S.spreadMax * 0.12);
   }
@@ -496,7 +510,168 @@ export function createGame(ctx: PlayCtx): GameLike {
         break;
     }
   }
-  // ------------------------------------------------------------------ hook, tow, topple (R12)
+  // ------------------------------------------------------------------ R13 standing forms (standing forms owner, 29 Nov)
+  // V / L3 / D-pad up changes form (about 1 s, a cooldown so it cannot be spammed). Standing: slower, tougher, thrown a
+  // third as far, its own walk with footfalls; fire = the alternate attack (MELEE[id].alt through the weapons module),
+  // special = the melee (wind-up, hits, recovery; the effects on the Ridgeback below). The AI stands up by itself when a
+  // Ridgeback is up close and strikes; everyone is back in the vehicle before the CHIMERA call drive.
+  const STAND = { speed: 0.42, armour: 0.6, throwV: 16, throwK: 0.35, formCd: 1.6, aiNear: 42, aiFar: 75, contact: 4 } as const;
+  const ALL_STAND = ctx.flags.get('form') === 'stand';
+  const kb = {} as Record<MachineId, THREE.Vector3>;
+  const fs = {} as Record<MachineId, { cd: number; mel: number; melCd: number; hitI: number; altT: number; charge: number; wp: number; sx: number; sz: number; down: boolean }>;
+  for (const id of UNIT_ORDER) {
+    kb[id] = new THREE.Vector3();
+    fs[id] = { cd: 0, mel: -1, melCd: 0, hitI: 0, altT: -1, charge: 0, wp: 0, sx: 0, sz: 0, down: false };
+    INFO.forms[id] = { stand: false, k: 0, melee: -1, cd: 0, hits: 0, alts: 0, changes: 0, melees: 0 };
+  }
+  const clawHit = { e: null as EmberLike | null, at: new THREE.Vector3() };
+  const fv1 = new THREE.Vector3(), fv2 = new THREE.Vector3();
+  const standK = (id: MachineId): number => machines.formK?.(id) ?? 0;
+  const isStanding = (id: MachineId): boolean => machines.standing?.(id) ?? false;
+  /** change form (true = stand); refused while it cools down, mid-melee, disabled or flying high */
+  function changeForm(u: MachineUnit, stand: boolean, quiet = false): boolean {
+    const F = fs[u.id];
+    if (!machines.setForm || F.cd > 0 || F.mel >= 0 || (u.disabled && stand) || isStanding(u.id) === stand) return false;
+    if (!machines.setForm(u.id, stand)) return false;
+    F.cd = STAND.formCd; INFO.forms[u.id].changes++;
+    if (!quiet && u.id === active) teach('formWhy', stand ? `STANDING: slower and tougher. ${keyName('fire', controls.device)} ${MELEE[u.id].alt.label}, ${keyName('special', controls.device)} ${MELEE[u.id].label}` : 'Back in the vehicle: fast, long-range weapons', 3.4);
+    return true;
+  }
+  /** the tail tips of Kitsune's rack (module frame), one per shot in turn */
+  let tailI = 0;
+  function tailTip(out: THREE.Vector3): THREE.Vector3 {
+    const m = machines.modules['kit.tail#0'];
+    const f = (tailI % 9) / 8 - 0.5, yaw = f * 2 * 36 * Math.PI / 180, pitch = 41 * Math.PI / 180;
+    tailI += 4; // jump across the fan so the shots alternate sides
+    out.set(f * 1.44 + Math.sin(yaw) * Math.cos(pitch) * 4, 0.25 + Math.sin(pitch) * 4, -Math.cos(yaw) * Math.cos(pitch) * 4);
+    m.obj.updateWorldMatrix(true, false);
+    return m.obj.localToWorld(out);
+  }
+  /** the standing form's alternate attack at a world point (player: the sight; AI: its own aim). charge 0..1 (lance) */
+  function altPull(u: MachineUnit, point: THREE.Vector3, spread: number | undefined, charge: number): boolean {
+    if (standK(u.id) < 1) return false; // still changing
+    const A = MELEE[u.id].alt;
+    if (fs[u.id].mel >= 0) return false;
+    fireCd[u.id] = A.gap;
+    aimIn.point = point; aimIn.dir = null;
+    const o = fo0(); o.damage = A.damage; o.spread = spread;
+    switch (u.id) {
+      case 'KITSUNE': tailTip(m0); o.spread = Math.min(spread ?? 0.002, 0.004); weapons.fire('tailshot', m0, aimIn, u.id, o); break;
+      case 'BEHEMOTH': {
+        o.spread = undefined;
+        for (const k of MORTAR_KEYS) { anchorKey(k, m0); weapons.fire('shotgun', m0, aimIn, u.id, o); }
+        break;
+      }
+      case 'LADON': anchorOf(u, 'jaw', m0); o.spread = undefined; weapons.fire('rubble', m0, aimIn, u.id, o); break;
+      case 'PHOENIX': {
+        u.muzzle(m0);
+        m1.subVectors(point, m0).normalize();
+        o.damage = A.damage + 40 * charge; o.scale = 0.7 + 0.5 * charge; o.reach = 260;
+        weapons.fire('lance', m0, m1, u.id, o);
+        break;
+      }
+      case 'ASPIDOCHELONE': u.muzzle(m0); m0.y -= 1.2; o.spread = undefined; weapons.fire('mine', m0, aimIn, u.id, o); break;
+    }
+    fs[u.id].altT = 0; INFO.forms[u.id].alts++;
+    lastFire[u.id] = time;
+    events.emit('fire', { from: u.id, at: m0, to: point, power: WEAPON[u.id].power });
+    return true;
+  }
+  function anchorKey(key: string, out: THREE.Vector3): THREE.Vector3 {
+    const m = machines.modules[key];
+    if (!(machines.moduleMuzzle && machines.moduleMuzzle(key, out))) out.set(0, 0, 0);
+    m.obj.updateWorldMatrix(true, false);
+    return m.obj.localToWorld(out);
+  }
+  /** start the melee (special in the standing form) */
+  function startMelee(u: MachineUnit): boolean {
+    const F = fs[u.id], M = MELEE[u.id];
+    if (standK(u.id) < 1 || F.mel >= 0 || F.melCd > 0 || u.disabled) return false;
+    F.mel = 0; F.hitI = 0; F.melCd = M.cd + M.dur; INFO.forms[u.id].melees++;
+    // lunge toward the nearest live Ember's body (else straight ahead)
+    const e = aiTarget(u);
+    if (live(e) && e.exposed) { F.sx = e.pos.x - u.root.position.x; F.sz = e.pos.z - u.root.position.z; const d = Math.hypot(F.sx, F.sz) || 1; F.sx /= d; F.sz /= d; }
+    else { F.sx = Math.sin(u.yaw); F.sz = Math.cos(u.yaw); }
+    if (M.hop > 0 && INFO.hop[u.id] <= 0) { hopV[u.id] = M.hop; hopCd[u.id] = HOP_COOLDOWN; }
+    if (u.id === active) teach('meleeRisk', 'Melee range is where it slams and whips: strike, then get out', 3);
+    return true;
+  }
+  /** one melee hit: the contact strike through the weapons module, then what it does to the Ridgeback */
+  function meleeHit(u: MachineUnit, h: (typeof MELEE)['KITSUNE']['hits'][number]): void {
+    const M = MELEE[u.id], p = u.root.position;
+    const fx = Math.sin(u.yaw), fz = Math.cos(u.yaw);
+    fv1.set(p.x + fx * STAND.contact, p.y + (h.fx === 'kick' ? 2 : 5), p.z + fz * STAND.contact);
+    fv2.set(fx, 0, fz);
+    clawHit.e = null;
+    const o = fo0(); o.damage = h.dmg; o.reach = M.reach; o.scale = h.fx === 'uppercut' || h.fx === 'spin' || h.fx === 'tear' ? 1.4 : 1;
+    if (h.fx === 'clamp' || h.fx === 'squeeze') { anchorOf(u, 'jaw', fv1); o.hold = 0.8; weapons.fire('crusher', fv1, fv2, u.id, o); }
+    else weapons.fire('claw', fv1, fv2, u.id, o);
+    const e = clawHit.e as EmberLike | null; // set by onWeaponHit during fire()
+    events.emit('special', { id: u.id, kind: 'ram', at: p });
+    lastFire[u.id] = time;
+    if (!e || !live(e)) return;
+    INFO.forms[u.id].hits++;
+    const c = Math.cos(e.yaw), sn = Math.sin(e.yaw);
+    const side = ((clawHit.at.x - e.pos.x) * c - (clawHit.at.z - e.pos.z) * sn) >= 0 ? 1 : -1;
+    switch (h.fx) {
+      case 'rake': e.flinch?.(side, 0.8); if (fs[u.id].hitI === 2) e.stun?.(0.9); break;
+      case 'gore': e.knockHead?.(-side, 0.8); e.liftPlate?.(1.6); e.stun?.(0.8); break;
+      case 'uppercut': e.liftPlate?.(2.6); e.stun?.(2.4); e.flinch?.(side, 1); break;
+      case 'clamp': e.pin(1.2); break;
+      case 'squeeze': e.flinch?.(side, 0.6); break;
+      case 'tear': {
+        const i = e.tearPlate?.(clawHit.at) ?? -1;
+        e.stun?.(1.2);
+        if (i >= 0) { hud.message('PLATE TORN OFF: that raw patch takes extra damage', 2); ctx.fx.debris(clawHit.at, { count: 18, speed: 16, size: 1.1, color: 0x2a2630 }); }
+        break;
+      }
+      case 'kick': e.flinch?.(side, 1); e.stun?.(0.6); break;
+      case 'slash': e.flinch?.(-side, 0.8); break;
+      case 'bash': e.stun?.(0.8); e.flinch?.(side, 1); break;
+      case 'spin': e.knockHead?.(side, 1); e.stun?.(1.6); break;
+    }
+  }
+  /** per tick for every machine in the vehicle phase: cooldowns, the melee (lunge, hits, leap clear), walk animation */
+  function formTick(u: MachineUnit, dt: number): void {
+    const F = fs[u.id], M = MELEE[u.id], I = INFO.forms[u.id];
+    F.cd = Math.max(0, F.cd - dt); F.melCd = Math.max(0, F.melCd - dt);
+    const k = standK(u.id);
+    let kind = -1, uu = 0;
+    if (F.mel >= 0) {
+      const prevU = F.mel / M.dur;
+      F.mel += dt;
+      const t = Math.min(1, F.mel / M.dur);
+      // lunge over the wind-up, leap back clear at the end
+      const ln = t > 0.15 && t < 0.42 ? M.lunge / (0.27 * M.dur) : 0, bk = t > 0.72 && t < 0.95 ? -M.back / (0.23 * M.dur) : 0;
+      u.root.position.x += F.sx * (ln + bk) * dt; u.root.position.z += F.sz * (ln + bk) * dt;
+      u.speed *= Math.exp(-dt * 8);
+      const want = Math.atan2(F.sx, F.sz);
+      u.yaw = wrap(u.yaw + clamp(wrap(want - u.yaw), -4 * dt, 4 * dt));
+      if (M.back > 0 && prevU < 0.72 && t >= 0.72 && INFO.hop[u.id] <= 0) hopV[u.id] = 7;
+      while (F.hitI < M.hits.length && t >= M.hits[F.hitI].u) { meleeHit(u, M.hits[F.hitI]); F.hitI++; }
+      kind = 0; uu = t;
+      if (t >= 1 || u.disabled) F.mel = -1;
+    } else if (F.altT >= 0) {
+      F.altT += dt; kind = 2; uu = Math.min(1, F.altT / 0.6);
+      if (F.altT >= 0.6) F.altT = -1;
+    }
+    const sp = Math.abs(u.speed);
+    if (k > 0) F.wp += dt * (1.2 + sp * 0.9);
+    machines.formAnim?.(u.id, F.wp, k >= 1 && F.mel < 0 ? Math.min(1, sp / 3) : 0, kind, uu, 0);
+    const kv = kb[u.id];
+    if (kv.lengthSq() > 1e-4) { u.root.position.x += kv.x * dt; u.root.position.z += kv.z * dt; kv.multiplyScalar(Math.exp(-dt * 4)); }
+    I.stand = isStanding(u.id); I.k = k; I.melee = F.mel; I.cd = F.melCd;
+  }
+  /** AI: stand up when a Ridgeback is up close, strike it, back to the vehicle when it is far or burrowed */
+  function aiForm(u: MachineUnit): void {
+    const e = ember, p = u.root.position;
+    const d = live(e) ? Math.hypot(e.pos.x - p.x, e.pos.z - p.z) : 999;
+    const stand = isStanding(u.id);
+    const busyJob = (u.id === 'BEHEMOTH' && level.trenchDone < 4) || (u.id === 'LADON' && (tow.on || tow.flying > 0)) || (u.id === 'PHOENIX' && units.PHOENIX.specialCd <= 0 && UNIT_ORDER.some((id) => units[id].disabled));
+    if (!stand && !busyJob && !INFO.prepos && e.exposed && d < STAND.aiNear && !u.disabled) changeForm(u, true, true);
+    else if (stand && !ALL_STAND && (busyJob || INFO.prepos || !e.exposed || d > STAND.aiFar) && fs[u.id].mel < 0) changeForm(u, false, true);
+  }
+
   events.on('weapon.hook', (e) => {
     if (e.owner !== 'LADON') return;
     if (e.state === 'lodged') {
@@ -611,7 +786,7 @@ export function createGame(ctx: PlayCtx): GameLike {
   function rideY(u: MachineUnit): number {
     const p = u.root.position;
     let y = level.groundY(p.x, p.z) + INFO.hop[u.id];
-    if (u.id === 'PHOENIX' && phase !== 'call' && phase !== 'build') y += RULES.phoenixAlt;
+    if (u.id === 'PHOENIX' && phase !== 'call' && phase !== 'build') y += phxAlt;
     return y;
   }
   /** integrator 28 Nov (R2): a ground machine rides on the HIGHEST ground under its footprint (and a little ahead of it),
@@ -838,8 +1013,10 @@ export function createGame(ctx: PlayCtx): GameLike {
     return out.set(L.root.position.x + lx * c + lz * s, 0, L.root.position.z - lx * s + lz * c);
   }
   function aiUnit(u: MachineUnit, slot: number, dt: number): void {
-    if (u.disabled) { u.speed *= Math.exp(-dt * 4); return; }
+    if (u.disabled) { u.speed *= Math.exp(-dt * 4); if (isStanding(u.id) && !ALL_STAND) changeForm(u, false, true); return; }
     ember = aiTarget(u);
+    if (phase === 'fight') aiForm(u);
+    if (standK(u.id) > 0) { aiStand(u, dt); return; }
     slotOf(slot, goal);
     let standoff: number = RULES.standoff;
     if (INFO.prepos && !(ember.exposed && Math.hypot(ember.pos.x, ember.pos.z) < 75)) {
@@ -896,10 +1073,33 @@ export function createGame(ctx: PlayCtx): GameLike {
     steer(u, goal, dt);
     tryFire(u);
   }
+  /** AI in the standing form: walk in to melee reach of its Ridgeback and strike; shoot the alternate attack on the way;
+   *  run from a bulge or a slam wind-up like everyone */
+  function aiStand(u: MachineUnit, dt: number): void {
+    const F = fs[u.id];
+    if (F.mel >= 0) return;
+    const e = ember, p = u.root.position;
+    if (!live(e) || !e.exposed) { slotOf(UNIT_ORDER.indexOf(u.id) % 4, goal); steer(u, goal, dt, SPEED[u.id] * STAND.speed); return; }
+    // the near side of its body, a few metres off (the Ridgeback is 35 m long: aim at its flank)
+    const fx = Math.sin(e.yaw), fz = Math.cos(e.yaw);
+    const along = clamp((p.x - e.pos.x) * fx + (p.z - e.pos.z) * fz, -12, 12);
+    const side = ((p.x - e.pos.x) * fz - (p.z - e.pos.z) * fx) >= 0 ? 1 : -1;
+    goal.set(e.pos.x + fx * along + fz * side * 11, 0, e.pos.z + fz * along - fx * side * 11);
+    if (e.state === 'tell') pushOut(goal, e.target, RULES.tellFlee);
+    if (e.state === 'slam' || (e.windup ?? '') === 'slam') pushOut(goal, e.pos, RULES.slamFlee);
+    const d = steer(u, goal, dt, SPEED[u.id] * STAND.speed);
+    const close = Math.hypot(e.pos.x - p.x, e.pos.z - p.z) < 17;
+    if (close && d < 6 && F.melCd <= 0 && e.state !== 'slam') { u.yaw = wrap(u.yaw + clamp(wrap(Math.atan2(e.pos.x - p.x, e.pos.z - p.z) - u.yaw), -0.5, 0.5)); startMelee(u); return; }
+    if (fireCd[u.id] <= 0 && !close) { aiAim(u, u.id === 'KITSUNE' ? 900 : u.id === 'BEHEMOTH' ? 340 : 60, aimPt); pull(u, aimPt, undefined); }
+  }
   /** R6: movement relative to the camera. The stick / keys say where to go; the machine turns toward it at its own
    *  turn rate (and turn radius at speed) and drives at its own speed; pushing back past about 140 degrees backs up. */
   function playerUnit(u: MachineUnit, dt: number): void {
     if (u.disabled) { u.speed *= Math.exp(-dt * 4); return; }
+    if (controls.hit('form')) { if (!changeForm(u, !isStanding(u.id))) events.emit('ui', { kind: 'buzz' }); }
+    const sk = standK(u.id), F = fs[u.id];
+    if (F.mel >= 0) return; // the melee drives the machine
+    const spdMul = sk > 0 ? STAND.speed : 1;
     const h = HANDLING[u.id];
     // R12: Ladon's stabilisers (brace) while hooked: grip, but no driving or steering
     const planted = u.id === 'LADON' && tow.on && controls.down('brace');
@@ -911,8 +1111,8 @@ export function createGame(ctx: PlayCtx): GameLike {
       // camera forward (sin, cos), right (-cos, sin)
       const wx = sy * my - cy * mx, wz = cy * my + sy * mx;
       diff = wrap(Math.atan2(wx, wz) - u.yaw);
-      if (Math.abs(diff) > 2.45 && u.speed < 2) { want = -mag * SPEED[u.id] * h.reverse; diff = wrap(diff - Math.PI); }
-      else want = mag * SPEED[u.id] * Math.max(0.15, Math.cos(Math.min(Math.abs(diff), 1.5)));
+      if (Math.abs(diff) > 2.45 && u.speed < 2) { want = -mag * SPEED[u.id] * spdMul * h.reverse; diff = wrap(diff - Math.PI); }
+      else want = mag * SPEED[u.id] * spdMul * Math.max(0.15, Math.cos(Math.min(Math.abs(diff), 1.5)));
     }
     const speeding = want !== 0 && Math.sign(want) === Math.sign(u.speed || want) && Math.abs(want) > Math.abs(u.speed);
     const rate = speeding ? h.accel : (want === 0 ? h.brake * 0.45 : h.brake);
@@ -923,6 +1123,19 @@ export function createGame(ctx: PlayCtx): GameLike {
     u.root.position.x += Math.sin(u.yaw) * u.speed * dt;
     u.root.position.z += Math.cos(u.yaw) * u.speed * dt;
     if (controls.hit('hop') && hopCd[u.id] <= 0 && INFO.hop[u.id] <= 0) { hopV[u.id] = h.hop; hopCd[u.id] = HOP_COOLDOWN; events.emit('ui', { kind: 'tick' }); }
+    if (sk > 0) {
+      // R13 standing: fire = the alternate attack (the Phoenix's lance charges while held, fires on release), special = melee
+      if (u.id === 'PHOENIX') {
+        const dn = controls.down('fire');
+        if (dn && fireCd[u.id] <= 0) F.charge = Math.min(1, F.charge + dt);
+        if (!dn && F.down && F.charge > 0.08 && fireCd[u.id] <= 0) { aimPt.copy(aim.point); altPull(u, aimPt, undefined, F.charge); F.charge = 0; }
+        if (!dn) F.charge = 0;
+        F.down = dn;
+      } else if (controls.down('fire')) fireAimed(u);
+      if (controls.hit('special')) { if (!startMelee(u)) events.emit('ui', { kind: 'buzz' }); }
+      else if (controls.hit('grab') && u.id === 'BEHEMOTH') { /* no digging while standing */ }
+      return;
+    }
     if (controls.down('fire')) fireAimed(u);
     if (u.id === 'BEHEMOTH') {
       const i = nearestMarker(u);
@@ -972,6 +1185,9 @@ export function createGame(ctx: PlayCtx): GameLike {
     INFO.guardT = 0; INFO.guardCd = 0; INFO.perfectT = 0; INFO.buildIntegrity = 300; INFO.coverHits = 0; INFO.tellHits = 0; INFO.staggers = 0;
     INFO.tapResult = 0; INFO.tapAge = 9; INFO.prepos = false; INFO.hurtAge = 9; INFO.tellKind = ''; INFO.tellLeft = 0;
     for (const id of UNIT_ORDER) { fireCd[id] = 0; const n = aiNav[id]; n.t = 0; n.path = null; n.wp = 0; n.age = 0; }
+    for (const id of UNIT_ORDER) { const F = fs[id]; F.cd = 0; F.mel = -1; F.melCd = 0; F.altT = -1; F.charge = 0; kb[id].set(0, 0, 0); }
+    phxAlt = RULES.phoenixAlt;
+    if (ALL_STAND) { phxAlt = 0; for (const id of UNIT_ORDER) machines.snapForm?.(id, true); }
     for (const k in coverCd) coverCd[k] = 0;
     active = 'KITSUNE'; chimeraWeapon = 0; aim.lockOn = false;
     placeArrowhead(LEVEL.start[0], LEVEL.start[2]);
@@ -990,6 +1206,8 @@ export function createGame(ctx: PlayCtx): GameLike {
     // horde (R15): LINK empties at the call and fills again from damage; the machines' health is kept for the split
     link = 0; linkFull = false;
     for (const id of UNIT_ORDER) H.hpAt[id] = units[id].disabled ? 35 : units[id].hp;
+    // R13: everyone back in the vehicle before the drive (the change plays during the drive; the build waits for it)
+    for (const id of UNIT_ORDER) { fs[id].mel = -1; fs[id].cd = 0; if (isStanding(id)) machines.setForm?.(id, false); }
     INFO.callDrive = -1; INFO.enterToChimera = -1;
     for (const k in INFO.parkAt) delete INFO.parkAt[k];
     events.emit('combine.call', { site: site.pos });
@@ -1450,8 +1668,9 @@ export function createGame(ctx: PlayCtx): GameLike {
       const u = units[id];
       repairT[id] = Math.max(0, repairT[id] - dt); digT[id] = Math.max(0, digT[id] - dt);
       INFO.squadFlash[id] = Math.max(0, INFO.squadFlash[id] - dt);
-      const w = u.disabled ? 'DOWN' : id === 'LADON' && tow.on ? 'HOOKED' : repairT[id] > 0 ? 'REPAIRING' : digT[id] > 0 ? 'DIGGING'
-        : time - lastFire[id] < 0.9 ? 'FIRING' : 'MOVING';
+      const fk = standK(id), stand = isStanding(id);
+      const w = u.disabled ? 'DOWN' : fs[id].mel >= 0 ? 'MELEE' : fk > 0 && fk < 1 ? 'CHANGING' : id === 'LADON' && tow.on ? 'HOOKED' : repairT[id] > 0 ? 'REPAIRING' : digT[id] > 0 ? 'DIGGING'
+        : time - lastFire[id] < 0.9 ? 'FIRING' : stand ? 'STANDING' : 'MOVING';
       if (INFO.squadWord[id] !== w) { INFO.squadWord[id] = w; events.emit('squad.word', { id, word: w }); }
     }
   }
@@ -1461,6 +1680,8 @@ export function createGame(ctx: PlayCtx): GameLike {
     if (ember.exposed && ember.coreOpen > 0 && !taught.core) teach('core', 'CORE OPEN: only an open core takes real damage. Hit it now', 3.2);
     else if (taught.core && ember.exposed && !tow.on && units.LADON.specialCd <= 0 && active !== 'LADON' && !taught.hookTip) teach('hookTip', "Ladon's hook (3) holds it up and keeps the core open longer", 3.2);
     else if (level.trenchDone >= 1 && !taught.trench) teach('trench', 'Trench dug: it cannot burrow across that line. It trips on it and comes up staggered', 3.6);
+    else if (taught.core && ember.exposed && !isStanding(active) && !taught.form && Math.hypot(ember.pos.x - units[active].root.position.x, ember.pos.z - units[active].root.position.z) < 70)
+      teach('form', `${keyName('form', controls.device)}: stand up. Slower, tougher, and it can hit`, 3.6);
   }
   function vehiclePlay(dt: number): void {
     shellT = Math.max(0, shellT - dt);
@@ -1472,8 +1693,10 @@ export function createGame(ctx: PlayCtx): GameLike {
       u.specialCd = Math.max(0, u.specialCd - dt);
       ember = focusE();
       if (id === active) playerUnit(u, dt); else aiUnit(u, ai++, dt);
+      formTick(u, dt);
       hopTick(u, dt);
     }
+    phxAlt += ((isStanding('PHOENIX') ? 0 : RULES.phoenixAlt) - phxAlt) * Math.min(1, dt * 3.2);
     ember = focusE();
     aspCannonCd = Math.max(0, aspCannonCd - dt); drumCd = Math.max(0, drumCd - dt);
     towTick(dt);
@@ -1857,7 +2080,7 @@ export function createGame(ctx: PlayCtx): GameLike {
     const chim = phase === 'chimera' || phase === 'strike';
     let w1: WeaponKind | '' = '', w2: WeaponKind | '' = '';
     if (chim) { w1 = CHIMERA_WEAPONS[chimeraWeapon]; chimera.headPos(aim.muzzle); }
-    else { const mw = MACHINE_WEAPONS[active]; w1 = mw[0]; w2 = mw[1]; units[active].muzzle(aim.muzzle); }
+    else { const mw = standK(active) > 0 ? STAND_WEAPONS[active] : MACHINE_WEAPONS[active]; w1 = mw[0]; w2 = mw[1]; units[active].muzzle(aim.muzzle); }
     resolveAim(ctx, aim, dt, w1, w2, controls.down('fire'));
   }
   function update(dt: number): void {

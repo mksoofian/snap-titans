@@ -109,6 +109,9 @@ export const HUD_CSS = `
 #hud .row .w { font-size:.66em; letter-spacing:.08em; text-align:center; color:var(--dim); border:1px solid transparent; line-height:1.5em; }
 #hud .row .w.FIRING { color:var(--ice); border-color:var(--line); }
 #hud .row .w.HOOKED { color:#0b1220; background:#3fd497; }
+#hud .row .w.MELEE { color:#0b1220; background:#e8f0fa; }
+#hud .row .w.STANDING { color:#bfe9ff; border-color:#86acd9; }
+#hud .row .w.CHANGING { color:#86acd9; border-color:#86acd9; }
 #hud .row .w.REPAIRING { color:#0b1220; background:#ffd640; }
 #hud .row .w.DIGGING { color:var(--ice); border-color:var(--steel); }
 #hud .row .w.DOWN { color:#fff; background:var(--alarm); }

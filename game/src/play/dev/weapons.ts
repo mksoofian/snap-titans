@@ -80,6 +80,7 @@ shooter('CHIMERA', 0, 11, -20, 0x505860, 10);
 const OWNER: Record<WeaponKind, string> = {
   autocannon: 'KITSUNE', rocket: 'KITSUNE', salvo: 'KITSUNE', mortar: 'BEHEMOTH', ram: 'BEHEMOTH', crusher: 'LADON', hook: 'LADON',
   chin: 'PHOENIX', drones: 'PHOENIX', bowcannon: 'ASPIDOCHELONE', drum: 'ASPIDOCHELONE', gunpod: 'CHIMERA', lance: 'CHIMERA',
+  tailshot: 'KITSUNE', shotgun: 'BEHEMOTH', rubble: 'LADON', mine: 'ASPIDOCHELONE', claw: 'KITSUNE',
 };
 const muzzleOf = (id: string, out: THREE.Vector3): THREE.Vector3 => { const s = SH[id]; s.obj.updateMatrixWorld(); return out.copy(s.muzzle).applyMatrix4(s.obj.matrixWorld); };
 

@@ -107,9 +107,37 @@
 - Tests: `__gameInfo.chim` (sel, cd, ammo, hold, struggle, buck, wrench, ring, brace, counterT, used{...}, fightT,
   killAt[]). URL `botbad=1` (the bot walks in on gun pods only: never braces or grapples), `botguns=1` (no grapple).
 
+## Standing forms (R13, standing forms owner, 29 Nov)
+- V / L3 / D-pad up (`form` action) changes form, any time in the vehicle phase: about 1 s, 1.6 s cooldown, refused
+  mid-melee. The Tripo whole models are welded skins, so a standing form is the machine's own code-built modules
+  re-seated (no new parts; the bogies and tracks bend at their knees): on the press the whole model is swapped for the
+  modules under a flash, each module swings to its seat on an arc (eased, overshoot, a clank and sparks as it seats, a
+  dust ring at the end); back to the vehicle the same in reverse, ending on the whole model. Seats, poses and melee
+  timing: `src/play/machines/forms.ts` (FORMS, POSES, MELEE); the tween: `machines/index.ts` (`setForm`, `snapForm`,
+  `formK`, `standing`, `formAnim`; event `machine.form` start / clank / end / step).
+- Standing: speed x0.42, damage taken x0.6, blast knock-back x0.35, its own walk with footfalls, the camera centred on
+  the body (STAND_MID / STAND_BACK in fxcam/cam.ts). Phoenix lands to walk. Fire = the alternate attack, special = the melee:
+  | machine | standing form | fire (weapon kind, sight) | melee (hits, effect) |
+  | --- | --- | --- | --- |
+  | Kitsune | upright fox, nine tails fanned on the one rack | `tailshot` one tail at a time, 26, 0.75 s (tight cross) | pounce + 3 rakes 24/24/30, the third staggers 0.9 s, leaps clear 13 m |
+  | Behemoth | horned brawler on folded track legs | `shotgun` 2 x 9 pellets x 7, 1.15 s, ~45 m (wide cone) | horn gore 42 (head knocked, plate levered, stagger 0.8) + blade uppercut 58 (plate up, stagger 2.4) |
+  | Ladon | crane giant, boom raised | `rubble` thrown block 30, splash 6 m, 1.7 s (ground ring) | crusher grab: clamp 20, squeeze 16, TEAR 40: a spine plate comes off (raw patch: plate hits there count as flesh x2.6+) |
+  | Phoenix | winged walker (rotor folded as wings) | `lance` gold beam, hold to charge 14 to 54, release (cross) | dive kick 36 (from a hop, stagger 0.6) + wing slash 30 |
+  | Aspidochelone | shell-backed turtle | `mine` drums rolled along the ground, burst within 6 m of an Ember or after 8 s, 34 r 8 (ground ring) | shell bash 40 (stagger 0.8) + spin 46 (head knocked aside, wind-up cancelled, stagger 1.6) |
+  Melee is the `claw` weapon kind (Ladon's clamp uses `crusher`): contact on the nearest body within reach (11-15 m from
+  the chest), sparks, chips, slag, a wound, hit-stop 4 frames; core damage only while the core is open (as every hit).
+  Cooldowns: melee 3.2-5 s after the move. Melee range is where it slams and whips.
+- AI: stands up when its Ridgeback is up within 42 m (not while digging, towing, repairing, or after LINK 80 %), walks to
+  its flank and strikes, fires the alternate attack on the way, back to the vehicle past 75 m or when it burrows. Squad
+  rows: MELEE while striking, CHANGING, STANDING. Everyone is sent back to the vehicle at the call (the change plays
+  during the drive). Taught once in wave 1: "V: stand up. Slower, tougher, and it can hit".
+- Tests: `__gameInfo.forms[id]` {stand, k, melee, cd, hits, alts, changes, melees}; URL `form=stand` starts every machine
+  standing and keeps the AI standing (stills); `play-machines.html?view=one&id=X&form=stand` (or `form=0.5` mid-change,
+  `melee=<u>`, `alt=<u>`, `walk=<rad>`). Ridgeback: `torn`, `tearPlate(at)`, `liftPlate(s)`, `knockHead(side, k)`.
+
 ## URL flags
 `wave=N` (horde: start at wave N), `nochimera=1` (the bot never calls CHIMERA; also `__gameInfo.noChimera = true`), `manual=1` (no rAF loop), `w`, `h`, `dpr`, `phase=<start|approach|fight|ready|build|chimera|win|lose>`, `bot=1`,
-`seed=<text>`, `cam=wide` (one fixed three-quarter camera for the call and build), `blockout=1` (code-built machines).
+`seed=<text>`, `form=stand` (R13: machines start standing), `cam=wide` (one fixed three-quarter camera for the call and build), `blockout=1` (code-built machines).
 
 ## Test API (`window.__play`)
 `ready`, `advance(s)`, `state`, `keys({w:true,...})`, `tap('enter')`, `goto(name)`, `bot(on)`, `info()` (draw calls,

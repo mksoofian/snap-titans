@@ -179,6 +179,21 @@ export interface MachinesLike {
   showWhole?(id: MachineId, on: boolean): void;
   /** true while the machine's whole model is the one drawn */
   wholeShown?(id: MachineId): boolean;
+  // ---- added 29 Nov (standing forms owner, R13). Optional. ----
+  /** start the change to the standing form (true) or back to the vehicle (false); about 1 s, the whole model is
+   *  swapped for the modules on the first frame and back on the last. False when refused (busy, not in its vehicle). */
+  setForm?(id: MachineId, stand: boolean): boolean;
+  /** jump straight to a form (tests, URL form=stand, resets): no tween */
+  snapForm?(id: MachineId, stand: boolean): void;
+  /** 0 = vehicle, 1 = standing; in between while changing */
+  formK?(id: MachineId): number;
+  /** true when standing (or changing toward standing) */
+  standing?(id: MachineId): boolean;
+  /** seconds left in a form change (0 = settled) */
+  formBusy?(id: MachineId): number;
+  /** standing animation inputs, written by the game each tick: walk phase (rad) and amount 0..1, the melee / attack
+   *  pose (kind 0 = melee A, 1 = melee B, 2 = alternate attack; u 0..1 through wind-up, hit, recovery), body yaw twist */
+  formAnim?(id: MachineId, walkPhase: number, walkAmt: number, kind: number, u: number, twist: number): void;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -256,6 +271,15 @@ export interface EmberLike {
   toss?(dx: number, dz: number, side: number, seconds: number, down: number): void;
   /** the current attack wind-up: 'slam' | 'sweep' | 'throw' | '' and seconds until it lands */
   readonly windup?: string;
+  // ---- added 29 Nov (standing forms owner: R13 melees). Optional. ----
+  /** spine plate sections torn off (0..3): each leaves a raw patch (the game makes plate hits count as raw flesh) */
+  readonly torn?: number;
+  /** tear off the plate section nearest a world point: returns the section index, -1 when none is left */
+  tearPlate?(near?: THREE.Vector3): number;
+  /** lever a plate section up for `seconds` (the raw hide under it shows) */
+  liftPlate?(seconds: number): void;
+  /** knock the head aside (side +1 its right), k 0..1 */
+  knockHead?(side: number, k: number): void;
   readonly windLeft?: number;
 }
 
@@ -539,7 +563,9 @@ export interface PlayCtx {
 /** one per row of the R5 table plus CHIMERA's set (R9): gunpod and lance; 'rocket' is one nine-tail rocket */
 export type WeaponKind =
   | 'autocannon' | 'rocket' | 'salvo' | 'mortar' | 'ram' | 'crusher' | 'hook' | 'chin' | 'drones' | 'bowcannon' | 'drum'
-  | 'gunpod' | 'lance';
+  | 'gunpod' | 'lance'
+  // (29 Nov, standing forms owner: R13) the standing forms' alternate attacks and the shared melee contact
+  | 'tailshot' | 'shotgun' | 'rubble' | 'mine' | 'claw';
 /** what a shot landed on (R11: hits are judged where they land) */
 export type WeaponHitWhat = 'core' | 'plate' | 'body' | 'ground' | 'prop' | 'nothing';
 
