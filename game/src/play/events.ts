@@ -6,7 +6,7 @@
  * Only ADD event names here (shared file). Emitters are listed in the doc's Contracts section.
  */
 import type * as THREE from 'three';
-import type { EmberState, MachineId, ModuleKey, Phase, TrenchSide } from './types';
+import type { EmberState, MachineId, ModuleKey, Phase, TrenchSide, WeaponHitWhat, WeaponKind } from './types';
 
 type Who = MachineId | 'CHIMERA';
 
@@ -103,6 +103,20 @@ export interface PlayEvents {
   /** machines (added 28 Nov): a disabled machine smokes; emitted about 3 times a second while it is disabled and in its
    *  vehicle. at = a point on top of its core (world); k 0..1 how far it has sagged. The fx owner draws the smoke */
   'machine.smoke': { id: MachineId; at: THREE.Vector3; k: number };
+  // ---- added 29 Nov (round 2, weapons owner: R5, R14). Emitted by src/play/weapons. owner = a machine id, 'CHIMERA',
+  //      or any id string the caller passed to fire(). cue = a sound slot name for the audio owner (no audio is built) ----
+  /** weapons: a shot left the muzzle (one per projectile; a salvo emits nine). recoil 0..1 (bow cannon 1: the hull rocks) */
+  'weapon.fire': { kind: WeaponKind; owner: string; at: THREE.Vector3; dir: THREE.Vector3; recoil: number; cue: string };
+  /** weapons: a shot, blast, clamp, ram or beam landed. target = the WeaponTarget id or null. impulse = world N*s push */
+  'weapon.hit': { kind: WeaponKind; owner: string; at: THREE.Vector3; normal: THREE.Vector3; what: WeaponHitWhat; target: string | null; damage: number; impulse: THREE.Vector3; explosive: boolean; radius: number; cue: string };
+  /** weapons: the harpoon lodged, missed (out of cable), was released or snapped (release(id, true)) */
+  'weapon.hook': { owner: string; id: number; state: 'lodged' | 'missed' | 'released' | 'snapped'; at: THREE.Vector3; what: WeaponHitWhat; target: string | null };
+  /** weapons: Phoenix repair drones reached the target or got home */
+  'weapon.drones': { owner: string; state: 'arrive' | 'home'; at: THREE.Vector3 };
+  /** weapons -> camera owner: shake request, amount already scaled by distance to the listener (0..1.5) */
+  'cam.shake': { amount: number; at: THREE.Vector3; distance: number };
+  /** weapons -> camera owner: freeze the sim for `frames` frames (2..4) on a heavy solid hit */
+  'cam.hitstop': { frames: number; at: THREE.Vector3 };
 }
 export type PlayEventName = keyof PlayEvents;
 type Handler<K extends PlayEventName> = (e: PlayEvents[K]) => void;

@@ -13,20 +13,25 @@
  */
 import * as THREE from 'three';
 import { noise1 } from '../../core/rng';
-import type { MachineId, PlayCtx, Site } from '../types';
+import type { LevelSolid, MachineId, PlayCtx, Site } from '../types';
 
 type Mode = 'chase' | 'call' | 'build' | 'strike' | 'breach' | 'win';
-interface ChaseSpec { back: number; up: number; look: number; fov: number }
+/** round 2 (R6): over-the-shoulder chase per machine. back / up: orbit distance and lift (m); side: shoulder offset to
+ *  the right (m) so the machine never hides its own shots; look: pivot height above the root (m); pitch: resting pitch
+ *  (rad, the sight lands on the ground ahead). The helicopter sits higher with a steeper rest pitch; the submarine wider. */
+interface ChaseSpec { back: number; up: number; side: number; look: number; fov: number; pitch: number }
 const CHASE: Record<MachineId | 'CHIMERA', ChaseSpec> = {
-  // integrator 28 Nov: higher and further back, so the sight line clears the nine-tail rack (it filled the screen)
-  KITSUNE: { back: 16, up: 9.5, look: 1.5, fov: 55 },
-  BEHEMOTH: { back: 16, up: 6.5, look: 2.5, fov: 52 },
-  LADON: { back: 17, up: 7, look: 3, fov: 52 },
-  PHOENIX: { back: 19, up: 7.5, look: -1.5, fov: 54 },
-  ASPIDOCHELONE: { back: 22, up: 8.5, look: 3, fov: 60 },
-  CHIMERA: { back: 40, up: 17, look: 8, fov: 52 },
+  KITSUNE: { back: 15, up: 3.4, side: 4.2, look: 3.6, fov: 60, pitch: -0.1 },
+  BEHEMOTH: { back: 18, up: 4.4, side: 5.8, look: 4.8, fov: 58, pitch: -0.1 },
+  LADON: { back: 18, up: 4.8, side: 5.8, look: 5, fov: 58, pitch: -0.1 },
+  PHOENIX: { back: 18, up: 3.5, side: 4.8, look: 1.2, fov: 60, pitch: -0.2 },
+  ASPIDOCHELONE: { back: 24, up: 7.2, side: 7.4, look: 6.6, fov: 60, pitch: -0.12 },
+  CHIMERA: { back: 40, up: 6, side: 10, look: 9, fov: 58, pitch: -0.08 },
 };
-const FAR = [1, 1.55];
+const FAR = [1, 1.45];
+const PITCH_MIN = -1.05, PITCH_MAX = 0.42;
+/** seconds without look input before the camera eases back behind a moving machine */
+const RECENTRE_AFTER = 1.2;
 const smooth = (x: number): number => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 
 /** one shot of the combine director: [t0, t1) in build seconds; kind picks the framing */
@@ -45,7 +50,9 @@ export class PlayCam {
   // blend from a frozen pose
   private bPos = new THREE.Vector3(); private bLook = new THREE.Vector3(); private bFov = 52; private bT = 0; private bDur = 0;
   // chase state
-  private camYaw = 0; private snap = true; private lean = 0; private leanT = 0; private leanAt = new THREE.Vector3();
+  private camYaw = 0; private camPitch = -0.1; private snap = true; private lean = 0; private leanT = 0; private leanAt = new THREE.Vector3();
+  private idleLook = 9; private liftS = 0; private lockOff = 0; private fireK = 0; private surfK = 0; private lockK = 0;
+  private pivot = new THREE.Vector3(); private fwd = new THREE.Vector3(); private near: LevelSolid[] = [];
   // cinematic state
   private clock = 0;
   private site = new THREE.Vector3();
@@ -83,8 +90,10 @@ export class PlayCam {
     const same = this.target === obj && !wasCine;
     this.target = obj; this.kind = kind; this.mode = 'chase';
     if (same) return;
-    if (this.snap) { this.camYaw = obj.rotation.y; return; }
-    this.camYaw = obj.rotation.y;
+    const S = CHASE[kind] ?? CHASE.KITSUNE;
+    this.pivot.copy(obj.position);
+    if (this.snap) { this.camYaw = obj.rotation.y; this.camPitch = S.pitch; return; }
+    this.camYaw = obj.rotation.y; this.camPitch = S.pitch; this.idleLook = 0;
     this.beginBlend(wasCine ? 0.9 : 0.45);
   }
   cycle(): void { this.far = (this.far + 1) % FAR.length; }
@@ -240,6 +249,9 @@ export class PlayCam {
       P.lerpVectors(this.bPos, P, w); Lk.lerpVectors(this.bLook, Lk, w); fov = this.bFov + (fov - this.bFov) * w;
     }
     this.pos.copy(P); this.look.copy(Lk); this.fov = fov;
+    // R11: the aim ray is the camera's own (before shake): the sight is the screen centre
+    const A = this.ctx.aim;
+    if (A) { A.origin.copy(P); A.dir.subVectors(Lk, P).normalize(); }
     this.snap = false;
     // write the camera, then the shake on top
     const cam = this.ctx.camera;
@@ -262,31 +274,100 @@ export class PlayCam {
   private chasePose(dt: number, P: THREE.Vector3, Lk: THREE.Vector3): number {
     const T = this.target;
     if (!T) { P.copy(this.pos); Lk.copy(this.look); return this.fov; }
+    const ctx = this.ctx, C = ctx.controls, A = ctx.aim, em = ctx.ember;
     const S = CHASE[this.kind] ?? CHASE.KITSUNE, far = FAR[this.far];
     const tp = T.position;
-    // camera yaw trails the vehicle yaw (wrap-safe)
-    let dy = T.rotation.y - this.camYaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
-    this.camYaw += this.snap ? dy : dy * (1 - Math.exp(-dt * 3.2));
-    const U = this.kind !== 'CHIMERA' ? this.ctx.machines.units[this.kind] : null;
+    const wrapA = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
+    // pivot: eased follow of the machine (the orbit itself turns at once with the mouse / stick)
+    if (this.snap) this.pivot.copy(tp); else this.pivot.lerp(tp, 1 - Math.exp(-dt * 12));
+    const U = this.kind !== 'CHIMERA' ? ctx.machines.units[this.kind] : null;
     const spd = U ? Math.abs(U.speed) : 0, sk = Math.min(1, spd / 26);
-    const back = S.back * far * (1 + 0.18 * sk), up = S.up * far * (1 + 0.1 * sk);
-    const sy = Math.sin(this.camYaw), cy = Math.cos(this.camYaw);
-    P.set(tp.x - sy * back, tp.y + up, tp.z - cy * back);
-    const ahead = 8 + spd * 0.35;
-    Lk.set(tp.x + sy * ahead, tp.y + S.look * (this.kind === 'PHOENIX' ? 1 : 1), tp.z + cy * ahead);
-    // lean toward the threat during a tell (look point drifts toward it, the camera rises a touch)
+    // ---- orbit: look input, a bot / test lookAt, lock-on, or a slow recentre behind a moving machine
+    const lx = C ? C.lookX : 0, ly = C ? C.lookY : 0, tgt = C ? C.lookTarget : null;
+    const lockOn = !!A && A.lockOn && em.state !== 'dead';
+    if (lx !== 0 || ly !== 0) this.idleLook = 0; else this.idleLook += dt;
+    this.camPitch = Math.max(PITCH_MIN, Math.min(PITCH_MAX, this.camPitch + ly));
+    if (lockOn) {
+      // frame the player and the Ridgeback together: yaw onto the line from me to it (the player keeps pitch and a
+      // small yaw offset; nothing bends the sight onto the target)
+      if (em.exposed) em.aimPoint(this.v1); else if (em.state === 'tell') this.v1.copy(em.target); else this.v1.copy(em.pos);
+      this.lockOff = Math.max(-0.35, Math.min(0.35, this.lockOff - lx));
+      const want = Math.atan2(this.v1.x - tp.x, this.v1.z - tp.z) + this.lockOff;
+      this.camYaw += wrapA(want - this.camYaw) * (1 - Math.exp(-dt * 5));
+      const dist = Math.hypot(this.v1.x - tp.x, this.v1.z - tp.z);
+      this.lockK += (Math.min(0.45, Math.max(0, (dist - 30) / 200)) - this.lockK) * (1 - Math.exp(-dt * 2));
+    } else {
+      this.lockOff = 0; this.lockK *= Math.exp(-dt * 2);
+      this.camYaw -= lx;
+      if (tgt) {
+        // point the screen centre at the target (from where the camera is now; converges in a few ticks)
+        const dx = tgt.x - this.pos.x, dy = tgt.y - this.pos.y, dz = tgt.z - this.pos.z;
+        const k = 1 - Math.exp(-dt * 10);
+        this.camYaw += wrapA(Math.atan2(dx, dz) - this.camYaw) * k;
+        this.camPitch += (Math.max(PITCH_MIN, Math.min(PITCH_MAX, Math.atan2(dy, Math.hypot(dx, dz)))) - this.camPitch) * k;
+        this.idleLook = 0;
+      } else if (this.idleLook > RECENTRE_AFTER && spd > 2) {
+        const k = 1 - Math.exp(-dt * 1.4 * Math.min(1, spd / 10));
+        this.camYaw += wrapA(T.rotation.y - this.camYaw) * k;
+        this.camPitch += (S.pitch - this.camPitch) * k;
+      }
+    }
+    if (this.snap) { this.camYaw = T.rotation.y; this.camPitch = S.pitch; }
+    this.camYaw = wrapA(this.camYaw);
+    // ---- pull back a little while firing and while the Ridgeback is up nearby
+    const firing = !!C && C.down('fire');
+    this.fireK += ((firing ? 1 : 0) - this.fireK) * (1 - Math.exp(-dt * 4));
+    const up = em.exposed && em.state !== 'dead' && Math.hypot(em.pos.x - tp.x, em.pos.z - tp.z) < 170;
+    this.surfK += ((up ? 1 : 0) - this.surfK) * (1 - Math.exp(-dt * 1.5));
+    const pull = (1 + 0.14 * this.fireK + 0.16 * this.surfK + this.lockK) * (1 + 0.12 * sk);
+    const back = S.back * far * pull, lift = S.up * far * (1 + 0.1 * this.surfK + 0.15 * this.lockK);
+    const sy = Math.sin(this.camYaw), cy = Math.cos(this.camYaw), sp = Math.sin(this.camPitch), cp = Math.cos(this.camPitch);
+    const F = this.fwd.set(sy * cp, sp, cy * cp);
+    const px = this.pivot.x, py = this.pivot.y + S.look, pz = this.pivot.z;
+    // right of the camera = (-cos yaw, 0, sin yaw)
+    P.set(px - F.x * back - cy * S.side * far, py - F.y * back + lift, pz - F.z * back + sy * S.side * far);
+    // lean: rise a touch during a nearby tell
     this.leanT = Math.max(0, this.leanT - dt);
     const want = this.leanT > 0 && this.leanAt.distanceToSquared(tp) < 160 * 160 ? 1 : 0;
     this.lean += (want - this.lean) * (1 - Math.exp(-dt * 2.5));
-    if (this.lean > 0.01) {
-      Lk.lerp(this.v1.set(this.leanAt.x, tp.y + 2, this.leanAt.z), 0.28 * this.lean);
-      P.y += 3 * this.lean;
+    P.y += 2 * this.lean;
+    this.clearLine(px, py, pz, P, T, dt);
+    Lk.copy(P).addScaledVector(F, 60);
+    if (A) { A.yaw = this.camYaw; A.pitch = this.camPitch; }
+    return S.fov * (far > 1 ? 0.95 : 1) + 6 * sk;
+  }
+
+  /** never clip: lift the camera so the line from the pivot to it clears the ground, the props and the other machines
+   *  (lifting keeps the orbit's direction, so the sight does not swing) */
+  private clearLine(px: number, py: number, pz: number, P: THREE.Vector3, T: THREE.Object3D, dt: number): void {
+    const L = this.ctx.level, U = this.ctx.machines.units;
+    let need = -Infinity;
+    for (let i = 1; i <= 5; i++) {
+      const k = i / 5, x = px + (P.x - px) * k, z = pz + (P.z - pz) * k;
+      let floor = L.groundY(x, z) + (i === 5 ? 1.8 : 1.0);
+      // near the pivot only the ground counts (a prop or a machine beside mine must not throw the camera up); the
+      // outer part of the line must clear props and the other machines
+      if (k > 0.4 && L.solidsNear) {
+        L.solidsNear(x, z, 1.5, this.near);
+        for (let j = 0; j < this.near.length; j++) {
+          const s = this.near[j];
+          if (!s.active || s.kind === 'berm') continue;
+          if (Math.hypot(s.x - x, s.z - z) < s.r + 1.2) floor = Math.max(floor, L.groundY(s.x, s.z) + s.h + 1.2);
+        }
+      }
+      if (k > 0.7) for (const id in U) {
+        const u = U[id as MachineId];
+        if (u.root === T || !u.inVehicle) continue;
+        const q = u.root.position;
+        if (Math.hypot(q.x - x, q.z - z) < 5) floor = Math.max(floor, q.y + 6);
+      }
+      // the point at k must be above floor: P.y >= py + (floor - py) / k
+      need = Math.max(need, py + (floor - py) / k);
     }
-    if (!this.snap) {
-      // springy follow: position eases, so speed and turns read
-      P.lerpVectors(this.pos, P, 1 - Math.exp(-dt * 6));
-    }
-    return S.fov * (far > 1 ? 0.95 : 1) + 7 * sk;
+    // up at once (never clip), down gently (no pumping over props); at most 25 m
+    const lift = Math.min(25, Math.max(0, need - P.y));
+    this.liftS = lift >= this.liftS || this.snap ? lift : this.liftS + (lift - this.liftS) * (1 - Math.exp(-dt * 3));
+    P.y += this.liftS;
   }
 
   private buildPose(P: THREE.Vector3, Lk: THREE.Vector3): number {

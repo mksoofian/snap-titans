@@ -1,6 +1,8 @@
 /**
- * The scripted player (__play.bot(true)): wins the level from a cold start with the same keys a player has. Runs at
- * the start of each game tick and writes ctx.input virtual keys / taps. Deterministic.
+ * The scripted player (__play.bot(true)): wins the level from a cold start with the same inputs a player has. Runs at
+ * the start of each game tick and writes ctx.input virtual keys / taps, a world-space move (ctx.controls.moveWorld:
+ * turned into the camera-relative move like a stick) and the sight (aimAt: ctx.controls.lookAt with lead), so it
+ * drives the same action state and aims through the same aim state as a player (R6, R11). Deterministic.
  */
 import * as THREE from 'three';
 import { STEP, type GameLike, type PlayCtx } from '../types';
@@ -8,7 +10,9 @@ import { RULES } from './rules';
 import { INFO } from './info';
 import { buildGrid, findPath } from './nav';
 
-const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), goal = new THREE.Vector3();
+const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), goal = new THREE.Vector3(), lead = new THREE.Vector3(), lastEmber = new THREE.Vector3(), emberVel = new THREE.Vector3();
+let emberHas = false;
+let botCtx: PlayCtx | null = null;
 const keys: Record<string, boolean> = {};
 const wrap = (a: number): number => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
 
@@ -25,22 +29,29 @@ function routed(ctx: PlayCtx, pos: THREE.Vector3, to: THREE.Vector3, dt: number)
 }
 const wp = new THREE.Vector3();
 function clear(): void { for (const k in keys) keys[k] = false; }
-/** steer keys toward a world point from (pos, yaw); returns the distance */
-function steer(pos: THREE.Vector3, yaw: number, to: THREE.Vector3, stopAt: number): number {
+/** move toward a world point (camera-relative stick via controls.moveWorld); returns the distance. Inside stopAt the
+ *  bot only nudges toward it (the machine turns to face it and creeps) */
+function steer(pos: THREE.Vector3, _yaw: number, to: THREE.Vector3, stopAt: number): number {
   const dx = to.x - pos.x, dz = to.z - pos.z, d = Math.hypot(dx, dz);
-  const diff = wrap(Math.atan2(dx, dz) - yaw);
-  if (d > stopAt) {
-    if (diff > 0.08) keys.a = true; else if (diff < -0.08) keys.d = true;
-    if (Math.abs(diff) < 1.2) keys.w = true;
-  } else if (Math.abs(diff) > 0.15 && d > 1) {
-    if (diff > 0) keys.a = true; else keys.d = true;
-  }
+  if (d < 1e-3 || !botCtx?.controls) return d;
+  const m = d > stopAt ? 1 : d > 1 ? 0.12 : 0;
+  botCtx.controls.moveWorld((dx / d) * m, (dz / d) * m);
   return d;
 }
-
+/** R11: point the sight at a target with lead for a projectile speed (the target's velocity is estimated per tick) */
+export function aimAt(ctx: PlayCtx, target: THREE.Vector3, speed: number, from: THREE.Vector3): void {
+  const t = speed > 0 ? from.distanceTo(target) / speed : 0;
+  lead.copy(target).addScaledVector(emberVel, t);
+  ctx.controls?.lookAt(lead);
+}
 export function botTick(ctx: PlayCtx, game: GameLike, dt: number): void {
   const { input, ember, chimera, combine, machines, level } = ctx;
+  botCtx = ctx;
   clear();
+  if (ember.exposed && ember.state !== 'dead') {
+    if (emberHas) { v2.subVectors(ember.pos, lastEmber).divideScalar(Math.max(dt, 1e-4)); emberVel.lerp(v2, 0.2); }
+    lastEmber.copy(ember.pos); emberHas = true;
+  } else { emberHas = false; emberVel.set(0, 0, 0); }
   switch (game.phase) {
     case 'start':
       gridT = -1; path = [];
@@ -61,8 +72,13 @@ export function botTick(ctx: PlayCtx, game: GameLike, dt: number): void {
         goal.set(ember.pos.x + (dx / d) * 34, 0, ember.pos.z + (dz / d) * 34);
         level.clampToArena(goal);
         steer(p, u.yaw, routed(ctx, p, goal, dt), 4);
-        keys.j = true;
-        if (u.specialCd <= 0) input.tap('k');
+        ember.aimPoint(v1);
+        u.muzzle(v2);
+        aimAt(ctx, v1, 150, v2);
+        // fire once the sight is on it; the salvo once most rockets are locked
+        const on = ctx.aim ? ctx.aim.hit !== 'ground' && ctx.aim.hit !== 'nothing' : true;
+        keys.j = on;
+        if (u.specialCd <= 0 && (!ctx.aim || ctx.aim.lock.count >= 6)) input.tap('k');
       } else {
         goal.set(0, 0, -55);
         steer(p, u.yaw, routed(ctx, p, goal, dt), 6);
@@ -87,6 +103,8 @@ export function botTick(ctx: PlayCtx, game: GameLike, dt: number): void {
         goal.set(ember.pos.x, 0, ember.pos.z);
         const d = steer(chimera.pos, chimera.yaw, goal, 16);
         if (d < 30 && chimera.chargeCd <= 0 && !chimera.charging && ember.coreOpen <= 0) input.tap('k');
+        ember.aimPoint(v2);
+        aimAt(ctx, v2, 130, head);
         keys.j = true;
       } else if (ember.state === 'tell') {
         keys.space = true;

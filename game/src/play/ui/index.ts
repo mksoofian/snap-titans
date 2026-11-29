@@ -11,6 +11,8 @@ import { UNIT_ORDER, type HudLike, type MachineId, type PlayCtx } from '../types
 import { INFO } from '../game/info';
 import { KEY_NAMES, RULES } from '../game/rules';
 import { HUD_CSS } from './style';
+import { createSights } from './sights';
+import { keyName, LAYOUT } from './prompts';
 
 const NAMES: Record<MachineId, string> = { KITSUNE: 'Kitsune', BEHEMOTH: 'Behemoth', LADON: 'Ladon', PHOENIX: 'Phoenix', ASPIDOCHELONE: 'Aspidochelone' };
 const STATE_TXT: Record<string, string> = { burrow: 'burrowing', tell: 'surfacing', breach: 'breach', surface: 'surfaced', slam: 'ridge slam', dive: 'diving', dead: 'dead' };
@@ -38,7 +40,7 @@ export function createHud(ctx: PlayCtx): HudLike {
   <div class="keys"></div>
   <div class="ring"><div class="o"></div><div class="t"></div><div class="l">SPACE</div></div>
   <div class="tapres"></div>
-  <div class="strike">ENTER &middot; BREAKER STRIKE</div>
+  <div class="strike"><span>ENTER</span> &middot; BREAKER STRIKE</div>
   <div class="msg"></div>
   <div class="name"><h1>CHIMERA</h1><div class="rule"></div><p>five machines, one beast</p></div>
   <div class="card"></div>
@@ -49,13 +51,14 @@ export function createHud(ctx: PlayCtx): HudLike {
     <div class="ctl">${controls()}</div><div class="go">Press Enter to deploy</div></div></div>
   <div class="pause"><div class="sheet"><h1>PAUSED</h1><h2>P or Esc to resume</h2><div class="ctl">${controls()}</div></div></div>`;
   const q = <T extends HTMLElement = HTMLElement>(s: string): T => root.querySelector(s) as T;
+  const sights = createSights(ctx, root);
   const el = {
     vig: q('.vig'), obj: q('.obj'), hint: q('.hint'), es: q('.es'), heat: q('.heat i'), core: q('.core'), cv: q('.cv'), tell: q('.tell'),
     link: q('.link'), lv: q('.lv'), lbar: q('.link .bar i'), pips: Array.from(root.querySelectorAll('.pips span')) as HTMLElement[],
     squad: q('.squad'), bld: q('.bld'), iv: q('.iv'), ibar: q('.integ i'), bv: q('.bv'), bbar: q('.prog i'),
     prompt: q('.prompt'), call: q('.call'), keys: q('.keys'), ring: q('.ring'), ringO: q('.ring .o'), tapres: q('.tapres'),
     strike: q('.strike'), msg: q('.msg'), name: q('.name'), card: q('.card'), start: q('.start'), pause: q('.pause'), mks: q('.mks'),
-    emb: q('.emb'), bl: q('.bl'),
+    emb: q('.emb'), bl: q('.bl'), callK: q('.call kbd'), strikeK: q('.strike span'),
   };
   // fixer 2: cam=wide is the pass-through check view: no ring or lock text over the forming beast
   const wideCam = ctx.flags.get('cam') === 'wide';
@@ -88,7 +91,8 @@ export function createHud(ctx: PlayCtx): HudLike {
   const show = (e: HTMLElement, on: boolean, disp = 'block'): void => sty(e, 'display', on ? disp : 'none');
   const pct = (x: number): string => `${Math.round(Math.max(0, Math.min(1, x)) * 1000) / 10}%`;
 
-  let msgT = 0, nameT = 0, cardBad = false;
+  let msgT = 0, nameT = 0, cardBad = false, dev: 'keys' | 'pad' = 'keys';
+  const K = (a: Parameters<typeof keyName>[0]): string => keyName(a, dev);
   const v = new THREE.Vector3();
   ctx.events.on('phase', (e) => { if (e.phase === 'chimera') nameT = RULES.nameCard; });
 
@@ -132,6 +136,7 @@ export function createHud(ctx: PlayCtx): HudLike {
     const k = keyEls[i];
     show(k.box, true, 'flex');
     txt(k.kbd, key); txt(k.txt, label);
+    cls(k.kbd, 'pad', dev === 'pad');
     cls(k.box, 'cd', cd > 0.05);
     cls(k.box, 'hot', hot);
     sty(k.fill, 'width', max > 0 && cd > 0 ? pct(1 - cd / max) : '0%');
@@ -140,6 +145,7 @@ export function createHud(ctx: PlayCtx): HudLike {
   return {
     update(dt) {
       const s = ctx.game.state, phase = s.phase, units = ctx.machines.units;
+      dev = ctx.controls ? ctx.controls.device : 'keys';
       const playing = phase !== 'start';
       show(el.start, phase === 'start', 'flex');
       show(el.pause, s.paused && playing, 'flex');
@@ -190,27 +196,30 @@ export function createHud(ctx: PlayCtx): HudLike {
       // keys
       let n = 0;
       if (vehicles && phase !== 'call') {
-        const u = units[s.active];
-        keySlot(n++, 'J', KEY_NAMES[s.active].j, 0, 0, ctx.input.down('j'));
-        keySlot(n++, 'K', KEY_NAMES[s.active].k, u.specialCd, u.specialMax);
-        keySlot(n++, 'Space', s.active === 'PHOENIX' ? 'climb' : 'hop', 0, 0);
-        keySlot(n++, '1-5', 'switch', 0, 0);
+        const u = units[s.active], fireOn = ctx.controls ? ctx.controls.down('fire') : ctx.input.down('j');
+        keySlot(n++, K('fire'), KEY_NAMES[s.active].j, 0, 0, fireOn);
+        keySlot(n++, K('special'), KEY_NAMES[s.active].k, u.specialCd, u.specialMax);
+        keySlot(n++, K('hop'), s.active === 'PHOENIX' ? 'climb' : 'hop', 0, 0);
+        keySlot(n++, K('switch'), 'switch', 0, 0);
       } else if (building) {
-        keySlot(n++, 'Hold J', 'covering fire', 0, 0, INFO.covering);
-        keySlot(n++, 'K', INFO.guardT > 0 ? `shell guard ON ${INFO.guardT.toFixed(1)}` : INFO.guardCd > 0 ? `shell guard ${INFO.guardCd.toFixed(1)} s` : 'shell guard', INFO.guardT > 0 ? 0 : INFO.guardCd, INFO.guardMax, INFO.guardT > 0);
-        keySlot(n++, 'Space', 'lock tap', 0, 0);
-        keySlot(n++, 'Hold Enter', 'skip', 0, 0, INFO.skipHold > 0);
+        keySlot(n++, K('fire'), 'hold: cover fire', 0, 0, INFO.covering);
+        keySlot(n++, K('special'), INFO.guardT > 0 ? `shell guard ON ${INFO.guardT.toFixed(1)}` : INFO.guardCd > 0 ? `shell guard ${INFO.guardCd.toFixed(1)} s` : 'shell guard', INFO.guardT > 0 ? 0 : INFO.guardCd, INFO.guardMax, INFO.guardT > 0);
+        keySlot(n++, K('hop'), 'lock tap', 0, 0);
+        keySlot(n++, K('skip'), 'skip', 0, 0, INFO.skipHold > 0);
         sty(keyEls[n - 1].fill, 'width', pct(INFO.skipHold)); // fixer 2: the hold shows as a filling bar
       } else if (phase === 'chimera') {
-        keySlot(n++, 'J', 'cannons', 0, 0, ctx.input.down('j'));
-        keySlot(n++, 'K', 'charge / bite', ctx.chimera.chargeCd, 6);
-        keySlot(n++, 'Space', 'brace', 0, 0, ctx.chimera.bracing);
-        keySlot(n++, 'Enter', 'strike', 0, 0, s.prompt === 'ENTER: BREAKER STRIKE');
+        const fireOn = ctx.controls ? ctx.controls.down('fire') : ctx.input.down('j');
+        const wl = ctx.aim && ctx.aim.weapon ? ctx.aim.weapon : 'cannons';
+        keySlot(n++, K('fire'), wl, 0, 0, fireOn);
+        keySlot(n++, K('special'), 'charge / bite', ctx.chimera.chargeCd, 6);
+        keySlot(n++, K('brace'), 'brace', 0, 0, ctx.chimera.bracing);
+        keySlot(n++, K('call'), 'strike', 0, 0, s.prompt === 'ENTER: BREAKER STRIKE');
       }
       for (let i = n; i < keyEls.length; i++) show(keyEls[i].box, false);
       // prompt line (the old one-liner, kept for the bot and tests), call and strike banners
       const callReady = s.prompt === 'Enter: call CHIMERA';
       show(el.call, callReady);
+      txt(el.callK, dev === 'pad' ? 'HOLD Y' : 'ENTER'); txt(el.strikeK, dev === 'pad' ? 'Y' : 'ENTER');
       show(el.strike, s.prompt === 'ENTER: BREAKER STRIKE');
       txt(el.prompt, ''); // fixer 2: the call line said the same as the hint above
       // tap ring (R3 d): closes onto the lock
@@ -260,6 +269,7 @@ export function createHud(ctx: PlayCtx): HudLike {
       show(el.name, na > 0); // fixer 2: a hidden name card no longer sits in the page text
       cls(el.card, 'bad', cardBad);
     },
+    late(dt: number) { sights.draw(dt); },
     message(text, seconds = 2) { txt(el.msg, text); msgT = seconds; },
     card(title, lines = []) {
       if (!title) { el.card.style.display = 'none'; el.card.textContent = ''; return; }
@@ -275,7 +285,6 @@ export function createHud(ctx: PlayCtx): HudLike {
 }
 
 function controls(): string {
-  const c: [string, string][] = [['W A S D', 'drive / walk'], ['J', 'fire (hold)'], ['K', 'special'], ['Space', 'hop, tap, brace'],
-    ['1 - 5', 'switch machine'], ['Enter', 'call / strike'], ['C', 'camera'], ['M', 'mute'], ['P / Esc', 'pause'], ['R', 'restart']];
-  return c.map(([k, t]) => `<kbd>${k}</kbd><span>${t}</span>`).join('');
+  const head = '<b>action</b><b>keys + mouse</b><b>gamepad</b>';
+  return head + LAYOUT.map(([a, k, p]) => `<span>${a}</span><kbd>${k}</kbd><kbd class="pad">${p}</kbd>`).join('');
 }

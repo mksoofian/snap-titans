@@ -13,13 +13,16 @@
  * createGame(ctx): GameLike. main.ts calls game.update(dt) once per fixed step.
  */
 import * as THREE from 'three';
-import { LEVEL, UNIT_ORDER, type GameLike, type GotoName, type LevelSolid, type MachineId, type MachineUnit, type Phase, type PlayCtx, type PlayState, type Site } from '../types';
+import { LEVEL, UNIT_ORDER, type WeaponKind, type GameLike, type GotoName, type LevelSolid, type MachineId, type MachineUnit, type Phase, type PlayCtx, type PlayState, type Site } from '../types';
 import { GRAVITY, HANDLING, HOP_COOLDOWN, KEY_NAMES, RULES, SLOTS, SPECIAL, SPEED, WEAPON } from './rules';
 import { botTick } from './bot';
 import { createShots, type Shot } from './shots';
 import { bodySeg, fitBodies, rectDepth, segSeg } from './bodies';
 import { INFO } from './info';
 import { buildGrid, findPath } from './nav';
+import { resolveAim } from '../input/aim';
+import { CHIMERA_WEAPONS, MACHINE_WEAPONS, SIGHTS } from '../ui/sights';
+import { keyName, type PromptAction } from '../ui/prompts';
 
 const wrap = (a: number): number => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
 const clamp = (x: number, a: number, b: number): number => Math.max(a, Math.min(b, x));
@@ -47,6 +50,9 @@ const GUARD_PAD = -0.04;
 
 export function createGame(ctx: PlayCtx): GameLike {
   const { input, events, machines, level, ember, chimera, combine, hud, fxcam } = ctx;
+  /** round 2 (R6, R11): the unified action state and the aim (main.ts sets both before the factories) */
+  const controls = ctx.controls!, aim = ctx.aim!;
+  let chimeraWeapon = 0;
   const units = machines.units;
   const site: Site = { pos: new THREE.Vector3(0, 0, 0), yaw: 0 };
   const rng = ctx.rng.fork('game');
@@ -131,7 +137,7 @@ export function createGame(ctx: PlayCtx): GameLike {
     if (u.hp <= 0) {
       u.disabled = true; u.speed = 0;
       events.emit('disabled', { id: u.id, at: u.root.position });
-      hud.message(`${u.id} disabled: Phoenix can repair it (4, then K)`, 2.5);
+      hud.message(`${u.id} disabled: Phoenix can repair it (switch to it, then special)`, 2.5);
     }
   }
   function areaDamage(at: THREE.Vector3, radius: number, amount: number): void {
@@ -225,6 +231,24 @@ export function createGame(ctx: PlayCtx): GameLike {
       shots.spawn(u.id, 0, v2, v3, w.speed, w.damage, w.lob);
     }
   }
+  /** R11: the player's weapon fires where the sight points, at any distance, any time (no auto-aim, no range gate).
+   *  Melee reach (Ladon's crusher) still ends at its reach; arcing shells land on the sight's ground ring. */
+  function fireAimed(u: MachineUnit): void {
+    if (u.disabled || fireCd[u.id] > 0 || !u.inVehicle) return;
+    const w = WEAPON[u.id], S = SIGHTS[MACHINE_WEAPONS[u.id][0]];
+    fireCd[u.id] = w.gap;
+    u.muzzle(v2);
+    v1.copy(aim.point);
+    const d = v2.distanceTo(v1);
+    if (S.reach > 0 && d > S.reach) v1.sub(v2).multiplyScalar(S.reach / d).add(v2);
+    aim.spread = Math.min(S.spreadMax, aim.spread + S.spreadMax * 0.12);
+    events.emit('fire', { from: u.id, at: v2, to: v1, power: w.power });
+    const sp = Math.max(S.spread0, aim.spread) * Math.min(d, 400);
+    for (let i = 0; i < w.count; i++) {
+      v3.set(v1.x + rng.gauss() * sp, v1.y + rng.gauss() * sp * 0.6, v1.z + rng.gauss() * sp);
+      shots.spawn(u.id, 0, v2, v3, w.speed, w.damage, w.lob);
+    }
+  }
   function nearestMarker(u: MachineUnit): number {
     let best = -1, bd = Infinity;
     for (let i = 0; i < level.trench.length; i++) {
@@ -238,9 +262,29 @@ export function createGame(ctx: PlayCtx): GameLike {
   function special(u: MachineUnit): void {
     if (u.disabled || u.specialCd > 0) return;
     const p = u.root.position;
+    const mine = u.id === active && (phase === 'fight' || phase === 'approach' || phase === 'call');
     switch (u.id) {
       case 'KITSUNE': {
         u.specialCd = u.specialMax;
+        if (mine) {
+          // R11: rockets locked by the lock box curve onto the Ridgeback; the rest fly straight at the sight
+          const locked = aim.lock.count;
+          events.emit('special', { id: u.id, kind: 'salvo', at: p, to: aim.point });
+          u.muzzle(v2); v2.y += 1.2;
+          ember.aimPoint(o1);
+          for (let i = 0; i < SPECIAL.salvoCount; i++) {
+            const a = (i - 4) * 0.5;
+            if (i < locked && ember.exposed) {
+              v3.set(o1.x + Math.cos(a * 1.7) * 3 * Math.sign(a || 1), o1.y + 2 + (i % 3), o1.z + Math.sin(a * 1.3) * 3);
+              shots.spawn(u.id, 0, v2, v3, 70 + i * 3, SPECIAL.salvoDamage / SPECIAL.salvoCount, 6 + (i % 3) * 3);
+            } else {
+              v3.set(aim.point.x + (i - 4) * 1.2, aim.point.y + (i % 3) * 0.6, aim.point.z + (i - 4) * 0.4);
+              shots.spawn(u.id, 0, v2, v3, 80 + i * 2, SPECIAL.salvoDamage / SPECIAL.salvoCount, 0);
+            }
+          }
+          aim.lock.count = 0; aim.lock.t = 0;
+          break;
+        }
         ember.aimPoint(v1);
         events.emit('special', { id: u.id, kind: 'salvo', at: p, to: v1 });
         if (ember.exposed && p.distanceTo(v1) <= SPECIAL.salvoRange) {
@@ -259,6 +303,23 @@ export function createGame(ctx: PlayCtx): GameLike {
         if (ember.exposed && Math.hypot(ember.pos.x - p.x, ember.pos.z - p.z) <= SPECIAL.ramRange + 10) dealToEmber(u.id, SPECIAL.ramDamage, ember.aimPoint(v1));
         break;
       case 'LADON':
+        if (mine) {
+          // R11: the hook goes where the sight is; it holds only on the Ridgeback within cable reach (the line sight
+          // is solid then). A miss costs a short cooldown.
+          if (aim.holds && ember.exposed) {
+            u.specialCd = u.specialMax;
+            ember.pin(SPECIAL.hookPin);
+            events.emit('special', { id: u.id, kind: 'hook', at: p, to: aim.point });
+          } else {
+            u.specialCd = 3;
+            u.muzzle(v2);
+            v1.subVectors(aim.point, v2); const dd = v1.length();
+            v1.multiplyScalar(Math.min(dd, SIGHTS.hook.reach) / Math.max(1e-3, dd)).add(v2);
+            events.emit('special', { id: u.id, kind: 'hook', at: p, to: v1 });
+            hud.message(dd > SIGHTS.hook.reach ? 'Hook: out of cable' : 'Hook: no grip there', 1.2);
+          }
+          break;
+        }
         if (!ember.exposed || Math.hypot(ember.pos.x - p.x, ember.pos.z - p.z) > SPECIAL.hookRange) return;
         u.specialCd = u.specialMax;
         ember.pin(SPECIAL.hookPin);
@@ -534,29 +595,38 @@ export function createGame(ctx: PlayCtx): GameLike {
     steer(u, goal, dt);
     tryFire(u);
   }
+  /** R6: movement relative to the camera. The stick / keys say where to go; the machine turns toward it at its own
+   *  turn rate (and turn radius at speed) and drives at its own speed; pushing back past about 140 degrees backs up. */
   function playerUnit(u: MachineUnit, dt: number): void {
     if (u.disabled) { u.speed *= Math.exp(-dt * 4); return; }
     const h = HANDLING[u.id];
-    const thr = input.axis('s', 'w'), turnIn = input.axis('a', 'd');
-    const want = thr > 0 ? thr * SPEED[u.id] : thr < 0 ? thr * SPEED[u.id] * h.reverse : 0;
+    const mx = controls.moveX, my = controls.moveY, mag = Math.min(1, Math.hypot(mx, my));
+    let want = 0, diff = 0;
+    if (mag > 0.08) {
+      const cy = Math.cos(aim.yaw), sy = Math.sin(aim.yaw);
+      // camera forward (sin, cos), right (-cos, sin)
+      const wx = sy * my - cy * mx, wz = cy * my + sy * mx;
+      diff = wrap(Math.atan2(wx, wz) - u.yaw);
+      if (Math.abs(diff) > 2.45 && u.speed < 2) { want = -mag * SPEED[u.id] * h.reverse; diff = wrap(diff - Math.PI); }
+      else want = mag * SPEED[u.id] * Math.max(0.15, Math.cos(Math.min(Math.abs(diff), 1.5)));
+    }
     const speeding = want !== 0 && Math.sign(want) === Math.sign(u.speed || want) && Math.abs(want) > Math.abs(u.speed);
     const rate = speeding ? h.accel : (want === 0 ? h.brake * 0.45 : h.brake);
     u.speed += clamp(want - u.speed, -rate * dt, rate * dt);
     let tr = h.turn;
-    if (h.radius > 0) tr = Math.min(h.turn, Math.max(h.turn * 0.4, Math.abs(u.speed) / h.radius));
-    const rev = u.speed < -0.5 ? -1 : 1;
-    u.yaw = wrap(u.yaw - turnIn * tr * rev * dt);
+    if (h.radius > 0) tr = Math.min(h.turn, Math.max(h.turn * 0.45, Math.abs(u.speed) / h.radius));
+    if (mag > 0.08) u.yaw = wrap(u.yaw + clamp(diff, -tr * dt, tr * dt));
     u.root.position.x += Math.sin(u.yaw) * u.speed * dt;
     u.root.position.z += Math.cos(u.yaw) * u.speed * dt;
-    if (input.hit('space') && hopCd[u.id] <= 0 && INFO.hop[u.id] <= 0) { hopV[u.id] = h.hop; hopCd[u.id] = HOP_COOLDOWN; events.emit('ui', { kind: 'tick' }); }
-    if (input.down('j')) tryFire(u);
+    if (controls.hit('hop') && hopCd[u.id] <= 0 && INFO.hop[u.id] <= 0) { hopV[u.id] = h.hop; hopCd[u.id] = HOP_COOLDOWN; events.emit('ui', { kind: 'tick' }); }
+    if (controls.down('fire')) fireAimed(u);
     if (u.id === 'BEHEMOTH') {
       const i = nearestMarker(u);
       const s = i >= 0 ? level.trench[i] : null;
       const nearM = s && Math.hypot(s.pos.x - u.root.position.x, s.pos.z - u.root.position.z) <= LEVEL.digRange;
-      if (nearM && s && input.down('k')) { level.dig(s.side, dt); u.speed *= Math.exp(-dt * 8); }
-      else if (input.hit('k')) special(u);
-    } else if (input.hit('k')) special(u);
+      if (nearM && s && (controls.down('special') || controls.down('grab'))) { level.dig(s.side, dt); u.speed *= Math.exp(-dt * 8); }
+      else if (controls.hit('special')) special(u);
+    } else if (controls.hit('special')) special(u);
   }
 
   // ------------------------------------------------------------------ phases
@@ -589,7 +659,7 @@ export function createGame(ctx: PlayCtx): GameLike {
     INFO.tapResult = 0; INFO.tapAge = 9; INFO.prepos = false; INFO.hurtAge = 9; INFO.tellKind = ''; INFO.tellLeft = 0;
     for (const id of UNIT_ORDER) { fireCd[id] = 0; const n = aiNav[id]; n.t = 0; n.path = null; n.wp = 0; n.age = 0; }
     for (const k in coverCd) coverCd[k] = 0;
-    active = 'KITSUNE';
+    active = 'KITSUNE'; chimeraWeapon = 0; aim.lockOn = false;
     placeArrowhead(LEVEL.start[0], LEVEL.start[2]);
     computeCallPoses();
     fxcam.chase(units[active].root, 'vehicle');
@@ -787,17 +857,17 @@ export function createGame(ctx: PlayCtx): GameLike {
     INFO.perfectT = Math.max(0, INFO.perfectT - dt);
     INFO.guardCd = Math.max(0, INFO.guardCd - dt);
     if (INFO.guardT > 0) { INFO.guardT -= dt; if (INFO.guardT <= 0) { INFO.guardT = 0; setGuard(false); } }
-    if (input.hit('space')) combine.tap();
+    if (controls.hit('hop')) combine.tap();
     // fixer 2: the skip counts only a press that began during the build (holding Enter through the call skipped it all)
-    if (input.hit('enter')) skipArmed = true;
-    if (!input.down('enter')) skipArmed = false;
-    INFO.skipHold = skipArmed ? Math.min(1, input.held('enter') / RULES.skipHold) : 0;
-    if (skipArmed && input.held('enter') >= RULES.skipHold) combine.skip();
-    if (input.hit('k')) {
+    if (controls.hit('call')) skipArmed = true;
+    if (!controls.down('call')) skipArmed = false;
+    INFO.skipHold = skipArmed ? Math.min(1, controls.held('call') / RULES.skipHold) : 0;
+    if (skipArmed && controls.held('call') >= RULES.skipHold) combine.skip();
+    if (controls.hit('special')) {
       if (INFO.guardCd <= 0) { INFO.guardT = INFO.guardOn; INFO.guardCd = INFO.guardMax; setGuard(true); }
       else events.emit('ui', { kind: 'buzz' });
     }
-    INFO.covering = input.down('j');
+    INFO.covering = controls.down('fire');
     if (INFO.covering && ember.state !== 'dead') coverFire(dt);
     else for (const k of ctx.planInfo.gunKeys) coverCd[k] = Math.max(0, (coverCd[k] ?? 0) - dt);
   }
@@ -879,8 +949,13 @@ export function createGame(ctx: PlayCtx): GameLike {
     }
     resolveContacts();
     for (const id of UNIT_ORDER) place(units[id]);
-    for (let i = 0; i < 5; i++) if (input.hit(String(i + 1))) {
-      const id = UNIT_ORDER[i];
+    let pick = -1;
+    for (let i = 0; i < 5; i++) if (input.hit(String(i + 1))) pick = i;
+    // R6: Q / E and LB / RB step through the machines
+    const step = (controls.hit('next') ? 1 : 0) - (controls.hit('prev') ? 1 : 0);
+    if (step !== 0) pick = (UNIT_ORDER.indexOf(active) + step + 5) % 5;
+    if (pick >= 0) {
+      const id = UNIT_ORDER[pick];
       if (id !== active) { const prev = active; active = id; events.emit('switch', { id, prev }); fxcam.chase(units[id].root, 'vehicle'); events.emit('ui', { kind: 'select' }); }
     }
     let down = 0;
@@ -890,26 +965,40 @@ export function createGame(ctx: PlayCtx): GameLike {
 
   function chimeraPlay(dt: number): void {
     const head = chimera.headPos(v1);
-    chimera.brace(input.down('space'));
-    chimera.update(dt, { move: input.axis('s', 'w'), turn: input.axis('a', 'd') });
-    if (input.down('j') && ember.exposed) {
-      ember.aimPoint(v2);
-      if (head.distanceTo(v2) <= RULES.chimeraFireRange && chimera.fire(v2)) {
-        for (let i = 0; i < 2; i++) {
-          v3.set(head.x + (i ? 2.5 : -2.5), head.y + 1.5, head.z);
-          o1.set(v2.x + rng.gauss(), v2.y + rng.gauss(), v2.z + rng.gauss());
-          shots.spawn('CHIMERA', 2, v3, o1, 130, RULES.chimeraFireDamage / 2);
-        }
+    chimera.brace(controls.down('brace') || input.down('space'));
+    // R6: camera-relative walking; the beast turns toward the stick at its own turn rate
+    const mx = controls.moveX, my = controls.moveY, mag = Math.min(1, Math.hypot(mx, my));
+    let move = 0, turn = 0;
+    if (mag > 0.08) {
+      const cy = Math.cos(aim.yaw), sy = Math.sin(aim.yaw);
+      const wx = sy * my - cy * mx, wz = cy * my + sy * mx;
+      let diff = wrap(Math.atan2(wx, wz) - chimera.yaw);
+      if (Math.abs(diff) > 2.45) { move = -mag * 0.7; diff = wrap(diff - Math.PI); }
+      else move = mag * Math.max(0, Math.cos(Math.min(Math.abs(diff), 1.57)));
+      turn = clamp(-diff * 2.5, -1, 1);
+    }
+    chimera.update(dt, { move, turn });
+    // R9 / R11: next / prev weapon (the sight follows); every weapon fires where the sight points, at any distance
+    const ws = (controls.hit('next') ? 1 : 0) - (controls.hit('prev') ? 1 : 0);
+    if (ws !== 0) { chimeraWeapon = (chimeraWeapon + ws + CHIMERA_WEAPONS.length) % CHIMERA_WEAPONS.length; hud.message(SIGHTS[CHIMERA_WEAPONS[chimeraWeapon]].label.toUpperCase(), 0.8); }
+    if (controls.down('fire') && chimera.fire(aim.point)) {
+      const S = SIGHTS[aim.weapon || 'gunpod'];
+      aim.spread = Math.min(S.spreadMax, aim.spread + S.spreadMax * 0.15);
+      for (let i = 0; i < 2; i++) {
+        v3.set(head.x + (i ? 2.5 : -2.5), head.y + 1.5, head.z);
+        const sp = Math.max(S.spread0, aim.spread) * Math.min(400, v3.distanceTo(aim.point));
+        o1.set(aim.point.x + rng.gauss() * sp, aim.point.y + rng.gauss() * sp * 0.6, aim.point.z + rng.gauss() * sp);
+        shots.spawn('CHIMERA', 2, v3, o1, S.sight === 'ring' ? S.speed : 130, RULES.chimeraFireDamage / 2, S.sight === 'ring' ? S.gravity / 2 : 0);
       }
     }
-    if (input.hit('k') && chimera.charge()) biteDone = false;
+    if ((controls.hit('special') || controls.hit('grab')) && chimera.charge()) biteDone = false;
     if (chimera.charging && !biteDone && ember.exposed && Math.hypot(ember.pos.x - head.x, ember.pos.z - head.z) <= RULES.biteRange) {
       biteDone = true;
       ember.pin(3); ember.forceOpen(4);
       dealToEmber('CHIMERA', RULES.biteDamage, head);
       events.emit('chimera.pin', { at: head });
     }
-    if (input.hit('enter')) {
+    if (controls.hit('call')) {
       const reach = RULES.strikeReach * (1 + RULES.perfectReach * combine.perfects);
       ember.corePos(v2);
       if (ember.coreOpen > 0 && head.distanceTo(v2) <= reach) {
@@ -938,11 +1027,23 @@ export function createGame(ctx: PlayCtx): GameLike {
     syncState();
   }
 
+  /** R11: resolve what is under the sight for the player's current weapon (once per tick, before anything fires) */
+  function updateAim(dt: number): void {
+    const chim = phase === 'chimera' || phase === 'strike';
+    let w1: WeaponKind | '' = '', w2: WeaponKind | '' = '';
+    if (chim) { w1 = CHIMERA_WEAPONS[chimeraWeapon]; chimera.headPos(aim.muzzle); }
+    else { const mw = MACHINE_WEAPONS[active]; w1 = mw[0]; w2 = mw[1]; units[active].muzzle(aim.muzzle); }
+    resolveAim(ctx, aim, dt, w1, w2, controls.down('fire'));
+  }
   function update(dt: number): void {
     if (botOn) botTick(ctx, api, dt);
+    controls.sample(dt);
     if (input.hit('m')) { muted = !muted; ctx.audio.setMuted(muted); }
     if (input.hit('c')) fxcam.cycle();
-    if ((input.hit('p') || input.hit('escape')) && phase !== 'start') {
+    if (controls.hit('lock')) { aim.lockOn = !aim.lockOn; hud.message(aim.lockOn ? 'Camera locked on the Ridgeback' : 'Lock-on off', 0.9); }
+    if (ember.state === 'dead') aim.lockOn = false;
+    updateAim(dt);
+    if (controls.hit('pause') && phase !== 'start') {
       paused = !paused;
       events.emit('ui', { kind: 'pause' });
     }
@@ -958,7 +1059,7 @@ export function createGame(ctx: PlayCtx): GameLike {
 
     switch (phase) {
       case 'start':
-        if (input.hit('enter') || input.hit('space')) { hud.card(null); setPhase('approach'); checkpoint = 'fight'; }
+        if (controls.hit('call') || controls.hit('hop')) { hud.card(null); setPhase('approach'); checkpoint = 'fight'; }
         break;
       case 'approach':
         vehiclePlay(dt);
@@ -966,7 +1067,9 @@ export function createGame(ctx: PlayCtx): GameLike {
         break;
       case 'fight':
         vehiclePlay(dt);
-        if (phase === 'fight' && input.hit('enter')) {
+        // R6: Enter, or hold Y on the pad for half a second
+        const hy = controls.held('call');
+        if (phase === 'fight' && (input.hit('enter') || (controls.down('call') && hy >= 0.45 && hy < 0.45 + dt * 1.5))) {
           // fixer 2: the call needs LINK full, the trench dug and the player's machine near the deck (a machine 200 m out
           // could not reach its start pose in the drive and was cut there under a white flash)
           const ready = link >= 1 && level.trenchDone >= 4, far = callFar();
@@ -982,7 +1085,8 @@ export function createGame(ctx: PlayCtx): GameLike {
         for (const id of UNIT_ORDER) {
           fireCd[id] = Math.max(0, fireCd[id] - dt);
           units[id].specialCd = Math.max(0, units[id].specialCd - dt);
-          if (id !== active || input.down('j')) tryFire(units[id]);
+          if (id !== active) tryFire(units[id]);
+          else if (controls.down('fire')) fireAimed(units[id]);
         }
         callDrive(dt);
         const keyT = phaseTime - RULES.callKeyStart;
@@ -1045,12 +1149,12 @@ export function createGame(ctx: PlayCtx): GameLike {
   function promptText(): string {
     switch (phase) {
       case 'start': return 'Enter: start';
-      case 'approach': return 'Drive north to the deck (W A S D, 1-5 switch)';
+      case 'approach': return 'Drive north to the deck (move, Q / E switch)';
       case 'fight':
         if (link >= 1 && level.trenchDone >= 4) return callFar() ? 'Drive back to the deck to call CHIMERA' : 'Enter: call CHIMERA';
         if (ember.exposed && ember.coreOpen > 0) return 'CORE OPEN: needs CHIMERA';
-        if (level.trenchDone < 4) return `Fight to fill LINK. Behemoth digs the trench (${level.trenchDone}/4): hold K at a marker`;
-        return 'Fight to fill LINK (J fire, K special)';
+        if (level.trenchDone < 4) return `Fight to fill LINK. Behemoth digs the trench (${level.trenchDone}/4): hold special at a marker`;
+        return 'Fight to fill LINK (aim and fire, special)';
       case 'call': return 'CHIMERA: turning keys';
       case 'build': return 'Hold J: covering fire. K: shell guard. Tap Space on each lock. Hold Enter to skip';
       case 'chimera': {
@@ -1058,7 +1162,7 @@ export function createGame(ctx: PlayCtx): GameLike {
         const reach = RULES.strikeReach * (1 + RULES.perfectReach * combine.perfects);
         if (ember.coreOpen > 0 && chimera.headPos(v2).distanceTo(v3) <= reach) return 'ENTER: BREAKER STRIKE';
         if (ember.coreOpen > 0) return 'Core open: close in!';
-        return 'W A S D walk, J guns, K charge (bite opens the core), Space brace';
+        return 'Walk, aim and fire, charge (the bite opens the core), brace';
       }
       case 'strike': return '';
       case 'win': return '';
@@ -1068,19 +1172,20 @@ export function createGame(ctx: PlayCtx): GameLike {
   /** the objective line and the one-line hint (always says what to do next) */
   function objective(): void {
     const u = units[active];
+    const K = (a: PromptAction): string => keyName(a, controls.device);
     let o = '', h = '';
     switch (phase) {
       case 'start': o = 'Briefing'; h = 'Press Enter to deploy'; break;
       case 'approach': o = 'Reach the rail yard deck'; h = 'Drive north with W. The squad follows you'; break;
       case 'fight': {
-        if (link >= 1 && level.trenchDone >= 4) { o = 'CALL CHIMERA'; h = callFar() ? `Too far out: bring ${active} back within ${CALL_FAR} m of the deck` : 'Press Enter: the five machines combine on the deck'; break; }
+        if (link >= 1 && level.trenchDone >= 4) { o = 'CALL CHIMERA'; h = callFar() ? `Too far out: bring ${active} back within ${CALL_FAR} m of the deck` : `Press ${controls.device === 'pad' ? 'and hold Y' : 'Enter'}: the five machines combine on the deck`; break; }
         o = `Fill LINK ${Math.floor(link * 100)}%  |  Trench ${level.trenchDone}/4`;
-        if (u.disabled) h = 'Your machine is down: switch with 1-5 (Phoenix, key 4, repairs with K)';
-        else if (ember.state === 'tell' && Math.hypot(ember.target.x - u.root.position.x, ember.target.z - u.root.position.z) < RULES.tellFlee + 6) h = 'The ground is bulging under you: drive away or hop (Space)';
-        else if (ember.state === 'slam' && Math.hypot(ember.pos.x - u.root.position.x, ember.pos.z - u.root.position.z) < RULES.slamFlee) h = 'Spine plates up: back off or hop (Space)';
-        else if (ember.exposed && ember.coreOpen > 0) h = 'Core open: shoot it for double LINK (J)';
-        else if (ember.exposed) h = `It is up: hold J to fire, K for ${KEY_NAMES[active].k}`;
-        else if (link >= 1) h = 'LINK full. Behemoth (2) is digging: help it, or hold K at a marker';
+        if (u.disabled) h = `Your machine is down: switch with ${K('switch')} (Phoenix repairs with ${K('special')})`;
+        else if (ember.state === 'tell' && Math.hypot(ember.target.x - u.root.position.x, ember.target.z - u.root.position.z) < RULES.tellFlee + 6) h = `The ground is bulging under you: drive away or hop (${K('hop')})`;
+        else if (ember.state === 'slam' && Math.hypot(ember.pos.x - u.root.position.x, ember.pos.z - u.root.position.z) < RULES.slamFlee) h = `Spine plates up: back off or hop (${K('hop')})`;
+        else if (ember.exposed && ember.coreOpen > 0) h = `Core open: put the sight on it and fire (${K('fire')}) for double LINK`;
+        else if (ember.exposed) h = `It is up: aim with the sight, ${K('fire')} fire, ${K('special')} ${KEY_NAMES[active].k}`;
+        else if (link >= 1) h = `LINK full. Behemoth is digging: help it, or hold ${K('special')} at a marker`;
         else if (INFO.prepos) h = 'Squad moving to the deck. Keep firing to finish LINK';
         else h = 'It is burrowing: watch the tremor line, wait for it to surface';
         break;
@@ -1088,12 +1193,12 @@ export function createGame(ctx: PlayCtx): GameLike {
       case 'call': o = 'CHIMERA: the call'; h = 'Machines moving to their start poses. Keys turning'; break;
       case 'build': {
         o = `Hold the line  |  Build ${Math.floor(combine.progress * 100)}%`;
-        if (ember.state === 'tell' || ember.state === 'slam') h = INFO.guardCd <= 0 ? 'It is attacking: K shell guard, hold J to stagger it' : 'It is attacking: hold J to stagger it';
-        else if (combine.nextTap > 0 && combine.nextTap < 0.9) h = 'Tap Space as the ring closes';
-        else h = 'Hold J: every gun fires at the Ridgeback';
+        if (ember.state === 'tell' || ember.state === 'slam') h = INFO.guardCd <= 0 ? `It is attacking: ${K('special')} shell guard, hold ${K('fire')} to stagger it` : `It is attacking: hold ${K('fire')} to stagger it`;
+        else if (combine.nextTap > 0 && combine.nextTap < 0.9) h = `Tap ${K('hop')} as the ring closes`;
+        else h = `Hold ${K('fire')}: every gun fires at the Ridgeback`;
         break;
       }
-      case 'chimera': o = 'Crack the core'; h = ember.coreOpen > 0 ? 'Core open: get the head within reach, then Enter' : ember.exposed ? 'Charge it with K: the bite opens the core' : ember.state === 'tell' ? 'It is coming up: brace (Space) or move' : 'It is burrowing: brace with Space when the ground bulges'; break;
+      case 'chimera': o = 'Crack the core'; h = ember.coreOpen > 0 ? `Core open: get the head within reach, then ${K('call')}` : ember.exposed ? `Charge it with ${K('special')}: the bite opens the core` : ember.state === 'tell' ? `It is coming up: brace (${K('brace')}) or move` : `It is burrowing: brace with ${K('brace')} when the ground bulges`; break;
       case 'strike': o = 'BREAKER STRIKE'; h = ''; break;
       case 'win': o = 'Ridgeback destroyed'; h = winCard ? 'R: play again' : ''; break;
       case 'lose': o = 'The line broke'; h = ''; break;

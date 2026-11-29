@@ -6,12 +6,33 @@
 - Re-bake the CHIMERA build after any `src/sandbox/data.ts` change: `node tools/bake_combine.mjs --pace spec`, then
   `node tools/combine_clearance.mjs --plan public/assets/play/chimera-plan.json` (exit 0 = R2 passes on the bin).
 
-## Keys
+## Keys (28 Nov; round 2 layout in "Controls (round 2)" below, and these keys still work)
 - Vehicles: W A S D drive, J fire (hold), K special, Space hop, 1-5 switch machine, C camera, M mute, P/Esc pause, R restart.
 - Enter: start, then "call CHIMERA" once LINK is full and the trench is 4/4.
 - Build (about 12 s): hold J covering fire from every gun module, K shell guard (3 s, 6 s cooldown), Space on each tap
   ring (Perfect = 2 s double covering fire), hold Enter 1 s to skip (white flash cut).
 - CHIMERA: W/S walk, A/D turn, J cannons, K charge (the bite opens the core), Space brace, Enter breaker strike.
+
+## Controls (round 2, R6 and R11; controls owner, 29 Nov)
+- One action state for every device: `src/play/input/index.ts` (`ctx.controls`: moveX/moveY camera relative, lookX/lookY,
+  down/hit/held per action, device). Keyboard + mouse: W A S D move, mouse looks and aims (pointer lock after the first
+  click), left button fire, right button special, Q / E machine (CHIMERA: weapon), Space hop (build: tap ring), Shift
+  brace, F grab / bite / dig, Enter call / strike (hold 1 s in the build: skip), T or middle button lock-on, C camera
+  distance, P / Esc pause, M mute, R restart; 1-5, J, K still work. Gamepad (standard mapping, hot-plug, dead zone 0.18,
+  rumble where supported): left stick move, right stick look, RT fire, LT special, LB / RB machine or weapon, A hop,
+  B brace, X grab, Y hold 0.45 s call / tap strike, R3 lock-on, L3 or D-pad up form (reserved for R13), Start pause.
+  HUD prompts follow the device used last; the pause and start screens list both layouts.
+- Movement is camera relative for vehicles and CHIMERA; each keeps its own turn rate, turn radius and speed; pushing
+  back past about 140 degrees backs up. The camera eases back behind a moving machine 1.2 s after the last look input.
+- Aim: `ctx.aim` (`AimState` in types.ts) is the camera ray (no shake) resolved once per tick (`input/aim.ts`): point,
+  hit (core, plate, body, ground, nothing), distance, muzzle and range, rocket lock, spread, arc (`AimArc`: landing,
+  flight time for a muzzle speed; `solveArc` for a fixed muzzle speed), lead, hook reach. The player's weapons fire at
+  `aim.point` at any distance (no auto-aim, no range gate); the AI squad and the build's covering fire still aim
+  themselves. Sights per weapon: `src/play/ui/sights.ts` (`SIGHTS` keyed by `WeaponKind`, `MACHINE_WEAPONS`,
+  `CHIMERA_WEAPONS`), drawn after the camera (`hud.late`).
+- Tests: the bot writes keys, `controls.moveWorld(x, z)` and `controls.lookAt(p)` (`aimAt` in bot.ts gives lead).
+  `__play.keys` still drives everything. A fake pad: override `navigator.getGamepads` in an `--eval` (see
+  `.work/round2/controls/pad.js`).
 
 ## URL flags
 `manual=1` (no rAF loop), `w`, `h`, `dpr`, `phase=<start|approach|fight|ready|build|chimera|win|lose>`, `bot=1`,

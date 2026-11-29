@@ -467,3 +467,117 @@ export interface PlayCtx {
   fxcam: FxCamLike;
   game: GameLike;
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Weapons (added 29 Nov, round 2, weapons owner: R5 and R14). The module is src/play/weapons (createWeapons).
+// ---------------------------------------------------------------------------------------------------------------
+/** one per row of the R5 table plus CHIMERA's set (R9): gunpod and lance; 'rocket' is one nine-tail rocket */
+export type WeaponKind =
+  | 'autocannon' | 'rocket' | 'salvo' | 'mortar' | 'ram' | 'crusher' | 'hook' | 'chin' | 'drones' | 'bowcannon' | 'drum'
+  | 'gunpod' | 'lance';
+/** what a shot landed on (R11: hits are judged where they land) */
+export type WeaponHitWhat = 'core' | 'plate' | 'body' | 'ground' | 'prop' | 'nothing';
+
+// ---------------------------------------------------------------------------------------------------------------
+// Controls, aim and sights (added 29 Nov, round 2, controls owner: R6 and R11). Modules: src/play/input (createControls,
+// aim.ts), src/play/fxcam/cam.ts (writes the camera ray), src/play/ui/sights.ts (SIGHTS table, drawing).
+// ---------------------------------------------------------------------------------------------------------------
+/** the device used last (HUD prompts show key names or pad glyphs) */
+export type InputDevice = 'keys' | 'pad';
+/** one button-like action of the unified action state (keyboard, mouse, gamepad, bot and __play.keys all feed it) */
+export type ControlAction =
+  | 'fire' | 'special' | 'grab' | 'brace' | 'hop' | 'call' | 'next' | 'prev' | 'form' | 'lock' | 'pause';
+/** the unified action state (ctx.controls). Sampled once per tick by the game (after the bot), read anywhere. */
+export interface ControlsLike {
+  /** move vector, camera relative: x right, y forward, length 0..1 (dead zone applied) */
+  readonly moveX: number;
+  readonly moveY: number;
+  /** look / aim delta this tick, radians (mouse under pointer lock or the right stick; + = right / up) */
+  readonly lookX: number;
+  readonly lookY: number;
+  readonly device: InputDevice;
+  /** a pad is connected now */
+  readonly padConnected: boolean;
+  down(a: ControlAction): boolean;
+  /** pressed since the last tick (edge) */
+  hit(a: ControlAction): boolean;
+  /** seconds held */
+  held(a: ControlAction): number;
+  /** game: read the devices for this tick (call after the bot wrote its keys) */
+  sample(dt: number): void;
+  /** main.ts: after the tick (clears edges and look deltas) */
+  endTick(dt: number): void;
+  /** bot / tests: an analog move in WORLD terms (x, z; length 0..1), turned into the camera-relative move this tick */
+  moveWorld(x: number, z: number): void;
+  /** bot / tests: point the sight at a world point this tick (the camera turns the look onto it) */
+  lookAt(p: THREE.Vector3): void;
+  /** the lookAt request of this tick, or null */
+  readonly lookTarget: THREE.Vector3 | null;
+  /** rumble on the pad if it supports it (0..1 strength, seconds) */
+  rumble(strong: number, weak: number, seconds: number): void;
+}
+/** what the sight is over (R11); 'plate' = the spine plates on the Ridgeback's back */
+export type AimHitKind = 'core' | 'plate' | 'body' | 'ground' | 'nothing';
+/** which sight a weapon uses (ui/sights.ts draws one per kind) */
+export type SightKind = 'cross' | 'lockbox' | 'ring' | 'ladder' | 'line' | 'arc' | 'none';
+/** an arcing weapon's predicted flight for the current aim (game shots: horizontal speed + gravity onto the point) */
+export interface AimArc {
+  valid: boolean;
+  /** launch point (the muzzle), launch velocity (m/s), gravity (m/s^2, down) */
+  from: THREE.Vector3;
+  vel: THREE.Vector3;
+  gravity: number;
+  /** where it lands and after how long (s) */
+  landing: THREE.Vector3;
+  time: number;
+  /** the muzzle speed this arc was solved for (m/s) */
+  speed: number;
+}
+/** the player's aim, published on ctx.aim every tick (R11). The camera writes origin/dir/yaw/pitch (no shake); the
+ *  game resolves the rest at the start of its tick. The player's weapons fire at `point`, at any distance. */
+export interface AimState {
+  /** camera ray (screen centre = where the sight is drawn) */
+  origin: THREE.Vector3;
+  dir: THREE.Vector3;
+  /** camera orbit yaw (rad, 0 looks along +Z, same convention as unit yaw) and pitch (rad, + up) */
+  yaw: number;
+  pitch: number;
+  /** the world point under the sight, what it is, and its distance from the ray origin (m) */
+  point: THREE.Vector3;
+  hit: AimHitKind;
+  distance: number;
+  /** the player's muzzle (vehicle main weapon, or CHIMERA's head) and the distance from it to `point` (m) */
+  muzzle: THREE.Vector3;
+  range: number;
+  /** the current weapon (the game picks it from MACHINE_WEAPONS in ui/sights.ts; a weapons module may write
+   *  `weaponOverride` to replace it), its sight, and the secondary weapon (the special) with its sight */
+  weapon: WeaponKind | '';
+  sight: SightKind;
+  weapon2: WeaponKind | '';
+  sight2: SightKind;
+  weaponOverride: WeaponKind | '';
+  /** spread ring (rad, half angle): grows while firing, settles */
+  spread: number;
+  /** rocket lock (R11): t 0..1 the box closing on the Ridgeback, then `count` rockets locked (one diamond each) */
+  lock: { t: number; count: number; max: number; on: boolean };
+  /** the arc of the current (or secondary) arcing weapon for its muzzle speed */
+  arc: AimArc;
+  /** bow cannon lead: the target's velocity (m/s) and where to aim so the shell meets it (valid when it moves) */
+  targetVel: THREE.Vector3;
+  lead: THREE.Vector3;
+  leadValid: boolean;
+  /** hook line: cable reach (m) and whether the spot under the sight will hold */
+  reach: number;
+  holds: boolean;
+  /** camera lock-on on the Ridgeback (R3 / middle mouse / T) */
+  lockOn: boolean;
+}
+/** (29 Nov, controls owner) the HUD's late pass: main.ts calls it AFTER fxcam.update (sights project with the live camera) */
+export interface HudLike {
+  late?(dt: number): void;
+}
+/** (29 Nov, controls owner) optional members on the context, set by main.ts before any factory runs */
+export interface PlayCtx {
+  controls?: ControlsLike;
+  aim?: AimState;
+}

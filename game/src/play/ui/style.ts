@@ -92,8 +92,11 @@ export const HUD_CSS = `
 #hud .sheet h2 { margin:.1em 0 1em; font-size:.85em; letter-spacing:.4em; color:var(--steel); font-weight:600; }
 #hud .sheet .brief p { margin:.25em 0; font-size:.92em; text-transform:none; letter-spacing:.02em; font-weight:500; color:var(--ice); }
 #hud .sheet .brief p::before { content:''; display:inline-block; width:.45em; height:.45em; background:var(--steel); margin-right:.6em; vertical-align:middle; }
-#hud .ctl { display:grid; grid-template-columns:auto 1fr auto 1fr; gap:.3em .8em; margin-top:1.3em; font-size:.78em; color:var(--dim); text-transform:none; letter-spacing:.02em; }
+#hud .ctl { display:grid; grid-template-columns:1.3fr 1.2fr 1fr; gap:.18em .8em; margin-top:1em; font-size:.74em; color:var(--dim); text-transform:none; letter-spacing:.02em; }
+#hud .ctl b { font-weight:600; color:var(--steel); text-transform:uppercase; letter-spacing:.14em; font-size:.85em; border-bottom:1px solid var(--line); padding-bottom:.15em; }
+#hud .key kbd.pad { border-radius:.8em; min-width:2em; background:var(--steel); color:#0b1220; }
 #hud .ctl kbd { font:inherit; font-weight:700; color:var(--ice); text-transform:uppercase; letter-spacing:.06em; }
+#hud .ctl kbd.pad { color:var(--good); }
 #hud .go { margin-top:1.5em; font-size:1em; letter-spacing:.3em; animation: hudblink 1.4s steps(2) infinite; }
 @keyframes hudblink { 50% { opacity:.35; } }
 `;

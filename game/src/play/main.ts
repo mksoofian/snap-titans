@@ -19,6 +19,7 @@ import { createCombine } from './combine';
 import { createHud } from './ui';
 import { createFxCam } from './fxcam';
 import { createGame } from './game';
+import { createControls, createAimState } from './input';
 
 export interface PlayApi {
   ready: Promise<void>;
@@ -112,6 +113,9 @@ async function boot(): Promise<void> {
     scene, renderer, camera, fx, director, audio, cue: audio.cue, rng: new Rng(flags.get('seed') ?? 'rubble-slope'),
     input, events, flags, plan, manifest, time: 0, planInfo: planInfoOf(plan),
   } as PlayCtx;
+  // round 2 (R6, R11): the unified action state and the aim, before any factory
+  ctx.aim = createAimState();
+  ctx.controls = createControls(ctx);
   ctx.level = createLevel(ctx);
   ctx.machines = createMachines(ctx);
   ctx.ember = createEmber(ctx);
@@ -143,9 +147,11 @@ async function boot(): Promise<void> {
     ctx.game.update(dt);
     ctx.hud.update(step);
     ctx.fxcam.update(step);
+    ctx.hud.late?.(step);
     fx.update(dt);
     audio.update(step);
     input.endTick(step);
+    ctx.controls?.endTick(step);
   }
   renderer.info.autoReset = false; // the post chain renders several passes; count the whole frame
   function draw(dt: number): void { renderer.info.reset(); render(dt); }
