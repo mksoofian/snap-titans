@@ -9,7 +9,7 @@
 import * as THREE from 'three';
 import { UNIT_ORDER, type HudLike, type MachineId, type PlayCtx } from '../types';
 import { INFO } from '../game/info';
-import { CHIMERA_ROW, GRAPPLE, KEY_NAMES, RULES } from '../game/rules';
+import { CHIMERA_ROW, CHIM_MELEE, GRAPPLE, KEY_NAMES, RULES } from '../game/rules';
 import { MELEE } from '../machines/forms';
 import { HUD_CSS } from './style';
 import { createSights } from './sights';
@@ -70,7 +70,7 @@ export function createHud(ctx: PlayCtx): HudLike {
     : `<div class="start"><div class="sheet"><h1>SNAP TITANS</h1><h2>Rubble Slope &middot; Saltmere old quarter</h2>
     <div class="brief"><p>A Ridgeback is burrowing under the rail yard. Empty its core to kill it: the core only takes real damage while it is open.</p>
     <p>It opens when it breaches or slams, when Ladon's hook holds it, when it staggers on Behemoth's trench, and for a long time when you topple it.</p>
-    <p>LINK fills as you fight. With the trench dug you may call CHIMERA: bigger guns, the bite and the breaker strike.</p></div>
+    <p>LINK fills as you fight. With the trench dug you may call CHIMERA: bigger guns, the tail whip, the grapple line, claws and the breaker strike.</p></div>
     <div class="ctl">${controls()}</div><div class="go">Press Enter to deploy</div></div></div>
   <div class="pause"><div class="sheet"><h1>PAUSED</h1><h2>P or Esc to resume</h2><div class="ctl">${controls()}</div></div></div>`}`;
   const q = <T extends HTMLElement = HTMLElement>(s: string): T => root.querySelector(s) as T;
@@ -333,7 +333,9 @@ export function createHud(ctx: PlayCtx): HudLike {
         if (st) keySlot(n++, K('special'), F.melee >= 0 ? 'MELEE' : M.label, F.melee >= 0 ? 0 : F.cd, M.cd + M.dur, F.melee >= 0);
         else keySlot(n++, K('special'), KEY_NAMES[s.active].k, u.specialCd, u.specialMax);
         keySlot(n++, K('form'), st ? 'vehicle' : 'stand up', 0, 0);
-        keySlot(n++, K('hop'), s.active === 'PHOENIX' && !st ? 'climb' : 'hop', 0, 0);
+        // R19 (cast=mil): standing, the dash takes the hop's slot (Space / A with a direction dashes too)
+        if (st && !TEEN) keySlot(n++, K('dash'), 'dash', INFO.mob.dashCd, 0.9);
+        else keySlot(n++, K('hop'), s.active === 'PHOENIX' && !st ? 'climb' : 'hop', 0, 0);
         keySlot(n++, K('switch'), 'switch', 0, 0);
       } else if (building) {
         keySlot(n++, K('fire'), 'hold: cover fire', 0, 0, INFO.covering);
@@ -350,9 +352,13 @@ export function createHud(ctx: PlayCtx): HudLike {
         } else {
           const sp = C.sel === ti ? gi : ti;
           keySlot(n++, K('special'), CHIMERA_ROW[sp].label.toLowerCase(), C.cd[sp], C.max[sp], C.on[sp] > 0);
-          keySlot(n++, K('grab'), C.counterT > 0 ? 'GRAB NOW' : 'grab', 0, 0, C.counterT > 0);
+          // R20 (cast=mil): the melee button says what a press does now: claws (with the combo), the line, the whip
+          const ML = C.mel;
+          const mlab = ML.mode === 'claw' ? (ML.combo >= 2 ? `CLAWS x${ML.combo}` : 'claws (mash)') : ML.mode === 'line' ? `grapple line ${Math.round(ML.lineD)} m` : 'tail whip';
+          keySlot(n++, K('grab'), mlab, ML.mode === 'line' ? 0 : ML.mode === 'whip' ? ML.whipCd : 0, ML.mode === 'whip' ? CHIM_MELEE.whipCd : 0, ML.mode === 'claw' && ML.combo >= 2);
           keySlot(n++, K('brace'), 'brace', 0, 0, ctx.chimera.bracing);
           sty(keyEls[n - 1].fill, 'width', pct(C.brace));
+          keySlot(n++, K('dash'), 'pounce', ML.pounceCd, CHIM_MELEE.pounceCd);
         }
         keySlot(n++, K('call'), 'strike', 0, 0, s.prompt === 'ENTER: BREAKER STRIKE');
         // R16 third stage: the Grand Titan call shows only when its model is present

@@ -8,26 +8,29 @@
  *    middle lock-on.
  *  - gamepad (Gamepad API, standard mapping, hot-plug by polling): left stick move, right stick look, RT fire, LT special,
  *    RB / LB next / prev, A hop, B brace, X grab, Y call (hold) / strike (tap), R3 lock-on, L3 or D-pad up form, Start
- *    pause. Radial dead zone on both sticks, trigger threshold, rumble where the browser supports it.
+ *    pause, D-pad down dash (R19; keyboard X). Radial dead zone on both sticks, trigger threshold, rumble where the browser supports it.
  * The device used last decides the HUD prompts (key names or pad glyphs). Input sampling may read the wall clock; the
  * simulation only sees the sampled state. No allocations per tick except what navigator.getGamepads returns.
  */
 import * as THREE from 'three';
 import type { ControlAction, ControlsLike, InputDevice, PlayCtx } from '../types';
 
-const ACTIONS: readonly ControlAction[] = ['fire', 'special', 'grab', 'brace', 'hop', 'call', 'next', 'prev', 'form', 'lock', 'pause', 'tnext', 'tprev'];
+const ACTIONS: readonly ControlAction[] = ['fire', 'special', 'grab', 'brace', 'hop', 'call', 'next', 'prev', 'form', 'lock', 'pause', 'tnext', 'tprev', 'dash'];
 /** keyboard names (ctx.input lower-case key names) per action; the old J / K / Space / Enter keep working */
 const KEYS: Record<ControlAction, readonly string[]> = {
   fire: ['j'], special: ['k'], grab: ['f'], brace: ['shift'], hop: ['space'], call: ['enter'],
   next: ['e'], prev: ['q'], form: ['v'], lock: ['t'], pause: ['p', 'escape'],
   // horde owner (R15): cycle the target Ember (HUD panel, lock-on, markers)
   tnext: ['tab'], tprev: [],
+  // R19 (cast=mil): dash / side-step (standing forms), pounce (CHIMERA)
+  dash: ['x'],
 };
 /** standard-mapping button indices per action (6 / 7 are the analog triggers, read with a threshold) */
 const PAD: Record<ControlAction, readonly number[]> = {
   fire: [7], special: [6], grab: [2], brace: [1], hop: [0], call: [3],
   next: [5], prev: [4], form: [10, 12], lock: [11], pause: [9],
   tnext: [15], tprev: [14],
+  dash: [13],
 };
 /** mouse buttons per action (0 left, 1 middle, 2 right) */
 const MOUSE: Partial<Record<ControlAction, number>> = { fire: 0, lock: 1, special: 2 };
@@ -194,6 +197,11 @@ export function createControls(ctx: PlayCtx): ControlsLike {
   ctx.events.on('ember.breach', () => api.rumble(0.6, 0.6, 0.3));
   ctx.events.on('special', (e) => { if (ctx.game && e.id === ctx.game.active && e.kind === 'hook') api.rumble(0.5, 0.2, 0.25); });
   ctx.events.on('chimera.pin', () => api.rumble(1, 0.6, 0.4));
+  // R20 (cast=mil): the paw pin, each claw swipe (the finisher harder), the line catching, the whip striking
+  ctx.events.on('chimera.grab', () => api.rumble(1, 0.6, 0.4));
+  ctx.events.on('chimera.claw', (e) => { if (e.hit) api.rumble(e.finisher ? 0.9 : 0.25, e.finisher ? 0.6 : 0.35, e.finisher ? 0.25 : 0.07); });
+  ctx.events.on('chimera.pull', (e) => { if (e.stage === 'wrap' || e.stage === 'reel') api.rumble(0.6, 0.3, 0.2); });
+  ctx.events.on('chimera.whip', (e) => { if (e.hits) api.rumble(0.5, 0.5, 0.15); });
   ctx.events.on('hit', (e) => { if (ctx.game && e.from === ctx.game.active) api.rumble(0.05, 0.25, 0.06); });
   return api;
 }

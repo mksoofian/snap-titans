@@ -130,7 +130,7 @@ export interface PlayEvents {
   /** fight integrator 29 Nov (R7): a squad machine's live state word changed or it landed a hit */
   'squad.word': { id: string; word: string };
   // ---- chimera owner 29 Nov (R9): the grapple, the brace counter, the shell guard, the weapon row ----
-  /** CHIMERA took a Ridgeback in its jaw (a hold starts) / let go (why: let | slam | broke | strike | dead | split) */
+  /** CHIMERA pinned a Ridgeback under its paws (a hold starts; R20: no jaw) / let go (why: let | slam | broke | strike | dead | split) */
   'chimera.grab': { at: THREE.Vector3; slot: number };
   'chimera.release': { at: THREE.Vector3; slot: number; why: string };
   /** a wrench press on the ring: good or not; open = this press forced the core open (or kept it open) */
@@ -139,7 +139,7 @@ export interface PlayEvents {
   'chimera.buck': { at: THREE.Vector3; dir: string; answered: boolean | null };
   /** CHIMERA slammed the held Ridgeback down at `at`; hits = other Embers caught in the blast */
   'chimera.slam': { at: THREE.Vector3; slot: number; hits: number };
-  /** a perfect brace: no knock-back, the attacker staggered, a free bite window */
+  /** a perfect brace: no knock-back, the attacker staggered, a free whip + pull (R20) */
   'chimera.counter': { at: THREE.Vector3; slot: number };
   /** CHIMERA was thrown / knocked back (break-free counter, an unbraced hit) */
   'chimera.thrown': { at: THREE.Vector3; amount: number };
@@ -147,6 +147,18 @@ export interface PlayEvents {
   'chimera.guard': { on: boolean; at: THREE.Vector3 };
   /** the weapon row: the selected slot changed */
   'chimera.weapon': { slot: number; id: string };
+  // ---- R19 / R20 (cast=mil): CHIMERA's melee and the dashes ----
+  /** the tail whip: the spin starts (hits = Embers struck, added when it lands at mid-spin; tip = fan tip) */
+  'chimera.whip': { at: THREE.Vector3; hits: number; free: boolean };
+  /** the grapple line: stage 'throw' (from the fan tip to `to`), 'wrap' (it caught), 'reel' (arrived at the feet),
+   *  'miss'; scuttler = it caught Scuttlers, not a Ridgeback */
+  'chimera.pull': { at: THREE.Vector3; to: THREE.Vector3; stage: 'throw' | 'wrap' | 'reel' | 'miss'; scuttler: boolean };
+  /** one claw swipe landed (or missed: hit false): side +1 left paw, -1 right; combo count; finisher every 5th */
+  'chimera.claw': { at: THREE.Vector3; side: number; combo: number; finisher: boolean; hit: boolean };
+  /** the pounce dash: 'leap' at the start, 'land' on landing */
+  'chimera.pounce': { at: THREE.Vector3; stage: 'leap' | 'land' };
+  /** a standing machine dashed / side-stepped (dodged = a hit it slipped while dashing) */
+  'machine.dash': { id: MachineId; at: THREE.Vector3; dx: number; dz: number; dodged: boolean };
   // ---- R16 transformation cutscene (cutscene owner 29 Nov, TEEN cast). The world stands still while it plays ----
   /** a frozen-world cutscene starts: kind 'chimera' (the five combine) or 'titan' (CHIMERA becomes the Grand Titan) */
   'cut.start': { kind: string; at: THREE.Vector3 };

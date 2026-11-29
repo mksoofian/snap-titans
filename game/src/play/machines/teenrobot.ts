@@ -44,7 +44,22 @@ interface ModelJson { groups: Record<string, GroupJson>; boom_order?: { pairs: s
 
 /** a pose: channel -> value (deg / m); missing channels are 0 */
 export type Ch = Record<string, number>;
-type Key = [number, Ch];
+export type Key = [number, Ch];
+/** round 5 (R19): channels that are angles of whole turns (spins, flips, the thrown shield's spin): never scaled by
+ *  `trackW` and taken modulo 360, so a move that ends on a full turn hands back to the idle pose without unwinding */
+const TURN_CH = new Set(['hs', 'hx', 'shSpin']);
+
+/** round 5 (R19): the walk / run gait for a leg length (m) and a ground speed (m/s): stride half-length S (m), stance
+ *  share of the cycle d (0.5 walking, down to 0.37 running: a flight phase), and the phase rate w (rad/s) that keeps
+ *  a planted foot still on the ground (foot speed 2S over the stance = the body's speed). The game advances the walk
+ *  phase with `w`; the rig draws the legs with `S` and `d`. */
+export function gaitOf(legLen: number, speed: number): { S: number; d: number; w: number; run: number } {
+  const v = Math.max(0, speed);
+  const r0 = Math.max(0, Math.min(1, (v - 6) / 8)), run = r0 * r0 * (3 - 2 * r0);
+  const d = 0.5 - 0.13 * run;
+  const S = Math.max(0.2, Math.min(legLen * (0.3 + 0.12 * run), 0.35 + v * 0.16));
+  return { S, d, w: v > 0.05 ? (v * Math.PI * d) / S : 0, run };
+}
 
 export interface TeenIn {
   /** idle clock (s) */ t: number;
@@ -56,6 +71,10 @@ export interface TeenIn {
   /** round 4: staged unfold (legs, arms, head; each 0 standing .. 1 folded, may dip below 0 for an overshoot);
    *  when set they replace `fold` for their limbs */ foldL?: number; foldA?: number; foldH?: number;
   /** body twist (deg) */ twist: number;
+  /** round 5 (R19): a move's own key track (replaces the machine's melee keys while kind is 0), its weight 0..1 (the
+   *  game fades it out after the move), how much of the walk the move keeps (0 none .. 1 all: a charge runs), lean
+   *  into the run (deg forward, + back for a skid), bank into a turn (deg, + toward its left), walking backward */
+  track?: Key[] | null; trackW?: number; keepWalk?: number; lean?: number; bank?: number;
 }
 
 export interface TeenRobot {
@@ -76,6 +95,8 @@ export interface TeenRobot {
   last: Ch;
   /** dev: channels added on top of every pose (stills, limit checks) */
   over: Ch;
+  /** round 5 (R19): hip-to-ankle leg length (m, unscaled) for `gaitOf` */
+  legLen: number;
 }
 
 // ------------------------------------------------------------------------------------------------------------------
@@ -192,7 +213,7 @@ export async function loadTeenRobot(id: MachineId, cel: CelUniforms): Promise<Te
   addLodGeo(mesh, geo, farGeo, TEEN_FAR, 'teen', midGeo, TEEN_MID);
   const rig = new Rig(id, mesh, bones, piv, J);
   const robot: TeenRobot = {
-    id, root, mesh, bones, tris, midTris, farTris, mat, last: rig.P, over: rig.over,
+    id, root, mesh, bones, tris, midTris, farTris, mat, last: rig.P, over: rig.over, legLen: rig.legLength * TEEN_SCALE[id],
     pose: (inp) => rig.pose(inp),
     point(name, out, i = 0) {
       mesh.updateWorldMatrix(true, true);
@@ -294,6 +315,7 @@ class Rig {
     if (this.legs.length) this.legLen = this.legs[0].l1 + this.legs[0].l2;
     this.keys = KEYS[id];
   }
+  get legLength(): number { return this.legLen; }
 
   pose(I: TeenIn): void {
     const P = this.P;
@@ -304,14 +326,23 @@ class Rig {
     // and released over about a second after the last shot
     const dt = clamp(I.t - this.lastT, 0, 0.1); this.lastT = I.t;
     this.hold = I.kind === 2 ? Math.min(1, this.hold + dt * 8) : Math.max(0, this.hold - dt * 1.1);
-    if (I.kind === 0) sample(this.keys.melee, I.u, P);
+    if (I.kind === 0) {
+      // round 5 (R19): a move's own track, weighted (faded out after the move); whole-turn channels unweighted
+      const w = I.track ? clamp(I.trackW ?? 1, 0, 1) : 1;
+      if (w < 1) {
+        const T = this.tmp; for (const k in T) T[k] = 0;
+        sample(I.track ?? this.keys.melee, I.u, T);
+        for (const k in T) P[k] = (P[k] ?? 0) + (TURN_CH.has(k) ? T[k] : T[k] * w);
+      } else sample(I.track ?? this.keys.melee, I.u, P);
+    }
     if (this.hold > 0) {
       const T = this.tmp; for (const k in T) T[k] = 0;
       sample(this.keys.alt, I.kind === 2 ? I.u : 1, T);
       const w = sm(this.hold) * (I.kind === 0 ? 0 : 1);
       for (const k in T) P[k] = (P[k] ?? 0) + T[k] * w;
     }
-    const act = I.kind === 0 ? Math.sin(Math.PI * clamp(I.u, 0, 1)) : 0; // how much the move owns the body
+    // how much the move owns the body (round 5: a faded track owns it less; a fast chain keeps owning it)
+    const act = I.kind === 0 ? (I.track ? clamp(I.trackW ?? 1, 0, 1) * Math.min(1, 0.6 + Math.sin(Math.PI * clamp(I.u, 0, 1))) : Math.sin(Math.PI * clamp(I.u, 0, 1))) : 0;
     // ---- stance (per machine) + idle breathing
     const st = STANCE[id];
     for (const k in st) P[k] = (P[k] ?? 0) + st[k];
@@ -329,18 +360,23 @@ class Rig {
     P.wy = (P.wy ?? 0) + clamp(I.lookY, -50, 50) * 0.3 * look + I.twist;
     P.hp = (P.hp ?? 0) + clamp(I.lookP, -20, 16) * look;
     // ---- walk
-    const wa = I.wa * (1 - act);
+    const wa = I.wa * (1 - act * (1 - clamp(I.keepWalk ?? 0, 0, 1)));
     if (wa > 0.001) {
-      const spd = I.speed > 0.5 ? I.speed : 6;
-      const S = Math.min(1.65, this.legLen * 0.36, 0.5 * spd * Math.PI / (1.2 + 0.9 * spd)) * wa;
-      const lift = Math.min(1.1, 0.35 + S * 0.45) * wa;
+      // round 5 (R19): the stride and the stance share come from gaitOf (a run has a flight phase), so a planted foot
+      // stays put at any speed when the game advances the phase with gaitOf's rate
+      const sc = TEEN_SCALE[id];
+      const G = gaitOf(this.legLen, (I.speed > 0.5 ? I.speed : 3) / sc), d = G.d, TW = 2 * Math.PI;
+      const S = G.S * wa;
+      const lift = Math.min(1.1 - 0.2 * G.run, 0.35 + S * 0.45) * wa;
       for (const s of ['L', 'R'] as const) {
-        const ph = ((I.wp + (s === 'L' ? 0 : Math.PI)) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI);
+        const ph = ((I.wp + (s === 'L' ? 0 : Math.PI)) % TW + TW) % TW;
         let z: number, y: number, g: number;
-        if (ph < Math.PI) { z = S * (1 - 2 * ph / Math.PI); y = 0; g = 0; }
-        else { const k = (ph - Math.PI) / Math.PI; z = -S + 2 * S * sm(k); y = lift * Math.sin(Math.PI * k); g = -18 * Math.sin(Math.PI * k) * wa + 10 * Math.sin(2 * Math.PI * k) * wa; }
+        if (ph < TW * d) { z = S * (1 - 2 * ph / (TW * d)); y = 0; g = 0; }
+        else { const k = (ph - TW * d) / (TW * (1 - d)); z = -S + 2 * S * sm(k); y = lift * Math.sin(Math.PI * k); g = (-18 * Math.sin(Math.PI * k) * wa + 10 * Math.sin(2 * Math.PI * k) * wa) * (1 - 0.5 * G.run); }
         P['z' + s] = (P['z' + s] ?? 0) + z; P['y' + s] = (P['y' + s] ?? 0) + y; P['g' + s] = (P['g' + s] ?? 0) + g;
       }
+      // running: the arms pump harder and the body rides higher in the flight phase
+      if (G.run > 0) { P.aL = (P.aL ?? 0) - 10 * G.run * Math.cos(I.wp) * wa; P.aR = (P.aR ?? 0) + 10 * G.run * Math.cos(I.wp) * wa; P.eL = (P.eL ?? 0) + 25 * G.run * wa; P.eR = (P.eR ?? 0) + 25 * G.run * wa; }
       const c = Math.cos(I.wp), sn = Math.sin(I.wp);
       const W = WALK[id];
       P.pd += W.bob * (0.5 + 0.5 * Math.cos(2 * I.wp)) * wa;  // lowest at each footfall
@@ -369,6 +405,9 @@ class Rig {
         P.fold = Math.max(0, L, A, Hh);
       }
     }
+    // round 5 (R19): lean into the run / back into a skid, bank into turns (pelvis + waist; the feet stay planted)
+    if (I.lean) { P.wp = (P.wp ?? 0) + I.lean * 0.8; P.pp = (P.pp ?? 0) + I.lean * 0.1; }
+    if (I.bank) { P.pr = (P.pr ?? 0) + I.bank * 0.6; P.wr = (P.wr ?? 0) + I.bank * 0.4; }
     for (const k in this.over) P[k] = (P[k] ?? 0) + this.over[k];
     EXTRA[id].pre?.(P, I);
     this.apply(P, I);
@@ -379,9 +418,17 @@ class Rig {
     for (const [bone, p] of this.rest) { bone.position.copy(p); bone.rotation.set(0, 0, 0); }
     const S = TEEN_SCALE[this.id];
     // holder-level: spin, lift, lunge (moves the feet too)
-    this.mesh.rotation.set(0, g('hs') * DEG, 0);
-    this.mesh.position.set(0, g('hl'), g('hz'));
-    void S;
+    // round 5 (R19): hx = a flip about the pelvis (backflip kick, the shell roll); whole turns wrap (TURN_CH)
+    const hx = g('hx') % 360;
+    this.mesh.rotation.set(hx * DEG, (g('hs') % 360) * DEG, 0, 'YXZ');
+    let ox = 0, oy = 0, oz = 0;
+    if (hx !== 0) {
+      const r0 = b.skirt ? this.rest.get(b.skirt)! : this.v.set(0, 5, 0);
+      const y0 = (r0.y - g('pd')) * S, z0 = r0.z * S;
+      this.v.set(0, y0, z0).applyEuler(this.mesh.rotation);
+      ox = -this.v.x; oy = y0 - this.v.y; oz = z0 - this.v.z;
+    }
+    this.mesh.position.set(ox, g('hl') + oy, g('hz') + oz);
     // pelvis
     const sk = b.skirt;
     const set = (bone: THREE.Bone | undefined, x: number, y: number, z: number, order: THREE.EulerOrder = 'YXZ'): void => { if (bone) bone.rotation.set(x * DEG, y * DEG, z * DEG, order); };
@@ -600,6 +647,17 @@ const EXTRA: Record<MachineId, Extra> = {
       const turn = clamp(P.shTurn ?? 0, -6, 28), tilt = clamp(P.shTilt ?? 0, -20, 20);
       P.shTurnApplied = turn;
       rotAdd(b.shield, tilt, turn, 0);
+      // round 5 (R19): the shield throw: the shield leaves the arm and flies shFly m straight ahead of the robot
+      // (spinning shSpin deg about its upright axis), then comes back
+      const fly = P.shFly ?? 0, mesh = b.skirt?.parent;
+      if (fly > 0.01 && b.shield?.parent && mesh) {
+        mesh.updateWorldMatrix(true, true);
+        const qm = mesh.getWorldQuaternion(new THREE.Quaternion()), qf = b.shield.parent.getWorldQuaternion(new THREE.Quaternion());
+        const dir = new THREE.Vector3(0, 0, 1).applyQuaternion(qm).applyQuaternion(qf.invert());
+        b.shield.position.addScaledVector(dir, fly / TEEN_SCALE.ASPIDOCHELONE);
+        b.shield.position.y += 0;
+        rotAdd(b.shield, 0, (P.shSpin ?? 0) % 360, 0);
+      }
       rotAdd(b.finR, 0, 0, -(P.fin ?? 0) - 3 * (P.sway ?? 0));
       rotAdd(b.propL, 0, 0, (I.t * 120) % 360); rotAdd(b.propR, 0, 0, -(I.t * 120) % 360);
     },

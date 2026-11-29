@@ -255,6 +255,142 @@ Better sound comes later (owner). Do not spend this round on it beyond keeping w
 - `phase=titan` and `phase=chimera` in the address start there (no version menu).
 - Done: see play.md "Simple CHIMERA combine, split and the ladder (round 4)".
 
+## Seventh note from the owner, 29 Nov (their words; about the MILITARY game, `cast=mil`)
+19. "The zords mobility needs to be less sluggish"
+20. "Chimera bite attack should be discarded. Instead it's a tail whip that strikes opponents and if they are out of hit
+    [distance], it whips and throws the grapple around the enemy and pulls them to you and then you can do more [damage]
+    by clawing them by spamming the melee button"
+21. "The megazord should also have more weapon types to choose from." "When you press an attack button it makes the
+    Zord do a mega spin double kick." "I also want the megazord can be a bit nimble and take flight" "Maybe there can
+    also be a melee weapon activated that puts the helicopter blades running on the forearm"
+22. "Basically I want the standing bots including the megazords to play as if natural for them to fight in hand to hand
+    combat and certain blaster are helpful but ancillary. Maybe even make this ... more like a 1st person perspective
+    if that'll deliver a better experience"
+23. "Each zord and each one [of] their forms as well as the different combinations should each bring unique styles,
+    attacks and types of attacks"
+
+Rulings R19 to R23 apply to the military cast (`cast=mil`, "Strike Force"). The teen cast (default, kid rules R16 to R18)
+must play exactly as before unless a line says otherwise: both versions are kept.
+
+### R19 Quick on their feet
+- Every machine answers the stick at once: vehicles reach top speed in about 0.6 s and stop in about 0.4 s, turn about
+  twice as fast as now, and top speeds go up (light machines most; the order stays Kitsune > Phoenix > Ladon > Behemoth
+  > Aspidochelone on the ground). Standing forms stride fast, strafe and back-step at near full speed and have a short
+  dash / side-step on a button (brief, with a small cooldown; it dodges a telegraphed hit). CHIMERA trots and turns like
+  a big cat, not a barge: about 1.6x its current walk and turn, with a pounce dash.
+- The camera, the leg solver and the enemies' aim must keep up (no foot sliding beyond what there is now, no camera
+  lag that hides where you are going). Ridgebacks get a small speed rise so they are not left harmless.
+
+### R20 CHIMERA: the tail whip replaces the bite
+- The bite is gone (no jaw attack, no "BITE NOW" prompt, no bite sound). The melee button is the TAIL WHIP: the tail fan
+  sweeps round in a fast arc that hits everything in reach in front (damage, a shove, a crack sound, a trail).
+- If the aimed enemy is beyond whip reach (up to about 60 m) the same press throws the grapple line from the tail: it
+  wraps the enemy and reels it to CHIMERA's feet (big bodies are dragged and stumble; small ones fly in), leaving it
+  stunned in claw range for about 3 s.
+- CLAWS: while an enemy is in claw range, every further press of melee is a claw swipe (left, right, left, each press one
+  swipe; faster presses, faster swipes, a small damage ramp to a finisher every fifth swipe). Mashing is the point.
+- The brace counter's reward becomes a free instant whip + pull instead of the bite.
+- The old grapple (hold, wrench, slam, struggle, breaker strike) stays, but as a PAW PIN, not a jaw grab: keep the melee
+  button held (0.35 s) on an Ember in claw reach that is reeling (just pulled in, staggered, toppled, or the one a perfect
+  brace countered) and both front paws press it down; then the wrench ring, the slam, the bucks and the breaker strike as
+  before (built for `cast=mil` this way: a tap is a claw swipe, a hold is the pin, so the mash never pins by accident).
+- Built (cast=mil, 29 Nov): F / X melee, X / D-pad down (or Space / A) pounce; numbers in game/rules.ts CHIM_MELEE; see
+  play.md "Mobility and the tail whip (R19, R20)".
+
+### R21 The standing giant ("megazord"): spin kick, forearm rotors, flight, more weapons
+- The military cast gets its standing combined giant, TITAN, as the step after CHIMERA (same ladder idea as the teen
+  Grand Titan). Until a real model exists it is code-built from the five machines' models.
+- Moves: MEGA SPIN DOUBLE KICK on an attack button (a jumping spin, two kicks, the second launches); ROTOR BLADES, a
+  melee stance with Phoenix's blades spinning on the forearm (a saw: held contact grinds, swings slice); punches and a
+  grab-and-throw; a shield bash. Blasters are a short weapon row of four or more distinct types (shoulder cannons,
+  mortar rain, tail-launcher salvo, hook shot, beam), useful but weaker per second than the fists.
+- Nimble: side-step, jump, and FLIGHT on a button (rotor pack: lift off, fly and strafe, dive kick on landing; a fuel bar).
+
+### R22 Hand to hand first; first person
+- Every standing form and both giants are built to brawl: light attack chains (3 hits), a heavy, a launcher or grab, a
+  dash attack, block. Melee does clearly more than the guns at close range; guns are for the approach, flyers and
+  finishing. Enemies have reactions you can read (flinch, stagger, knock-down).
+- First person: a cockpit view for standing forms and giants (the machine's fists, forearm and weapons in view, a thin
+  canopy frame), toggled with a key and a pad button, with the over-shoulder view kept. Tried on one machine first and
+  judged by the owner before it spreads.
+
+### R23 Nobody plays alike
+- Each machine, in each of its forms, and each combination has its own style: its own reach, speed, chain, heavy and
+  signature (Kitsune fast kicks and tail-launcher flicks; Behemoth slow grabs, headbutt, blade slam; Ladon hook whips and
+  throws; Phoenix aerial dives and rotor slashes; Aspidochelone shield bashes and shell spins). No two share a move set.
+
+### R20 for the TEEN cast (owner playtest ruling, 30 Nov; teen CHIMERA only, `cast=mil` keeps its own R20 above)
+Owner: "Chimera bite attack should be discarded. Instead it's a tail whip that strikes opponents, and if they are out of
+hit distance, it whips and throws the grapple around the enemy and pulls them to you, and then you can do more damage by
+clawing them by spamming the melee button." "The mobility needs to be less sluggish." Each form brings its own style;
+hand to hand is the natural way to fight, blasters are helpful but ancillary.
+- No bite and no charge-and-smash. The main button (left click / RT, also F / X) is the TAIL WHIP: the beast hops and
+  spins once with the green dragon tail lashed out long (the blue booms fan out), a bright arc trail, a crack; every
+  monster the tail sweeps through is struck (hit-stop, sparks, a short stagger), Scuttlers under it die. About 0.5 s,
+  chained left / right by pressing or holding.
+- The same button when the monster under the sight is OUT of whip reach (up to 70 m): GRAB. The crane arm's dragon head
+  throws the grapple, the cable coils round the monster and yanks it across the ground to CHIMERA's claws (about 1 s).
+  A shallow one (a bulge, a dive just begun) is pulled up first; a deep one: "TOO DEEP!". No holding, no tension meter.
+- While it is held (3.6 s, cable on): every press is one front-claw swipe, faster presses faster swipes (cap about 6 a
+  second), then a two-claw finisher throws it away and the cable lets go. The best damage CHIMERA has.
+- POWER = wing-gust pounce (leap onto the monster, stomp ring); GUARD = shell guard; BLAST = wing-pod guns (weak); DASH
+  = a short bound (1.2 s refill). CHIMERA reaches its top speed in about 0.3 s and turns to the stick in about 0.3 s.
+- Kid HUD: WHIP (GRAB / CLAW!), POWER, GUARD, BLAST, DASH; tips "Too far? WHIP grabs it!" and "Mash to CLAW!".
+- Done: see play.md "CHIMERA fighting (R20)".
+
+### R19 for the TEEN cast: robots fight hand to hand, quick on their feet (owner playtest ruling, 30 Nov; the five machines' vehicle and standing robot forms only; `cast=mil` keeps its own R19 above)
+Owner: "The zords mobility needs to be less sluggish." "I want the standing bots ... to play as if natural for them to
+fight in hand to hand combat and certain blasters are helpful but ancillary." "Each zord and each one of their forms ...
+should each bring unique styles, attacks and types of attacks."
+- Mobility, for a child: robots run at about 75-85 % of their vehicle's speed (was 42 %), reach it in about 0.25 s, turn
+  to the stick in about 0.2 s, move relative to the camera with strafing and back-stepping (legs go where you push, the
+  body turns to the monster while fighting), stop at once with a skid. DASH on its own button (Space / pad A): a short
+  burst in any direction with brief invulnerability, refills in 1 s; Kitsune and Phoenix jump with the stick centred,
+  Phoenix glides holding it. Vehicles: quicker acceleration, braking and steering, a BOOST on the DASH button, and lamps /
+  barriers never stop a machine (they shiver and wagons hop as it passes). Animation keeps up: run gait with a flight
+  phase, the stride matched to the speed (planted feet stay put), lean into the run, a skid stop.
+- Hand to hand first. In robot form the main button (left click / pad RT, also F / pad X) is PUNCH: mashing or holding it
+  plays the robot's 3-4 hit combo with a finisher; each strike steps toward the monster in front within a generous cone
+  (a lunge on a melee hit; no gun auto-aim, R6 / R11 stand), hit-stop, sparks, knock-back / stagger on the finisher,
+  damage pops. POWER (right click / LT) = the robot's signature special on a refill. The third button (Shift / pad B) is
+  the blaster, clearly weaker per second than fighting up close (Aspidochelone has GUARD there instead).
+- Each robot its own style (moves, rhythm, reach): Kitsune fast (claw flurry, dash-through slash, backflip kick, nine-tail
+  spin); Behemoth heavy (shield slam, horn uppercut, ground pound with a shockwave, armour, horn charge that carries the
+  monster); Ladon reach (crane jabs, hook swing, grab and throw, chain hook that yanks it in); Phoenix aerial (hover jump,
+  glide, wing slashes, rising spin, dive kick, flaming dive bomb); Aspidochelone defender (shield bash, returning shield
+  throw, shell slide, GUARD with a timed counter bash, shell cannonball roll). Each vehicle a trick on BOOST: ladder
+  swing, plough ram, crane hook swing, strafing run, bow ram.
+- Kid HUD: PUNCH, POWER, BLAST (or GUARD), DASH big; DRIVE and SWITCH small; vehicles FIRE, POWER, BOOST, STAND UP,
+  SWITCH. Cards "Mash PUNCH!" and "DASH to dodge!". The bot, the scripted first-time player and the AI teammates fight in
+  melee with each robot's own moves.
+- Done: see play.md "Robot fighting (R19)".
+
+### R21 for the TEEN cast: the Grand Titan fights hand to hand, flies, and has weapons to choose (owner playtest ruling, 30 Nov; the teen Grand Titan only; `cast=mil` keeps its own R21 above)
+Owner (the "megazord" is the GRAND TITAN; that word is never used in code or on screen): "The megazord should also have
+more weapon types to choose from." "When you press an attack button it can make it do a mega spin double kick." "I also
+want the megazord to be a bit nimble and take flight." "Maybe there can also be a melee weapon activated that puts the
+helicopter blades running on the forearm." "Basically I want the standing bots including the megazord to play as if
+natural for them to fight in hand to hand combat, and certain blasters are helpful but ancillary." "The mobility needs to
+be less sluggish."
+- Nimble: a 26 m giant that runs (about 15 m/s, full speed in about 0.3 s, turns to the stick in about 0.25 s), strafes
+  while facing the monster, a side-step DASH (1 s refill) and a real JUMP; a run cycle with arm drive and lean, a landing
+  squash, planted feet that do not slide.
+- FLIGHT: hold JUMP (or press it again in the air): the wing blades swing up into a helicopter rotor over the head, heel
+  thrusters burn, it hovers, flies fast with a lean, climbs and sinks, strafes, up to a ceiling, on a fuel meter that
+  refills on the ground; from the air a DIVE KICK onto the monster and air-to-ground blaster shots; a ground thump on
+  landing. The chase camera follows it up.
+- Hand to hand first: PUNCH mashed is a combo (crane jab, shield bash, knee, then the MEGA SPIN DOUBLE KICK: a leap, a
+  full turn in the air, two kicks, hit-stop, shockwave, the monster flies back). KICK does the spin double kick at once
+  (also PUNCH while dashing or jumping). Melee hits lunge onto the monster in front (no gun auto-aim, R11 stands).
+- Weapons on a WEAPON button (one press cycles): FISTS (the combo), ROTOR BLADES (the wing blades spin as a disc on the
+  right forearm: fast multi-cut slashes, a charged throw that comes back), SHIELD (bash and slam, a returning throw, GUARD
+  just before a hit = a counter), CRANE CLAW (long reach grab, lift and slam or throw), DRAGON BLASTER (bolts and a charged
+  beam, weaker per second than any melee weapon). POWER stays the wing-blade whirl, the FINISHER stays.
+- Kid HUD: a big weapon badge, PUNCH (in the weapon's look and word), KICK, POWER, JUMP / FLY big; GUARD, DASH, WEAPON
+  small; cards "Mash PUNCH!", "Hold JUMP to fly!", "WEAPON changes your power". The bot and the scripted first-time player
+  use them.
+- Done: see play.md "Grand Titan fighting (R21)".
+
 ## Order of work
 1. Controls, camera and sights (R6, R11): everything else is judged through them.
 2. Weapons and impacts (R5, R14) and the squad's readability (R7).

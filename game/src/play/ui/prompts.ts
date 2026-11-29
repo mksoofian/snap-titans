@@ -7,11 +7,11 @@ import type { ControlAction, InputDevice } from '../types';
 export type PromptAction = ControlAction | 'move' | 'look' | 'switch' | 'pick' | 'camera' | 'mute' | 'restart' | 'skip';
 const KEYS: Record<PromptAction, string> = {
   fire: 'LMB', special: 'RMB', grab: 'F', brace: 'Shift', hop: 'Space', call: 'Enter', next: 'E', prev: 'Q', form: 'V',
-  lock: 'T', pause: 'P', move: 'WASD', look: 'Mouse', switch: 'Q / E', pick: '1-5', camera: 'C', mute: 'M', restart: 'R', skip: 'Hold Enter', tnext: 'Tab', tprev: 'Tab',
+  lock: 'T', pause: 'P', move: 'WASD', look: 'Mouse', switch: 'Q / E', pick: '1-5', camera: 'C', mute: 'M', restart: 'R', skip: 'Hold Enter', tnext: 'Tab', tprev: 'Tab', dash: 'X',
 };
 const PAD: Record<PromptAction, string> = {
   fire: 'RT', special: 'LT', grab: 'X', brace: 'B', hop: 'A', call: 'Y', next: 'RB', prev: 'LB', form: 'L3',
-  lock: 'R3', pause: 'Start', move: 'L', look: 'R', switch: 'LB / RB', pick: 'LB / RB', camera: 'C', mute: 'M', restart: 'R', skip: 'Hold Y', tnext: 'D-pad R', tprev: 'D-pad L',
+  lock: 'R3', pause: 'Start', move: 'L', look: 'R', switch: 'LB / RB', pick: 'LB / RB', camera: 'C', mute: 'M', restart: 'R', skip: 'Hold Y', tnext: 'D-pad R', tprev: 'D-pad L', dash: 'D-pad down',
 };
 export function keyName(a: PromptAction, d: InputDevice): string { return d === 'pad' ? PAD[a] : KEYS[a]; }
 
@@ -22,9 +22,10 @@ export const LAYOUT: [string, string, string][] = [
   ['fire', 'left button / J', 'RT'],
   ['special', 'right button / K', 'LT'],
   ['machine / CHIMERA weapon', 'Q E  or 1-5', 'LB RB'],
-  ['hop (CHIMERA: let go of a hold)', 'Space', 'A'],
+  ['hop (standing + a direction: dash; CHIMERA: pounce, let go of a pin)', 'Space', 'A'],
+  ['dash / side-step (standing), pounce (CHIMERA)', 'X', 'D-pad down'],
   ['brace (CHIMERA: just before a hit lands)', 'Shift', 'B'],
-  ['grab / dig (CHIMERA: grab, then wrench on the ring)', 'F', 'X'],
+  ['dig (CHIMERA melee: tail whip, line, claws; hold: paw pin, then wrench)', 'F', 'X'],
   ['call CHIMERA / strike', 'Enter', 'Y hold / tap'],
   ['lock-on camera', 'T / middle button', 'R3'],
   ['next target Ember', 'Tab', 'D-pad left / right'],

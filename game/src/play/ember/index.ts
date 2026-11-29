@@ -27,7 +27,8 @@ import { createSwarm } from './scuttlers';
 import { TEEN } from '../cast';
 
 export const RIDGEBACK = {
-  burrowSpeed: 12, tell: 1.6, breachRadius: 17, breachDamage: 40, coreOpen: 4,
+  // R19 (cast=mil): Ridgebacks get a small speed rise (x1.15) so the quicker machines do not leave them harmless
+  burrowSpeed: TEEN ? 12 : 13.8, tell: 1.6, breachRadius: 17, breachDamage: 40, coreOpen: 4,
   surfaceMin: 8, surfaceMax: 14, slamRange: 32, slamWindup: 1.4, slamDamage: 30, slamRadius: 15, slamGap: 3,
   /** horde owner 29 Nov (A2): the tail sweep (machines sitting still near its flanks or tail) and the slag throw (a
    *  slab of slag and wreckage flung at a machine standing off at range) */
@@ -481,6 +482,33 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
       pinT = Math.max(pinT, seconds); holdT = Math.max(holdT, seconds);
       surfaceDur = Math.max(surfaceDur, surfClock + 3);
     },
+    // ---- round 5 (chimera fighting owner, R20): CHIMERA's whip grapple
+    grapple(seconds) {
+      if (state === 'dead' || !api.exposed) return;
+      if (state === 'slam') { setState('surface'); slamCd = Math.max(slamCd, 1.5); }
+      if (state === 'dive') { setState('surface'); surfClock = 0; }
+      // a breach keeps rising (it was yanked up); no attacks, no move of its own, no dive
+      sweepT = 0; throwT = 0;
+      pinT = Math.max(pinT, seconds); holdT = Math.max(holdT, seconds);
+      surfaceDur = Math.max(surfaceDur, surfClock + seconds + 2.5);
+    },
+    drag(dx, dz, dyaw) {
+      if (state === 'dead' || !api.exposed) return;
+      pos.x += dx; pos.z += dz; api.yaw += dyaw;
+      ctx.level.clampToArena(pos);
+      walkAmt = Math.max(walkAmt, Math.min(1, Math.hypot(dx, dz) * 20));
+    },
+    yank() {
+      if (state === 'dead') return 'deep';
+      if (api.exposed && state !== 'dive') return 'up';
+      // shallow: a dive that has not gone far down, or a tell (it is right under the bulge)
+      const shallow = state === 'tell' || (state === 'dive' && st < diveDur * 0.6);
+      if (!shallow) return 'deep';
+      if (state === 'tell') { pos.x = target.x; pos.z = target.z; }
+      setState('breach');
+      cancelled = true;
+      return 'up';
+    },
     toss(dx, dz, side, seconds, down) {
       if (state === 'dead' || !api.exposed) return;
       if (state !== 'surface') { setState('surface'); surfClock = 0; }
@@ -920,6 +948,15 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
   }
   function keepOffChimera(dt: number): void {
     const ch = ctx.chimera;
+    if (TEEN) {
+      // round 5 integrator: measured to the monster's SPINE (its body is a 28 m capsule), not its centre: 16 m from the
+      // centre let the beast stand inside its head or tail end (and whip it from inside)
+      const fx = Math.sin(api.yaw), fz = Math.cos(api.yaw);
+      const t = Math.max(-12, Math.min(12, (ch.pos.x - pos.x) * fx + (ch.pos.z - pos.z) * fz));
+      const ex = pos.x + fx * t - ch.pos.x, ez = pos.z + fz * t - ch.pos.z, e = Math.hypot(ex, ez) || 0.01, m = ch.bodyR ?? 16;
+      if (e < m) { const f = Math.min(1, dt * 6) * (m - e); pos.x += (ex / e) * f; pos.z += (ez / e) * f; }
+      return;
+    }
     const dx = pos.x - ch.pos.x, dz = pos.z - ch.pos.z, d = Math.hypot(dx, dz) || 0.01, min = ch.bodyR ?? 19; // round 4: the teen beast's own size
     if (d < min) { const f = Math.min(1, dt * 6) * (min - d); pos.x += (dx / d) * f; pos.z += (dz / d) * f; }
   }

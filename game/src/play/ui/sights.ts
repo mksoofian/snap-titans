@@ -322,7 +322,19 @@ export function createSights(ctx: PlayCtx, parent: HTMLElement): Sights {
     }
     if (C.counterT > 0 && !C.hold) {
       const k = Math.min(1, C.counterAge / 0.15);
-      label('BRACED: BITE NOW', cx, cy - 70 * u, LOCKC, 'center', 20 + 8 * (1 - k));
+      label('BRACED: FREE WHIP + LINE', cx, cy - 70 * u, LOCKC, 'center', 20 + 8 * (1 - k));
+    }
+    // R20 (cast=mil): what the melee button does now, under the sight, and the claw combo counter beside it
+    const ML = C.mel;
+    if (!C.hold && ML.mode) {
+      const t = ML.mode === 'claw' ? 'CLAWS' : ML.mode === 'line' ? `LINE ${Math.round(ML.lineD)} m` : ML.whipCd > 0 ? '' : 'WHIP';
+      if (t) label(t, cx, cy + 58 * u, ML.mode === 'claw' ? CORE : ML.mode === 'line' ? LOCKC : DIMC, 'center', 11);
+      if (ML.mode === 'line') { g.beginPath(); g.arc(cx, cy, 18 * u, 0, Math.PI * 2); g.setLineDash([4 * u, 4 * u]); stroke(LOCKC, 2); g.setLineDash([]); }
+    }
+    if (ML.combo >= 2 && !C.hold) {
+      const big = ML.combo % 5 === 0;
+      label(`x${ML.combo}`, cx + 70 * u, cy - 22 * u, big ? LOCKC : CORE, 'left', big ? 34 : 22 + Math.min(10, ML.combo));
+      label(big ? 'FINISHER' : 'CLAWS', cx + 72 * u, cy + 2 * u, big ? LOCKC : ICE, 'left', 11);
     }
     if (!C.hold) return;
     // grip meter (the struggle): drains; empty = it breaks free

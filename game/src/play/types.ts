@@ -200,6 +200,20 @@ export interface MachinesLike {
   /** standing animation inputs, written by the game each tick: walk phase (rad) and amount 0..1, the melee / attack
    *  pose (kind 0 = melee A, 1 = melee B, 2 = alternate attack; u 0..1 through wind-up, hit, recovery), body yaw twist */
   formAnim?(id: MachineId, walkPhase: number, walkAmt: number, kind: number, u: number, twist: number): void;
+  // ---- added 30 Nov (robot fighting owner, R19). Optional. ----
+  /** the teen robot's extra animation inputs, written by the game each tick after formAnim: a move's own key track
+   *  (used while kind is 0; null = the machine's old melee keys), its weight, the share of the walk it keeps, lean
+   *  (deg forward, - back), bank (deg toward its left). Kept until written again. */
+  robotAnim?(id: MachineId, o: { track: [number, Record<string, number>][] | null; trackW: number; keepWalk: number; lean: number; bank: number }): void;
+  /** the walk phase rate (rad/s) that keeps the teen robot's planted feet still at this ground speed (0 = no robot) */
+  robotGait?(id: MachineId, speed: number): number;
+  /** a first-person (cockpit) camera for the standing teen robot: eye point between the eyes and the head's facing
+   *  (unit vector) in the world; false when the robot is not shown */
+  cockpit?(id: MachineId, pos: THREE.Vector3, dir: THREE.Vector3): boolean;
+  // ---- added 30 Nov (round 5 integrator, first-person view). Optional. ----
+  /** hide (shrink to nothing) the standing teen robot's head while the first-person camera sits in it; cockpit() still
+   *  answers the eye point of the full-size head */
+  cockpitHide?(id: MachineId, hidden: boolean): void;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -287,6 +301,15 @@ export interface EmberLike {
   /** knock the head aside (side +1 its right), k 0..1 */
   knockHead?(side: number, k: number): void;
   readonly windLeft?: number;
+  // ---- added round 5 (chimera fighting owner: R20 whip grapple). Optional. ----
+  /** wrapped in CHIMERA's grapple cable: no attacks, no move of its own, no dive while > 0 (call each tick); a breach
+   *  keeps rising */
+  grapple?(seconds: number): void;
+  /** dragged by the grapple cable: move (dx, dz) m and turn dyaw rad (hard ground does not stop it) */
+  drag?(dx: number, dz: number, dyaw: number): void;
+  /** the grapple reached it: 'up' = it is (now) above ground (a tell or a shallow dive is pulled up into a breach),
+   *  'deep' = too deep to pull out */
+  yank?(): 'up' | 'deep';
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -437,12 +460,52 @@ export interface ChimeraLike {
   knock?(dx: number, dz: number, k: number): void;
   /** wrench pose kick (a timed press heaves the head) */
   wrench?(good: boolean): void;
+  // ---- added R19 / R20 (cast=mil: the tail whip, the grapple line from the tail, claws, pounce). Optional. ----
+  /** the same fighting moves as `moves` (ChimeraMoves) for whatever draws CHIMERA (the old model, the kit): the
+   *  military game's whip, pounce, claws and line use them; `moves` stays the teen-model handle. With the old model the
+   *  tail is the nine-arm fan: tailTip = the fan's outer rim, grapple() rears the fan over the back */
+  readonly milMoves?: ChimeraMoves;
   // ---- added round 4 integrator (TEEN CHIMERA model). Optional. ----
   /** keep-off distance (m, centre to centre) for a Ridgeback; undefined = the old 19 m */
   readonly bodyR?: number;
   /** a named point of the drawn model in WORLD space ('podL' / 'podR' gun pods, 'mouth', 'eyeL' / 'eyeR', 'shell'
    *  (i: a spot on the shell), 'fan' (i: a boom tip), 'tail'); false when the model has no such point */
   fxPoint?(name: string, out: THREE.Vector3, i?: number): boolean;
+  // ---- added round 5 (chimera fighting owner: R20, TEEN). Optional; only the teen model has them. ----
+  readonly moves?: ChimeraMoves;
+}
+/** round 5 (R20, TEEN CHIMERA): the beast's fighting moves (poses and motion only; the game deals the damage) */
+export interface ChimeraMoves {
+  /** the tail whip: the beast hops and spins once (dir +1 counter-clockwise seen from above, -1 clockwise) with the
+   *  dragon tail lashed out long; returns the seconds the whole move takes */
+  whip(dir: number): number;
+  readonly whipping: boolean;
+  /** spin progress 0..1 while whipping (-1 otherwise) and the spin direction */
+  readonly whipU: number;
+  /** the tail's lashed-out reach from the root (m, horizontal) and its bearing offset from the facing at u = 0 (rad) */
+  readonly whipReach: number;
+  readonly whipBearing0: number;
+  /** world point of the dragon tail's tip (its head) */
+  tailTip(out: THREE.Vector3): THREE.Vector3;
+  /** a leap: 'dash' (low, short) or 'pounce' (high, wings spread) to a world point over `dur` s, `h` m high */
+  leap(kind: 'dash' | 'pounce', to: THREE.Vector3, dur: number, h: number): boolean;
+  readonly airborne: boolean;
+  /** called once on landing */
+  onLand: ((kind: string, at: THREE.Vector3) => void) | null;
+  /** the crane arm's dragon head (the grapple head) aims at a point: 'throw' rears and points, 'hold' keeps pointing,
+   *  null rests */
+  grapple(mode: 'throw' | 'hold' | null, at?: THREE.Vector3): void;
+  /** world point of the crane arm's dragon head (where the grapple cable leaves) */
+  craneTip(out: THREE.Vector3): THREE.Vector3;
+  /** one front-leg claw swipe (side 0 = left, 1 = right), about 0.24 s; the rake lands at clawHitT */
+  claw(side: number): void;
+  readonly clawHitT: number;
+  /** world point of a front claw (side 0 left, 1 right) */
+  clawPoint(side: number, out: THREE.Vector3): THREE.Vector3;
+  /** the two-claw finisher: rear up, both claws slam down; returns seconds until they land */
+  finisher(): number;
+  /** rooted (cannot walk, turns only) while true: the grapple hold */
+  root(on: boolean, face?: THREE.Vector3): void;
 }
 /** chimera owner 29 Nov: the CHIMERA rig. Each is a THREE.Group with its pivot at its joint (rest rotation identity).
  *  root: ground origin between the feet, faces +Z. body rides root (bob, lean, lunge, crouch). Legs pivot at the hip
@@ -605,7 +668,9 @@ export type InputDevice = 'keys' | 'pad';
 export type ControlAction =
   | 'fire' | 'special' | 'grab' | 'brace' | 'hop' | 'call' | 'next' | 'prev' | 'form' | 'lock' | 'pause'
   // (29 Nov, horde owner) next / previous target Ember: Tab, D-pad right / left
-  | 'tnext' | 'tprev';
+  | 'tnext' | 'tprev'
+  // (R19, cast=mil) dash / side-step for standing forms, the pounce for CHIMERA: X, D-pad down
+  | 'dash';
 /** the unified action state (ctx.controls). Sampled once per tick by the game (after the bot), read anywhere. */
 export interface ControlsLike {
   /** move vector, camera relative: x right, y forward, length 0..1 (dead zone applied) */
@@ -773,6 +838,9 @@ export interface SwarmLike {
   /** round 3 integrator: move every crawler within r of at out to the ring's edge (a cutscene forms a giant there);
    *  returns how many moved */
   clearArea?(at: THREE.Vector3, r: number): number;
+  /** R20 (cast=mil): CHIMERA's grapple line caught the crawlers within r of `at`: they fly on an arc to `to` over
+   *  `seconds` and are crushed there; returns how many were caught */
+  reel?(at: THREE.Vector3, r: number, to: THREE.Vector3, seconds: number): number;
 }
 export interface PlayCtx {
   embers?: EmberLike[];

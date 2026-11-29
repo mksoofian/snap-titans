@@ -22,7 +22,7 @@ import * as THREE from 'three';
 import { COMBOS } from '../../sandbox/data';
 import { boxDepth, placeForm, worldBoxes, worldCorners, type WorldPiece } from '../../sandbox/measure';
 import type { Mat3 } from '../../sandbox/math';
-import type { ChimeraLike, ChimeraRig, ModuleKey, PlayCtx } from '../types';
+import type { ChimeraLike, ChimeraMoves, ChimeraRig, ModuleKey, PlayCtx } from '../types';
 import { RigMaterial } from '../../gfx/materials';
 import { addShadowLod, simplify } from '../machines/lod';
 import { TEEN } from '../cast';
@@ -30,6 +30,7 @@ import { KIT_HIDE, KIT_PARTS, buildChimeraKit, type KitPart } from './kit';
 import { legShape, loadChimeraModel, surfaceHit, topCentre, type ChimeraModel, type LegShape } from './model';
 import { ModelMaterial } from '../../gfx/modelMaterial';
 import { paintChimera, type ChimeraPaint } from './teenpaint';
+import { CHIM_MELEE } from '../game/rules';
 
 const DEG = Math.PI / 180;
 export const CHIMERA = {
@@ -356,7 +357,10 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
   /** tests: each leg's foot point (the model's sole centre, or the paw module's centre) in the world, and whether it swings */
   root.userData.feet = (): { name: string; swinging: boolean; at: number[] }[] => legs.map((L) => {
     const v = L.footRest.clone().sub(L.hip); L.group.updateWorldMatrix(true, false); v.applyMatrix4(L.group.matrixWorld);
-    return { name: L.name, swinging: L.swinging, at: [v.x, v.y, v.z] };
+    // round 5: a clawing front leg and a leg in the air count as swinging (not planted)
+    const busy = (L.name === 'LF' && clawT[0] >= 0) || (L.name === 'RF' && clawT[1] >= 0) || (L.name.endsWith('F') && finT >= 0) || (!!air && air.t >= 0);
+    const pl = root.worldToLocal(L.planted.clone());
+    return { name: L.name, swinging: L.swinging || busy, at: [v.x, v.y, v.z], plz: pl.z - L.footRest.z, pth: L.pth / DEG, s: L.s };
   });
 
   // ---- fixer 29 Nov: leg clearance limits (owner complaint: a walking CHIMERA passed through itself up to 0.6 m).
@@ -509,7 +513,7 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
   const knockV = new THREE.Vector3();
   const strikeTo = new THREE.Vector3();
   const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3(), tmp3 = new THREE.Vector3();
-  const q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), qx = new THREE.Quaternion(), qz = new THREE.Quaternion();
+  const q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), q3 = new THREE.Quaternion(), qx = new THREE.Quaternion(), qz = new THREE.Quaternion();
   const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
   const pos = new THREE.Vector3(), quat = new THREE.Quaternion(), invRoot = new THREE.Matrix4();
   const outDir = new THREE.Vector3();
@@ -529,11 +533,20 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
   /** round 4 (TEEN model): its legs are straight 7.7 m pillars under the hips: a longer pitch range (feet +-2.4 m), a
    *  lower swing lift and at most 0.6 m of slide in the shoulder (less telescoping); set in adoptModel */
   let mSlide = MSLIDE, gLift: number = CHIMERA.lift, gStroke: number = CHIMERA.stroke;
+  /** round 5 (R20, TEEN model only; the old model and the kit keep CHIMERA's numbers): walk / run speed (m/s), the
+   *  ease rates of speed and turn (1/s), the top turn rate (rad/s), the legs' per-tick step limit (m), the run stride
+   *  (m, the amble at speed) and the duty at full run; set in adoptModel */
+  let mFwd: number = CHIMERA.fwd, mBack: number = CHIMERA.back, mTurn: number = CHIMERA.turn, mAcc = 2.5, mTurnAcc = 4, legStep = LEG_STEP;
+  let strideRun = 0, dutyRun: number = CHIMERA.duty;
+  // R19 (cast=mil): CHIMERA trots and turns like a big cat: x1.6 walk and turn (rules.ts CHIM_MELEE), much snappier
+  // easing, and the amble at speed (duty 0.75 -> 0.55 with the same stride: the old model's legs have no more pitch)
+  // (dev: oldmob=1 keeps the old walk, for before / after measures)
+  if (!TEEN && ctx.flags.get('oldmob') !== '1') { mFwd = CHIMERA.fwd * CHIM_MELEE.walkK; mBack = CHIMERA.back * CHIM_MELEE.walkK; mTurn = CHIMERA.turn * CHIM_MELEE.turnK; mAcc = CHIM_MELEE.ease; mTurnAcc = CHIM_MELEE.turnEase; legStep = 0.75; strideRun = 0.01; dutyRun = 0.55; }
   const uAx = new THREE.Vector3();
   function solveModelLeg(L: Leg, target: THREE.Vector3): void {
     const vx = L.footRest.x - L.hip.x, vy = L.footRest.y - L.hip.y, vz = L.footRest.z - L.hip.z;
     const lim = limits.get(L)!;
-    const mA = (LEG_STEP / L.reach) * stepK;
+    const mA = (legStep / L.reach) * stepK;
     const vl = Math.hypot(vx, vy, vz);
     // the tilted sole's low end is kept out of the ground: aim that much higher
     const pawLift = (pawHalf.get(L) ?? 1) * Math.abs(Math.sin(L.pth));
@@ -557,7 +570,8 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
     // the rest of the distance: a slide along the leg's own axis
     uAx.set(vx, vy, vz).applyQuaternion(L.group.quaternion).normalize();
     let sl = THREE.MathUtils.clamp(tl - vl, -mSlide, mSlide);
-    sl = L.psl + THREE.MathUtils.clamp(sl - L.psl, -0.25 * stepK, 0.25 * stepK); L.psl = sl;
+    const slK = 0.25 * stepK * (legStep / LEG_STEP);
+    sl = L.psl + THREE.MathUtils.clamp(sl - L.psl, -slK, slK); L.psl = sl;
     L.group.position.copy(L.hip).addScaledVector(uAx, sl);
     restPose(L.leg.key);
     restPose(L.foot.key);
@@ -600,7 +614,12 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
 
   function gait(dt: number): void {
     const travel = Math.abs(speed) * dt + Math.abs(turnRate) * dt * 7;
-    const D = strideFit / CHIMERA.duty;
+    // round 5 (TEEN): an amble at speed (the same lateral sequence, so no phase jumps): the duty drops and the stride
+    // grows with speed (gk 0 = walk ... 1 = full run); gk is 0 for the old model, so its gait is unchanged
+    const gk = strideRun > 0 ? THREE.MathUtils.clamp((Math.abs(speed) - 4) / 12, 0, 1) : 0;
+    const duty = CHIMERA.duty + (dutyRun - CHIMERA.duty) * gk;
+    const strideNow = strideFit + (Math.max(strideFit, strideRun) - strideFit) * gk;
+    const D = strideNow / duty;
     // settle at rest: keep stepping until every planted foot is near its stance point and no paw is mid-air
     let worst = 0, airborne = false;
     for (const L of legs) {
@@ -617,14 +636,18 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
     const moving = Math.min(1, Math.abs(speed) / 4 + Math.abs(turnRate) * 1.5);
     for (const L of legs) {
       let ph = phase + L.offset; ph -= Math.floor(ph);
-      const inSwing = ph >= CHIMERA.duty;
+      const inSwing = ph >= duty;
       if (!frozen && inSwing && !L.swinging) { L.swinging = true; L.aimLocked = false; L.swingFrom.copy(L.planted); }
       if (L.swinging) {
-        L.s = inSwing ? (ph - CHIMERA.duty) / (1 - CHIMERA.duty) : 1;
+        L.s = inSwing ? (ph - duty) / (1 - duty) : 1;
         // landing point: the stance point ahead by half a stroke in the direction of travel (now, as the body moves)
         // it follows the body until 60 % of the swing, then stays put so the paw comes down on one spot (no skid)
         if (L.s < 0.6 || !L.aimLocked) {
-          tmp.copy(L.footRest); tmp.z += moving * (centreOf(L) + dir * strideFit * 0.5); root.localToWorld(tmp);
+          tmp.copy(L.footRest); tmp.z += moving * (centreOf(L) + dir * strideNow * 0.5);
+          // round 5 (TEEN): lead the landing by how far the body still travels before the foot is down (at a run the
+          // body covers ~2.7 m in the last 40 % of a swing; without this the stance ran out of leg and the feet slid)
+          if (TR && strideRun > 0) tmp.z += speed * (1 - Math.min(L.s, 0.6)) * (1 - duty) * D / Math.max(1, Math.abs(speed)) * Math.min(1, Math.abs(speed) / 6);
+          root.localToWorld(tmp);
           L.swingTo.copy(tmp); L.aimLocked = L.s >= 0.6;
         }
         tmp.copy(L.swingTo);
@@ -676,9 +699,15 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
     crouch += ((bracing ? 0.55 : 0) + 0.3 * gripK + (strikeT >= 0 && strikeT < CHIMERA.strikeWind ? 0.12 * Math.ceil((strikeT / CHIMERA.strikeWind) * 5) : 0) - crouch) * Math.min(1, dt * 7);
     const lungeGoal = strikeT >= CHIMERA.strikeWind ? 1.2 : 0;
     lunge += (lungeGoal - lunge) * Math.min(1, dt * (lungeGoal > lunge ? 14 : 4));
-    body.position.set(0, (bob - crouch) * w + lift, lunge * w);
+    // round 5 (TEEN moves): the whip's crouch before the hop and after the landing, the finisher's rear-up, the hold's
+    // lean in (rooted), a jolt to the side of each claw swipe
+    const whipCrouch = whipT >= 0 && (whipT < WHIP_PRE || whipT > WHIP_PRE + WHIP_AIR) ? 0.7 : 0;
+    const rearGoal = finT >= 0 ? (finT < 0.28 ? 1 : finT < FIN_HIT ? 1 - (finT - 0.28) / (FIN_HIT - 0.28) * 1.4 : -0.3 * (1 - (finT - FIN_HIT) / (FIN_DUR - FIN_HIT))) : rooted ? 0.22 : 0;
+    rearK += (rearGoal - rearK) * Math.min(1, dt * (finT >= 0 ? 16 : 6));
+    body.position.set(0, (bob - crouch - whipCrouch) * w + lift + 1.1 * Math.max(0, rearK) * w, lunge * w);
     const slamRoll = slamU >= 0 ? slamSide * 7 * DEG * Math.sin(Math.PI * slamU) : 0;
-    body.rotation.set((-1.5 * chargeK * DEG + (strikeT >= CHIMERA.strikeWind ? 2.5 * DEG : 0) + 2 * DEG * gripK + 3 * DEG * wrenchK) * w, 0, (roll + lean + slamRoll + jolt) * w);
+    body.rotation.set((-1.5 * chargeK * DEG + (strikeT >= CHIMERA.strikeWind ? 2.5 * DEG : 0) + 2 * DEG * gripK + 3 * DEG * wrenchK - 9 * DEG * rearK) * w, 0, (roll + lean + slamRoll + jolt) * w);
+    if (spinA !== 0) { q1.setFromAxisAngle(Y, spinA); body.quaternion.premultiply(q1); }
     // head: turn toward the Ridgeback (limited), low for the charge and the lunge
     let yawGoal = 0, lookP = 0;
     // art pass: the head follows the player's sight (CHIMERA is always the player's), else the nearest live Ember
@@ -705,7 +734,8 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
     biteT = Math.max(0, biteT - dt);
     // art pass: the bite snaps (wide, then shut) and a hold clenches the jaw a little past shut
     snapT = Math.max(0, snapT - dt);
-    const jawGoal = snapT > 0.16 ? 26 * DEG : biteT > 0 || gripK > 0.5 ? -1.5 * DEG : (chargeT > 0 || (strikeT >= 0 && strikeT < CHIMERA.strikeWind + 0.25)) ? 22 * DEG : 2 * DEG * (0.5 + 0.5 * Math.sin(t * 0.7));
+    // R20 (cast=mil): there is no bite: the jaw only breathes (the teen cast keeps its old jaw)
+    const jawGoal = !TEEN ? 2 * DEG * (0.5 + 0.5 * Math.sin(t * 0.7)) : snapT > 0.16 ? 26 * DEG : biteT > 0 || gripK > 0.5 ? -1.5 * DEG : (chargeT > 0 || (strikeT >= 0 && strikeT < CHIMERA.strikeWind + 0.25)) ? 22 * DEG : 2 * DEG * (0.5 + 0.5 * Math.sin(t * 0.7));
     jawOpen += (jawGoal - jawOpen) * Math.min(1, dt * (snapT > 0 ? 22 : jawGoal < jawOpen ? 10 : 6)); // fixer 2: 18 popped the chin gun 1.21 m a step in a charge bite
     jaw.quaternion.setFromAxisAngle(X, jawOpen * w);
     // tail: yaw sway only (the boom, the balance tail and the fan touch the deck and rotor on flat faces by design)
@@ -793,10 +823,15 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
     H.rotor.rotation.set(0, rotorAng, 0);
     // fan: the tail's sway about the fan's own base; a salvo rears it up and spreads the arms
     H.fan.quaternion.copy(tail.quaternion);
-    q1.setFromAxisAngle(X, 16 * DEG * ff); H.fan.quaternion.multiply(q1);
+    // R20 (cast=mil): the whip swings the fan out and lags it behind the spin; the grapple line throw rears it up over
+    // the back (milMoves.grapple)
+    const wu = air?.kind === 'whip' && air.t >= 0 ? Math.min(1, air.t / air.dur) : -1, wk = wu >= 0 ? Math.sin(Math.PI * wu) : 0;
+    fanRear += ((craneMode ? 1 : 0) - fanRear) * Math.min(1, dt * (craneMode ? 14 : 5));
+    q1.setFromAxisAngle(Y, -whipDir * 26 * DEG * wk); H.fan.quaternion.multiply(q1);
+    q1.setFromAxisAngle(X, 16 * DEG * ff + FAN_WHIP * wk + FAN_REAR * fanRear); H.fan.quaternion.multiply(q1);
     q1.setFromAxisAngle(Z, (2 * DEG * Math.sin(t * 1.4 + 0.5) + 2 * DEG * moving * Math.sin(2 * Math.PI * phase)) * w); H.fan.quaternion.multiply(q1);
     const fe = H.fanMesh.g >= 1 ? 1 : 0;
-    if (fe) H.fanMesh.mesh.scale.set(1 + 0.45 * ff, 1 + 0.06 * ff, 1 + 0.1 * ff);
+    if (fe) H.fanMesh.mesh.scale.set(1 + 0.45 * ff + 0.4 * wk, 1 + 0.06 * ff + 0.35 * wk, 1 + 0.1 * ff + 0.35 * wk);
   }
 
   /** round 4 integrator (TEEN model): the head turns to the sight and nods / strikes on the charge and the smash (the eyes
@@ -810,8 +845,19 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
     const hit = tNod > 0 ? Math.sin(Math.PI * Math.min(1, (0.7 - tNod) / 0.7)) : 0;
     craneS += ((chargeK > 0.3 ? 1 : 0) - craneS) * Math.min(1, dt * 4);
     // crane: aims with the head, rears on the charge, strikes down on the hit
-    q1.setFromAxisAngle(Y, THREE.MathUtils.clamp(headYaw * 0.8, -14 * DEG, 14 * DEG) * w);
-    q2.setFromAxisAngle(X, (0.6 * headPitch - 5 * DEG * craneS * (1 - hit) + 9 * DEG * hit + 0.6 * DEG * breathe) * w);
+    // round 5: the grapple: the crane's dragon head rears, then snaps forward as the cable flies, and points at what it
+    // holds (small turns: the arm pivots at the rear mast, 16 m behind its head)
+    craneK += ((craneMode ? 1 : 0) - craneK) * Math.min(1, dt * 12);
+    craneThrowT += dt;
+    let gy = 0, cgp = 0;
+    if (craneK > 0.001) {
+      tmp.copy(craneAt); H.bodyM.updateWorldMatrix(true, false); H.bodyM.worldToLocal(tmp);
+      tmp.sub(H.crane.position);
+      gy = THREE.MathUtils.clamp(Math.atan2(tmp.x, Math.max(4, tmp.z)), -8 * DEG, 8 * DEG);
+      cgp = craneMode === 'throw' ? (craneThrowT < 0.12 ? -13 * DEG : 5 * DEG) : 3 * DEG;
+    }
+    q1.setFromAxisAngle(Y, (THREE.MathUtils.clamp(headYaw * 0.8, -14 * DEG, 14 * DEG) * (1 - craneK) + gy * craneK) * w);
+    q2.setFromAxisAngle(X, ((0.6 * headPitch - 5 * DEG * craneS * (1 - hit) + 9 * DEG * hit + 0.6 * DEG * breathe) * (1 - craneK) + cgp * craneK) * w);
     H.crane.quaternion.copy(q1).multiply(q2);
     // head: to the sight (the rig's yaw / pitch), lower on the charge, a nod on the hit
     q1.setFromAxisAngle(Y, THREE.MathUtils.clamp(headYaw * 1.25, -24 * DEG, 24 * DEG) * w);
@@ -819,8 +865,9 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
     T.head.quaternion.copy(q1).multiply(q2);
     T.headPaint.line.value = 0.3 + 3.2 * Math.min(1, tEye / 0.25) + 0.8 * chargeK;
     // wings: slow idle flap (a beat a stride when walking), spread up on the charge / smash, fold back on GUARD
-    wingS += ((chargeK > 0.05 || hit > 0 ? 1 : 0) - wingS) * Math.min(1, dt * (chargeK > 0.05 ? 7 : 2.5));
-    wingF += ((guardOn ? 1 : 0) - wingF) * Math.min(1, dt * (guardOn ? 8 : 3));
+    const pounceOn = air?.kind === 'pounce' || finT >= 0;
+    wingS += ((chargeK > 0.05 || hit > 0 || pounceOn ? 1 : 0) - wingS) * Math.min(1, dt * (chargeK > 0.05 || pounceOn ? 9 : 2.5));
+    wingF += ((guardOn ? 1 : air?.kind === 'dash' ? 0.5 : 0) - wingF) * Math.min(1, dt * (guardOn || air ? 8 : 3));
     const flap = 3 * Math.sin(t * 1.1) + 3 * moving * Math.sin(4 * Math.PI * phase + 0.5);
     const up = (flap * (1 - wingF) + 18 * wingS - 14 * wingF) * DEG * w;
     const back = (-8 * wingS + 32 * wingF) * DEG * w;
@@ -832,9 +879,19 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
       const sw = (6 * Math.sin(t * 1.3) + 9 * moving * Math.sin(2 * Math.PI * phase + 0.7) + 22 * whip) * DEG - turnRate * 0.3;
       q1.setFromAxisAngle(Y, THREE.MathUtils.clamp(sw, -30 * DEG, 30 * DEG) * w); q2.setFromAxisAngle(X, (2 * Math.sin(t * 0.9 + 1) - 6 * Math.abs(whip)) * DEG * w);
       T.dtail.quaternion.copy(q1).multiply(q2);
+      // round 5: the TAIL WHIP: the tail swings out straight to the side, a little up, and stretches out long
+      const lashGoal = whipT >= 0 && whipT < WHIP_PRE + WHIP_AIR + 0.02 ? 1 : 0;
+      lashK += (lashGoal - lashK) * Math.min(1, dt * (lashGoal ? 26 : 10));
+      if (lashK > 0.001) {
+        q1.setFromAxisAngle(Y, wrapPi(-Math.PI / 2 - tailYaw0) * lashK);
+        q2.setFromAxisAngle(Z, -12 * DEG * lashK);
+        q3.copy(q2).multiply(q1);
+        T.dtail.quaternion.slerp(q3, lashK);
+      }
+      if (tailS) tailS.scale.set(1 + 1.7 * lashK, 1 + 0.15 * lashK, 1 + 0.15 * lashK);
     }
     // fan: the tail's sway; rears up and spreads when firing (gun pods) and on a salvo
-    const fl = Math.max(ff, tFire > 0 ? 0.55 * Math.sin(Math.PI * Math.min(1, (0.45 - tFire) / 0.45)) : 0);
+    const fl = Math.max(ff, tFire > 0 ? 0.55 * Math.sin(Math.PI * Math.min(1, (0.45 - tFire) / 0.45)) : 0, 0.9 * lashK); // round 5: the booms fan out with the whip
     H.fan.quaternion.copy(tail.quaternion);
     q1.setFromAxisAngle(Z, FAN_ROLL); H.fan.quaternion.multiply(q1); // the fan's rest roll: stood up behind the shell, centred
     q1.setFromAxisAngle(X, (12 * fl + 1.2 * Math.sin(t * 1.2)) * DEG * w); H.fan.quaternion.multiply(q1);
@@ -913,6 +970,14 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
       const d = Math.hypot(dx, dz) - (CHIMERA.head[2] + 2);
       if (d > 0) v = Math.min(strikeT >= CHIMERA.strikeWind ? 18 : 8, d / Math.max(dt, CHIMERA.strikeWind + CHIMERA.strikeLunge - strikeT));
       if (strikeT >= CHIMERA.strikeWind + CHIMERA.strikeLunge + 0.6) strikeT = -1;
+    } else if (air) {
+      airStep(dt);
+      return;
+    } else if (rooted) {
+      // round 5 (TEEN): the grapple hold: no walking, it turns to face what it holds
+      v = 0;
+      const goalYaw = Math.atan2(rootFace.x - root.position.x, rootFace.z - root.position.z);
+      turn = THREE.MathUtils.clamp(wrapPi(goalYaw - api.yaw) * 8, -mTurn, mTurn);
     } else if (gripping) {
       v = 0; turn = -input.turn * CHIMERA.turn * 0.25;
     } else if (chargeT > 0) {
@@ -920,13 +985,18 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
       v = CHIMERA.chargeSpeed;
       turn = -input.turn * CHIMERA.turn * 0.5;
     } else {
-      turn = -input.turn * CHIMERA.turn;
-      v = input.move > 0 ? input.move * CHIMERA.fwd : input.move * CHIMERA.back;
+      turn = -input.turn * mTurn;
+      v = input.move > 0 ? input.move * mFwd : input.move * mBack;
+      // round 5 (TEEN): at a full run it turns wider (the planted feet cannot follow a 230 deg/s turn at 18 m/s)
+      // round 5 integrator: tighter cap while galloping (planted feet slid up to 0.4 m a tick running in tight circles)
+      if (TR && strideRun > 0) turn *= 1 - 0.72 * THREE.MathUtils.clamp((Math.abs(speed) - 4) / 10, 0, 1);
       if (bracing) { v = 0; turn = 0; }
+      // round 5: the whip is thrown on the spot
+      if (whipT >= 0) { v = 0; turn = 0; }
     }
-    // a heavy beast: speed eases in and out
-    speed += (v - speed) * Math.min(1, dt * (chargeT > 0 || strikeT >= 0 ? 6 : 2.5));
-    turnRate += (turn - turnRate) * Math.min(1, dt * 4);
+    // a heavy beast: speed eases in and out (round 5 TEEN: much quicker, mAcc / mTurnAcc)
+    speed += (v - speed) * Math.min(1, dt * (chargeT > 0 || strikeT >= 0 ? 6 : mAcc));
+    turnRate += (turn - turnRate) * Math.min(1, dt * mTurnAcc);
     api.yaw += turnRate * dt;
     root.position.x += Math.sin(api.yaw) * speed * dt;
     root.position.z += Math.cos(api.yaw) * speed * dt;
@@ -958,6 +1028,143 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
     // fixer 2: the root height follows the ground at most 0.3 m a step (crossing the berm it jumped 0.75 m a step)
     root.position.y += THREE.MathUtils.clamp(y - root.position.y, -0.3 * stepK, 0.3 * stepK);
     root.rotation.set(-rootPitch, api.yaw, 0, 'YXZ');
+  }
+
+  // ---- round 5 (R20, TEEN model): the fighting moves. The whip (a hop and one spin with the dragon tail lashed out),
+  // the dash and the pounce are AIRBORNE moves: the legs tuck toward a flight pose (no foot is planted, so nothing
+  // slides) and all four feet are planted again under the hips on landing. The claws and the finisher pose the front
+  // legs over the gait's own solution (the planted point is kept, so the foot comes back to it).
+  interface Air { kind: 'whip' | 'dash' | 'pounce'; t: number; dur: number; h: number; spin: number; from: THREE.Vector3; to: THREE.Vector3; yaw0: number; yaw1: number }
+  let air: Air | null = null;
+  const airFrom = new THREE.Vector3(), airTo = new THREE.Vector3();
+  let whipT = -1, whipDir = 1, spinA = 0, lashK = 0, rooted = false, finT = -1, rearK = 0, craneMode: 'throw' | 'hold' | null = null, craneK = 0, craneThrowT = 0;
+  const rootFace = new THREE.Vector3(), craneAt = new THREE.Vector3();
+  const clawT = [-1, -1];
+  const WHIP_PRE = 0.06, WHIP_AIR = 0.38, WHIP_TOTAL = 0.5, CLAW_DUR = 0.24, CLAW_HIT = 0.11, FIN_HIT = 0.36, FIN_DUR = 0.72;
+  /** the dragon tail's stretch chain (rest direction in its holder's frame, length) and the crane head (crane frame) */
+  let tailDir = new THREE.Vector3(-1, 0, 0), tailLen = 7, tailYaw0 = 0;
+  let tailA: THREE.Group | null = null, tailS: THREE.Group | null = null, tailB: THREE.Group | null = null;
+  const craneHead = new THREE.Vector3(0, 11, 8.3);
+  /** round 5 (R20 "less sluggish"): the teen beast's walk / run numbers (measured: .work/round5/chimera/mobility-*.txt) */
+  function mobility(on: boolean): void {
+    if (!on) return;
+    mFwd = 18; mBack = 9; mTurn = 230 * DEG; mAcc = 10; mTurnAcc = 16; legStep = 1.3; dutyRun = 0.46;
+  }
+  const easeIO = (u: number): number => { const x = Math.min(1, Math.max(0, u)); return x * x * (3 - 2 * x); };
+  function resetMoves(): void {
+    air = null; whipT = -1; spinA = 0; lashK = 0; rooted = false; finT = -1; rearK = 0; clawT[0] = -1; clawT[1] = -1; craneMode = null; craneK = 0;
+    if (tailS) tailS.scale.set(1, 1, 1);
+  }
+  function startAir(kind: Air['kind'], to: THREE.Vector3, dur: number, h: number, spin: number, t0 = 0): void {
+    air = { kind, t: t0, dur, h, spin, from: airFrom.copy(root.position), to: airTo.copy(to), yaw0: api.yaw, yaw1: api.yaw };
+    if (kind !== 'whip') {
+      const dx = to.x - root.position.x, dz = to.z - root.position.z;
+      if (Math.hypot(dx, dz) > 1 && kind === 'pounce') air.yaw1 = api.yaw + wrapPi(Math.atan2(dx, dz) - api.yaw);
+    }
+    speed = 0; turnRate = 0;
+  }
+  /** one tick of an airborne move: the root follows the arc (and spins the body for the whip) */
+  function airStep(dt: number): void {
+    const A = air!;
+    A.t += dt;
+    const u = THREE.MathUtils.clamp(A.t / A.dur, 0, 1);
+    if (A.t < 0) { root.updateMatrixWorld(true); return; } // the whip's crouch before the hop
+    const e = A.kind === 'pounce' ? u : easeIO(u);
+    root.position.x = A.from.x + (A.to.x - A.from.x) * e; root.position.z = A.from.z + (A.to.z - A.from.z) * e;
+    ctx.level.clampToArena(root.position);
+    if (A.yaw1 !== A.yaw0) api.yaw = A.yaw0 + wrapPi(A.yaw1 - A.yaw0) * easeIO(Math.min(1, u / 0.35));
+    const g = ctx.level.groundY(root.position.x, root.position.z);
+    root.position.y = g + 4 * A.h * u * (1 - u);
+    // pounce: nose up on the way up, down on the way down
+    const pitchAir = A.kind === 'pounce' ? -0.16 * Math.cos(Math.PI * u) : A.kind === 'dash' ? 0.05 * Math.sin(Math.PI * u) : 0;
+    rootPitch += (pitchAir - rootPitch) * Math.min(1, dt * 10);
+    root.rotation.set(-rootPitch, api.yaw, 0, 'YXZ');
+    spinA = A.spin * easeIO(u);
+    root.updateMatrixWorld(true);
+    if (u >= 1) land();
+  }
+  function land(): void {
+    const A = air!;
+    air = null; spinA = 0; rootPitch = 0;
+    groundRootNow();
+    body.rotation.y = 0;
+    root.updateMatrixWorld(true);
+    // all four feet down under the hips (they were tucked: nothing was planted while in the air)
+    for (const L of legs) {
+      L.planted.copy(L.footRest); root.localToWorld(L.planted); L.planted.y = ctx.level.groundY(L.planted.x, L.planted.z);
+      L.cur.copy(L.planted); L.swinging = false; L.s = 0; L.lift = 0;
+      ctx.events.emit('chimera.step', { foot: L.foot.key, at: L.planted });
+    }
+    phase = 0;
+    jolt += A.kind === 'pounce' ? 0.04 : 0.015;
+    api.moves && api.moves.onLand?.(A.kind, root.position);
+  }
+  /** the root straight onto the ground (no rate limit): after a landing */
+  function groundRootNow(): void {
+    const s = Math.sin(api.yaw), c = Math.cos(api.yaw), x = root.position.x, z = root.position.z, g = ctx.level;
+    const yF = g.groundY(x + s * zFore, z + c * zFore), yH = g.groundY(x + s * zHind, z + c * zHind);
+    root.position.y = (yF + yH) / 2;
+    root.rotation.set(0, api.yaw, 0, 'YXZ');
+  }
+  /** the legs in the air: toward a flight pose (whip: tucked under; dash and pounce: fore legs reach, hind legs push) */
+  function tuckLegs(dt: number): void {
+    const k = Math.min(1, dt * 18);
+    const kind = air?.kind ?? 'whip';
+    for (const L of legs) {
+      const front = L.name.endsWith('F');
+      const goal = kind === 'whip' ? (front ? 8 : -8) * DEG : kind === 'pounce' ? (front ? -24 : 18) * DEG : (front ? -16 : 14) * DEG;
+      L.pth += (goal - L.pth) * k; L.pph += (0 - L.pph) * k; L.psl += ((kind === 'whip' ? -0.5 : -0.2) - L.psl) * k;
+      qx.setFromAxisAngle(X, L.pth); qz.setFromAxisAngle(Z, L.pph);
+      L.group.quaternion.copy(qz).multiply(qx);
+      uAx.set(L.footRest.x - L.hip.x, L.footRest.y - L.hip.y, L.footRest.z - L.hip.z).applyQuaternion(L.group.quaternion).normalize();
+      L.group.position.copy(L.hip).addScaledVector(uAx, L.psl);
+      L.lift = 1; L.swinging = true;
+    }
+  }
+  /** after the gait: the claw swipes and the finisher pose the front legs (and the body rears for the finisher) */
+  const qClaw = new THREE.Quaternion();
+  function clawLegs(): void {
+    for (let side = 0; side < 2; side++) {
+      const L = legs.find((l) => l.name === (side === 0 ? 'LF' : 'RF'));
+      if (!L) continue;
+      let w = 0, th = 0, ro = 0;
+      const ct = clawT[side];
+      if (ct >= 0) {
+        // raise forward and out (0 - 0.09), rake down and back through the target (0.09 - 0.15), back down (- 0.24)
+        if (ct < 0.09) { w = easeIO(ct / 0.09); th = -64 * DEG; ro = 0.18; }
+        else if (ct < 0.15) { w = 1; const v = easeIO((ct - 0.09) / 0.06); th = (-64 + 74 * v) * DEG; ro = 0.18 - 0.22 * v; }
+        else { w = 1 - easeIO((ct - 0.15) / (CLAW_DUR - 0.15)); th = 10 * DEG; ro = -0.04; }
+      }
+      if (finT >= 0) {
+        let fw = 0, fth = 0;
+        if (finT < 0.28) { fw = easeIO(finT / 0.2); fth = -78 * DEG; }
+        else if (finT < FIN_HIT + 0.02) { fw = 1; fth = (-78 + 92 * easeIO((finT - 0.28) / 0.1)) * DEG; }
+        else { fw = 1 - easeIO((finT - FIN_HIT - 0.02) / (FIN_DUR - FIN_HIT - 0.02)); fth = 14 * DEG; }
+        if (fw > w) { w = fw; th = fth; ro = 0.1; }
+      }
+      if (w <= 0) continue;
+      const sd = side === 0 ? 1 : -1;
+      qx.setFromAxisAngle(X, th); qz.setFromAxisAngle(Z, sd * ro);
+      qClaw.copy(qz).multiply(qx);
+      L.group.quaternion.slerp(qClaw, w);
+      L.group.position.lerp(L.hip, w);
+    }
+  }
+
+  /** R20 (cast=mil): the paw pin (the old hold, no jaw): both front paws press forward and down onto the held Ember,
+   *  slerped over the gait's solution (gripK eases in and out) */
+  const FQ = new URLSearchParams(typeof location !== 'undefined' ? location.search : '');
+  const FAN_WHIP = Number(FQ.get('fanwhip') ?? -60) * DEG, FAN_REAR = Number(FQ.get('fanrear') ?? 60) * DEG;
+  const fanRim = new THREE.Vector3(0, 0, -6);
+  let fanRear = 0;
+  function pawPin(): void {
+    for (const L of legs) {
+      if (!L.name.endsWith('F')) continue;
+      const sd = L.name === 'LF' ? 1 : -1;
+      qx.setFromAxisAngle(X, -34 * DEG); qz.setFromAxisAngle(Z, -sd * 0.08);
+      qClaw.copy(qz).multiply(qx);
+      L.group.quaternion.slerp(qClaw, 0.85 * gripK * wake);
+    }
   }
 
   function legG(n: LegName): THREE.Group { return legs.find((L) => L.name === n)?.group ?? body; }
@@ -1028,6 +1235,16 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
     if (!teen) mesh('rotor', P.rotor.geo, m.mat, rotor, new THREE.Vector3(), false); // the teen beast has no rotor (a placeholder triangle)
     const fan = holder('fan', bodyM, rel(P.fan.pivot));
     const fanMesh = mesh('fan', P.fan.geo, m.mat, fan, new THREE.Vector3(), false);
+    if (!teen) {
+      // R20 (cast=mil): the fan's outer rim (the whip trail and the grapple line leave there): the mean of the vertices
+      // farther than 85 % of the farthest one from its joint (fan frame)
+      const fp = P.fan.geo.attributes.position as THREE.BufferAttribute;
+      let mx = 0, n = 0;
+      for (let i = 0; i < fp.count; i++) mx = Math.max(mx, Math.hypot(fp.getX(i), fp.getY(i), fp.getZ(i)));
+      fanRim.set(0, 0, 0);
+      for (let i = 0; i < fp.count; i++) if (Math.hypot(fp.getX(i), fp.getY(i), fp.getZ(i)) > 0.85 * mx) { fanRim.x += fp.getX(i); fanRim.y += fp.getY(i); fanRim.z += fp.getZ(i); n++; }
+      if (n) fanRim.divideScalar(n); else fanRim.set(0, 0, -6);
+    }
     M = { bodyM, crane, rotor, fan, bodyMesh, fanMesh };
     // round 4: a new model's extra named parts ride the body at their own joints (chimera-model:<name>)
     const exH: Record<string, THREE.Group> = {};
@@ -1046,7 +1263,8 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
       for (const k of [L.leg.key, L.foot.key]) local[k].pos.copy(rest[k].pos).sub(sh.hip);
       // pitch range: enough for the foot to travel about +-1.75 m, whatever the leg's length
       const dy = sh.foot.y - sh.hip.y, dz0 = sh.foot.z - sh.hip.z;
-      const a = THREE.MathUtils.clamp(Math.asin(Math.min(1, (teenLegs ? 2.4 : 1.75) / Math.max(1, -dy))), 8 * DEG, 24 * DEG);
+      // round 5 (TEEN): +-3.4 m (was 2.4) so the amble's longer stride at a run fits (walking still uses gStroke)
+      const a = THREE.MathUtils.clamp(Math.asin(Math.min(1, (teenLegs ? 3.4 : 1.75) / Math.max(1, -dy))), 8 * DEG, teenLegs ? 28 * DEG : 24 * DEG);
       const zAt = (th: number): number => dy * Math.sin(th) + dz0 * Math.cos(th) - dz0;
       limits.set(L, { lo: -a, hi: a, zLo: Math.min(zAt(-a), zAt(a)), zHi: Math.max(zAt(-a), zAt(a)) });
       pawHalf.set(L, sh.half);
@@ -1056,6 +1274,8 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
       mesh(L.name === 'RH' ? 'legRH' : legPart[L.name], P[legPart[L.name]].geo, m.mat, L.group, new THREE.Vector3(), true, L.name === 'RH' ? -1 : 1);
     }
     strideFit = Math.max(1.2, strideFit);
+    if (teenLegs) { strideRun = Infinity; for (const L of legs) { const lm = limits.get(L)!; strideRun = Math.min(strideRun, (lm.zHi - lm.zLo) / 1.2); } }
+    root.userData.limits = legs.map((L) => { const lm = limits.get(L)!; return [L.name, +(lm.lo / DEG).toFixed(1), +(lm.hi / DEG).toFixed(1), +lm.zLo.toFixed(2), +lm.zHi.toFixed(2), +centreOf(L).toFixed(2)]; });
     zFore = 0; zHind = 0; let nF = 0, nH = 0;
     for (const L of legs) { if (L.name.endsWith('F')) { zFore += L.footRest.z; nF++; } else { zHind += L.footRest.z; nH++; } }
     zFore = nF ? zFore / nF : 8; zHind = nH ? zHind / nH : -8;
@@ -1114,6 +1334,22 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
         fanTips: tips, tailTip: tail,
       };
       root.userData.teen = TR; // tests / stills
+      // round 5 (R20): the whip's stretch chain round the dragon tail mesh (A turns +X onto the tail's own direction,
+      // S stretches along it, B turns back), and the crane's dragon head (its foremost vertex) for the grapple
+      const tk = kit.find((k) => k.part === 'dragonTail');
+      if (tk && exH.dragonTail && tail.lengthSq() > 1) {
+        tailLen = tail.length(); tailDir = tail.clone().setY(0).normalize(); tailYaw0 = Math.atan2(tailDir.x, tailDir.z);
+        tailA = new THREE.Group(); tailS = new THREE.Group(); tailB = new THREE.Group();
+        tailA.name = 'chimera-tail-stretch';
+        tailA.quaternion.setFromUnitVectors(X, tailDir); tailB.quaternion.copy(tailA.quaternion).invert();
+        exH.dragonTail.add(tailA); tailA.add(tailS); tailS.add(tailB); tailB.add(tk.mesh);
+      }
+      const cp = P.crane.geo.attributes.position as THREE.BufferAttribute;
+      let bz = -Infinity;
+      for (let i = 0; i < cp.count; i++) if (cp.getZ(i) > bz) { bz = cp.getZ(i); craneHead.set(cp.getX(i), cp.getY(i), cp.getZ(i)); }
+      // in front of the snout, a little down: where the line leaves the dragon's jaws
+      craneHead.z += 0.4; craneHead.y -= 0.3;
+      mobility(true);
     }
     root.userData.kit = { tris: m.tris + (P.legLH.geo.index ? P.legLH.geo.index.count / 3 : 0), meshes: kit.length, hides: keys.length, model: true, bytes: m.bytes, stride: +strideFit.toFixed(2),
       buildTris: kit.reduce((a, k) => a + (k.lite?.index ? k.lite.index.count / 3 : 0), 0) };
@@ -1179,6 +1415,7 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
       wake = 0; phase = 0; speed = 0; turnRate = 0; frozen = true;
       headYaw = 0; headPitch = 0; jawOpen = 0; crouch = 0; lunge = 0; tusk = 0; strikeT = -1; chargeT = 0;
       guardOn = false; flare = 0; gripping = false; gripK = 0; slamT = -1; knockT = 0; wrenchK = 0; lean = 0; jolt = 0;
+      resetMoves();
       carapaceL.quaternion.identity(); carapaceR.quaternion.identity();
       for (const g of gunMounts) g.position.copy(pivotOf.get(g)!);
       // the kit is complete from the first CHIMERA frame (takeModule may have shown the modules again)
@@ -1194,10 +1431,17 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
       wake = Math.min(1, wake + dt / CHIMERA.wake);
       fireCd = Math.max(0, fireCd - dt);
       chargeCd = Math.max(0, chargeCd - dt);
+      // round 5 (TEEN moves): timers
+      if (whipT >= 0) { whipT += dt; if (whipT >= WHIP_TOTAL && !air) whipT = -1; }
+      for (let i = 0; i < 2; i++) if (clawT[i] >= 0) { clawT[i] += dt; if (clawT[i] >= CLAW_DUR) clawT[i] = -1; }
+      if (finT >= 0) { finT += dt; if (finT >= FIN_DUR) finT = -1; }
       moveRoot(dt, input);
-      gait(dt);
+      const flying = !!air && air.t >= 0;
+      if (!flying) gait(dt);
       animate(dt);
-      placeLegs();
+      if (flying) tuckLegs(dt); else placeLegs();
+      if (!flying) clawLegs();
+      if (!flying && !TEEN && gripK > 0.02) pawPin();
       groundFix(dt);
     },
     headPos(out) {
@@ -1246,14 +1490,18 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
       api.integrity = CHIMERA.integrity;
       speed = 0; turnRate = 0; wake = 0; crouch = 0; lunge = 0;
       guardOn = false; gripping = false; slamT = -1; knockT = 0;
+      resetMoves();
     },
     rig: { root, body, head, jaw, tail, foreLegL: legG('LF'), foreLegR: legG('RF'), hindLegL: legG('LH'), hindLegR: legG('RH'), carapaceL, carapaceR, gunMounts } as ChimeraRig,
     guard(on) { if (on === guardOn) return; guardOn = on; ctx.events.emit('chimera.guard', { on, at: root.position }); },
-    grip(on) { if (on && !gripping) snapT = 0.32; gripping = on; if (on) { chargeT = 0; biteT = 0.8; } },
+    // R20 (cast=mil): the hold is a paw pin (pawPin): no jaw snap; the teen cast keeps the old jaw clench
+    grip(on) { if (on && !gripping && TEEN) snapT = 0.32; gripping = on; if (on) { chargeT = 0; if (TEEN) biteT = 0.8; } },
     slam(side) { slamT = 0; slamSide = side >= 0 ? 1 : -1; },
     knock(dx, dz, k) { knockV.set(dx, 0, dz); knockT = 0.45; jolt += 0.06 * k * (dx * Math.cos(api.yaw) - dz * Math.sin(api.yaw) >= 0 ? 1 : -1); },
     wrench(good) { wrenchK = good ? 1 : 0.4; jolt += good ? 0.025 : -0.02; },
     get bodyR() { return bodyR; },
+    get moves() { return TR ? movesApi : undefined; },
+    get milMoves() { return TEEN ? undefined : movesApi; },
     fxPoint(name, out, i = 0) {
       if (!TR || !M) return false;
       const T = TR;
@@ -1272,6 +1520,67 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
       return true;
     },
   };
+  // round 5 (R20, TEEN model): the fighting moves (see the block above legG)
+  const movesApi: ChimeraMoves = {
+    whip(dir) {
+      if (!active || air || whipT >= 0 || finT >= 0) return 0;
+      whipDir = dir >= 0 ? 1 : -1; whipT = 0;
+      startAir('whip', root.position, WHIP_AIR, 1.2, whipDir * Math.PI * 2, -WHIP_PRE);
+      return WHIP_TOTAL;
+    },
+    get whipping() { return whipT >= 0; },
+    get whipU() { return air && air.kind === 'whip' && air.t >= 0 ? THREE.MathUtils.clamp(air.t / air.dur, 0, 1) : -1; },
+    get whipReach() {
+      const p = TR?.dtail ? TR.dtail.position.clone().add(M!.bodyM.position) : new THREE.Vector3(-1.5, 6.7, -8.3);
+      return Math.hypot(p.x - tailLen * 2.7, p.z);
+    },
+    get whipBearing0() { return -Math.PI / 2; },
+    tailTip(out) {
+      if (!TR?.dtail) {
+        // R20 (cast=mil): the old model's tail is the nine-arm fan: its outer rim
+        if (!M) return out.copy(root.position);
+        M.fan.updateWorldMatrix(true, false); return M.fan.localToWorld(out.copy(fanRim));
+      }
+      const holder = tailB ?? TR.dtail; holder.updateWorldMatrix(true, false);
+      return holder.localToWorld(out.copy(TR.tailTip));
+    },
+    leap(kind, to, dur, h) {
+      if (!active || air || whipT >= 0 || finT >= 0 || rooted) return false;
+      startAir(kind, to, dur, h, 0);
+      return true;
+    },
+    get airborne() { return !!air && air.t >= 0; },
+    onLand: null,
+    grapple(mode, at) {
+      if (mode === 'throw' && craneMode !== 'throw') craneThrowT = 0;
+      craneMode = mode; if (at) craneAt.copy(at);
+    },
+    craneTip(out) {
+      if (!M) return api.headPos(out);
+      M.crane.updateWorldMatrix(true, false);
+      return M.crane.localToWorld(out.copy(craneHead));
+    },
+    claw(side) {
+      const s = side ? 1 : 0;
+      clawT[s] = 0;
+      jolt += (s ? -1 : 1) * 0.012;
+    },
+    get clawHitT() { return CLAW_HIT; },
+    clawPoint(side, out) {
+      const L = legs.find((l) => l.name === (side ? 'RF' : 'LF'));
+      if (!L) return api.headPos(out);
+      out.copy(L.footRest).sub(L.hip); L.group.updateWorldMatrix(true, false);
+      return out.applyMatrix4(L.group.matrixWorld);
+    },
+    finisher() {
+      finT = 0; clawT[0] = -1; clawT[1] = -1;
+      return FIN_HIT;
+    },
+    root(on, face) { rooted = on; if (face) rootFace.copy(face); },
+  };
+  // round 5 integrator (TEEN first-person view, fxcam/fpview.ts): hide the fox head while the camera sits in it
+  root.userData.fpHide = (on: boolean): void => { if (TR) TR.head.visible = !on; };
+  root.userData.moves = { get state() { return { whipT, air: air?.kind ?? '', airT: air?.t ?? -1, clawT: [...clawT], finT, rooted, craneMode, lashK, spinA }; } };
   // the bite clamps the jaw shut
   ctx.events.on('chimera.pin', () => { biteT = 0.8; });
   // the salvo reaches the bus as its rockets (kind 'rocket', one per tube): the first one starts the flare

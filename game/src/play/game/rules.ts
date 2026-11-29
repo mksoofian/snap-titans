@@ -28,8 +28,8 @@ export const RULES = {
   perfectReach: 0.04,
   chimeraFireRange: 90,
   chimeraFireDamage: 18,
-  biteRange: 22,
-  biteDamage: 30,
+  /** the tusk charge reaches an Ember this close to CHIMERA's head (was biteRange; R20: there is no bite) */
+  tuskRange: 22,
   skipHold: 1,
   winHold: 3,
   /** a unit this high above its ground (hop) dodges a breach or slam */
@@ -47,6 +47,29 @@ export const HANDLING: Record<MachineId, Handling> = {
   PHOENIX: { accel: 16, brake: 20, turn: 2.2, radius: 0, reverse: 0.5, hop: 9 },
   ASPIDOCHELONE: { accel: 5, brake: 13, turn: 1.0, radius: 15, reverse: 0.4, hop: 5 },
 };
+/**
+ * R19 "quick on their feet" (cast=mil only; the teen cast keeps SPEED / HANDLING above). Vehicles reach top speed in
+ * about 0.6 s and stop in about 0.4 s (brake = speed / 0.4 on release and against the stick), turn about twice as
+ * fast, top speeds up (order on the ground: Kitsune > Phoenix > Ladon > Behemoth > Aspidochelone). The call drive still
+ * uses SPEED (its timings are R1's). Standing forms: walk at `stand` x the vehicle speed, strafe / back-step at
+ * `strafe` / `back` of it, face the sight at `standTurn` rad/s, and DASH (X / D-pad down, or Space / A with a direction
+ * held): `dash.dist` m in `dash.time` s, `dash.cd` s cooldown, no damage taken for `dash.iframe` s (it dodges a
+ * telegraphed hit). The AI uses the same tables. Ridgebacks: wave speed x `emberSpeed`.
+ */
+export const MOBILITY = {
+  speed: { KITSUNE: 36, BEHEMOTH: 14, LADON: 20, PHOENIX: 33, ASPIDOCHELONE: 13 } as Record<MachineId, number>,
+  handling: {
+    KITSUNE: { accel: 60, brake: 90, turn: 5.0, radius: 5, reverse: 0.55, hop: 8.5 },
+    BEHEMOTH: { accel: 24, brake: 35, turn: 2.4, radius: 0, reverse: 0.65, hop: 5.5 },
+    LADON: { accel: 34, brake: 50, turn: 3.2, radius: 7, reverse: 0.5, hop: 6.5 },
+    PHOENIX: { accel: 55, brake: 82, turn: 4.4, radius: 0, reverse: 0.55, hop: 9 },
+    ASPIDOCHELONE: { accel: 22, brake: 33, turn: 2.0, radius: 8, reverse: 0.45, hop: 5 },
+  } as Record<MachineId, Handling>,
+  aiTurn: 4.2,
+  stand: 0.5, strafe: 0.9, back: 0.85, standAccel: 0.25, standTurn: 7,
+  dash: { dist: 11, time: 0.24, cd: 0.9, iframe: 0.3 },
+  emberSpeed: 1.15,
+} as const;
 export const GRAVITY = 24;
 export const HOP_COOLDOWN = 1.1;
 
@@ -130,13 +153,13 @@ export const CHIMERA_ROW: readonly ChimSlot[] = [
   { id: 'mortar', label: 'STACK MORTARS', gap: 1.1, damage: 30, ammo: -1, reload: 0, on: 0, why: 'STACK MORTARS: drop shells on the ring. The blast hits everything near it, Scuttlers too' },
   { id: 'salvo', label: 'NINE-TAIL SALVO', gap: 8, damage: 14, ammo: -1, reload: 0, on: 0, why: 'NINE-TAIL SALVO: hold the box on it until it locks, then nine rockets. Long cooldown' },
   { id: 'lance', label: 'CHIN LANCE', gap: 1.4, damage: 42, ammo: -1, reload: 0, on: 0, why: 'CHIN LANCE: a precise gold beam. Double on the core and on wounds' },
-  { id: 'tusk', label: 'TUSK CHARGE', gap: 6, damage: 34, ammo: -1, reload: 0, on: 0, why: 'TUSK CHARGE: closes the distance and staggers it. Then grab it' },
+  { id: 'tusk', label: 'TUSK CHARGE', gap: 6, damage: 34, ammo: -1, reload: 0, on: 0, why: 'TUSK CHARGE: closes the distance and staggers it. Then claw it (F / X)' },
   { id: 'guard', label: 'SHELL GUARD', gap: 9, damage: 0, ammo: -1, reload: 0, on: 2.5, why: 'SHELL GUARD: the wings flare and halve damage for a moment. Use it when you cannot dodge' },
 ];
 /** chimera owner 29 Nov (R9): the hold (grapple), brace counter and the Ridgeback's attacks on CHIMERA */
 export const GRAPPLE = {
-  /** grab reach from the jaw to the body's middle (m); +counterReach in a braced counter window */
-  reach: 25, counterReach: 10,
+  /** (old grab reach, unused since R20) and the damage of the paw pin's press as it starts (R20: no bite) */
+  reach: 25, counterReach: 10, pinDamage: 30,
   /** struggle: drain per second, per good answer, per miss; buck gap (s) and answer window (s, x the wave's tells) */
   drain: 0.045, good: 0.14, bad: 0.26, buckGap0: 1.5, buckGap1: 2.3, window: 1.0,
   /** wrench: ring period (s), good presses to force the core open, seconds it then stays open, seconds each further
@@ -152,6 +175,38 @@ export const GRAPPLE = {
   braceWindow: 0.75, braceDrain: 0.55, braceFill: 0.3, braceMin: 0.25, counterS: 2.2, counterStun: 2.2,
   /** the Ridgeback's attacks hit CHIMERA this much harder than a machine (it fights CHIMERA as an equal) */
   vsChimera: 1.8, knockBack: 6,
+} as const;
+
+/**
+ * R20 (cast=mil): CHIMERA's melee, all on the melee button (F / X). There is no bite. Distances to an Ember are to its
+ * BODY SURFACE (a capsule round its long axis: half length 14 m, radius 6.6 m).
+ * - TAIL WHIP: nothing in claw range -> the beast hops and spins once (whipDur s) and the tail fan sweeps the ring: every
+ *   Ember whose body is within whipReach of the root (and in front of the beast's flank line) takes whipDamage, a
+ *   shove of whipShove m and a whipStun s stagger; Scuttlers within whipSwarm m die.
+ * - GRAPPLE LINE: the aimed Ember is beyond whip reach and within pullReach -> the line flies from the fan tip
+ *   (lineSpeed m/s), wraps it (wrapS s, pullDamage), and reels it to CHIMERA's feet (reelSpeed m/s, at most reelMax s);
+ *   it lies stunned in claw range for pullStun s. Aimed Scuttlers fly in and are crushed. Cooldown pullCd s.
+ * - CLAWS: an Ember in claw range (clawReach m from the head) -> each press is one swipe, paws alternating; the swipe
+ *   lasts the time since the last press (swipeMin..swipeMax); damage clawDamage + clawRamp per step, every
+ *   finisherEvery-th swipe a finisher (finisherDamage, finisherStun s stagger, a shove); the combo resets after
+ *   comboReset s without a swipe.
+ * - PAW PIN (the old hold, R9): keep melee held pinHold s on an Ember in claw range that is staggered, toppled, freshly
+ *   pulled or just countered: the paws pin it (wrench ring, slam, struggle, breaker strike as GRAPPLE says).
+ * - POUNCE (R19): the dash key (X / D-pad down) or Space / A: a leap of pounceDist m in pounceTime s; landing on an
+ *   Ember (head within pounceReach of its body) hits it for pounceDamage. Cooldown pounceCd s.
+ * - A perfect brace (GRAPPLE.braceWindow) gives a free instant whip, then the line on the attacker if it is beyond reach.
+ */
+export const CHIM_MELEE = {
+  whipReach: 22, whipDamage: 30, whipShove: 6, whipStun: 0.5, whipDur: 0.5, whipCd: 0.8, whipSwarm: 30,
+  pullReach: 60, pullCos: 0.94, lineSpeed: 160, wrapS: 0.18, reelSpeed: 42, reelMax: 1.8, pullStun: 3, pullCd: 3.5, pullDamage: 12,
+  clawReach: 5, clawDamage: 14, clawRamp: 2.5, finisherEvery: 5, finisherDamage: 64, finisherStun: 1.6, comboReset: 1.1,
+  swipeMin: 0.11, swipeMax: 0.3, clawStop: 2, finisherStop: 6,
+  pinHold: 0.35,
+  pounceDist: 16, pounceTime: 0.42, pounceCd: 2.2, pounceDamage: 22, pounceReach: 10,
+  /** CHIMERA's walk (R19): x this on its walk speeds and turn rate; speed / turn easing rates (1/s) */
+  walkK: 1.6, turnK: 1.6, ease: 6, turnEase: 9,
+  /** Ember body capsule (surface distances) */
+  bodyHalf: 14, bodyR: 6.6,
 } as const;
 
 /**
@@ -173,6 +228,10 @@ export const KID = {
   openBonus: 1.6,
   /** CHIMERA's hits on the core x this */
   chimera: 2.4,
+  /** round 5 integrator: the Grand Titan's hits on the core x this as well (its fights lasted 10-30 s; aim 40-60 s) */
+  titanCore: 0.8,
+  /** round 5 integrator: the Grand Titan stays into the next wave until it has fought this long (s) */
+  titanStay: 20,
   /** seconds a downed machine lies before it gets back up, and the health it gets back */
   reviveS: 5, reviveHp: 60,
   /** the Ridgeback's hits on the squad and on CHIMERA x this (it already uses the wave's damage tune) */

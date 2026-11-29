@@ -28,7 +28,7 @@ import { loadWhole, TEEN_SPOTS, WHOLE_SPOTS, type WholeModel } from './whole';
 import { FORMS, POSES, ZERO, samplePose, seatsOf, type Pose, type Role, type SeatRt } from './forms';
 import { buildStandKit } from './standkit';
 import { TEEN, teenVehicleUrl } from '../cast';
-import { loadTeenRobot, TEEN_FAR, TEEN_MID, type TeenIn, type TeenRobot } from './teenrobot';
+import { gaitOf, loadTeenRobot, TEEN_FAR, TEEN_MID, type TeenIn, type TeenRobot } from './teenrobot';
 import { EYE_COLOR, MACHINE_COLOR, styleModel, type Styled } from './teenstyle';
 
 const DEG = Math.PI / 180;
@@ -109,7 +109,8 @@ const T_REAR = 0.42, T_LEGS = 0.56, T_ARMS = 0.68, T_HEAD = 0.8;
  *  dark underside to the chase camera), the wipe starts earlier (TW0 .. TW1) and the scale to the folded robot's height
  *  happens only while the wipe runs (hidden in the seam's glow), never during the rear */
 const REAR_K = 0.62, TW0 = 0.22, TW1 = 0.5;
-const FORM_DUR = 1.0;
+/** round 5 (R19): the teen change is quicker (0.8 s); cast=mil keeps 1.0 s */
+const FORM_DUR = TEEN ? 0.8 : 1.0;
 const ZV = new THREE.Vector3();
 
 export function createMachines(ctx: PlayCtx): MachinesLike {
@@ -675,6 +676,27 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
     standing: (id) => life[id].form.want === 1,
     formBusy: (id) => { const F = life[id].form; return F.s !== F.want ? Math.abs(F.want - F.s) * FORM_DUR : 0; },
     formAnim(id, wp, wa, kind, u, twist) { const F = life[id].form; F.wp = wp; F.wa = wa; F.kind = kind; F.u = u; F.twist = twist; },
+    // round 5 (R19, robot fighting): the move tracks, lean and bank ride on the teen robot's inputs (teenChange copies
+    // the rest each frame and leaves these alone)
+    robotAnim(id, o) { const I = life[id].teenIn; I.track = o.track; I.trackW = o.trackW; I.keepWalk = o.keepWalk; I.lean = o.lean; I.bank = o.bank; },
+    robotGait(id, speed) { const R = life[id]?.teen; return R ? gaitOf(R.legLen, speed).w : 0; },
+    cockpit(id, pos, dir) {
+      const L = life[id], R = L?.teen;
+      if (!R || !L.teenOn) return false;
+      // round 5 integrator: measured with the head at full size (cockpitHide shrinks it while the camera sits in it)
+      const hh = R.bones.helm, hs = hh ? hh.scale.x : 1;
+      if (hh && hs !== 1) { hh.scale.setScalar(1); hh.updateWorldMatrix(true, false); }
+      R.point('head', pos);
+      if (hh && hs !== 1) hh.scale.setScalar(hs);
+      const hb = R.bones.helm ?? R.bones.torso;
+      if (hb) hb.getWorldQuaternion(tq); else L.chassis.getWorldQuaternion(tq);
+      dir.set(0, 0, 1).applyQuaternion(tq).normalize();
+      return true;
+    },
+    cockpitHide(id, hidden) {
+      const hh = life[id]?.teen?.bones.helm;
+      if (hh) hh.scale.setScalar(hidden ? 0.001 : 1);
+    },
     reset() {
       api.returnAll();
       for (const id of UNIT_ORDER) {

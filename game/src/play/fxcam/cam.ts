@@ -16,6 +16,7 @@ import { noise1 } from '../../core/rng';
 import type { EmberLike, LevelSolid, MachineId, PlayCtx, Site } from '../types';
 import { TITAN_FACE } from '../game/titan';
 import { TEEN } from '../cast';
+import { FP, FpView } from './fpview';
 
 type Mode = 'chase' | 'call' | 'build' | 'strike' | 'breach' | 'win' | 'cut';
 /** round 2 (R6): over-the-shoulder chase per machine. back / up: orbit distance and lift (m); side: shoulder offset to
@@ -94,9 +95,12 @@ export class PlayCam {
   // scratch
   private wPos = new THREE.Vector3(); private wLook = new THREE.Vector3(); private v1 = new THREE.Vector3(); private v2 = new THREE.Vector3(); private v3 = new THREE.Vector3();
   private e = new THREE.Euler(); private q = new THREE.Quaternion();
+  // round 5 integrator (TEEN): the first-person view option (fpview.ts), blended over the chase pose
+  private fpv: FpView; private fpP = new THREE.Vector3(); private fpL = new THREE.Vector3();
 
   constructor(private ctx: PlayCtx) {
     this.wide = ctx.flags.get('cam') === 'wide';
+    this.fpv = new FpView(ctx);
   }
 
   /** the first 'wide' framing: fixed three-quarter for the call and the build (R3 h) */
@@ -374,6 +378,8 @@ export class PlayCam {
     const em = this.ember(dt);
     let fov = 52;
     const P = this.wPos, Lk = this.wLook;
+    this.fpv.input();
+    if (this.mode !== 'chase') this.fpv.off();
     switch (this.mode) {
       case 'chase': {
         fov = this.chasePose(dt, P, Lk);
@@ -384,6 +390,11 @@ export class PlayCam {
           const w = smooth(this.holdK);
           P.lerp(this.hPos, w); Lk.lerp(this.hLook, w); fov += (50 - fov) * w;
           this.outOfBeasts(P); this.outOfSolids(P);
+        }
+        // round 5 integrator (TEEN): first person for a standing robot, CHIMERA and the Grand Titan (vehicles: chase)
+        if (this.target) {
+          const ff = this.fpv.pose(this.kind, this.target, this.camYaw, this.camPitch, dt, this.fpP, this.fpL, this.standK);
+          if (FP.k > 0) { const w = smooth(FP.k); P.lerp(this.fpP, w); Lk.lerp(this.fpL, w); fov += (ff - fov) * w; }
         }
         break;
       }
@@ -460,10 +471,11 @@ export class PlayCam {
     cam.position.copy(P);
     cam.up.set(0, 1, 0);
     cam.lookAt(Lk);
-    const tr = this.trauma * this.trauma;
+    // round 5 integrator (TEEN first person): half the shake, and no roll unless the hit is big (the horizon stays level)
+    const fpk = FP.k, tr = this.trauma * this.trauma * (1 - 0.5 * fpk), roll = fpk > 0 && this.trauma < 0.6 ? 1 - fpk : 1;
     if (tr > 0) {
       const t = this.shakeClock * 22, a = THREE.MathUtils.degToRad(2.4) * tr;
-      this.e.set(noise1(t, 101) * a, noise1(t, 202) * a, noise1(t * 0.8, 303) * a * 1.3, 'YXZ');
+      this.e.set(noise1(t, 101) * a, noise1(t, 202) * a, noise1(t * 0.8, 303) * a * 1.3 * roll, 'YXZ');
       cam.quaternion.multiply(this.q.setFromEuler(this.e));
       this.v2.set(noise1(t, 404), noise1(t, 505), 0).multiplyScalar(0.6 * tr).applyQuaternion(cam.quaternion);
       cam.position.add(this.v2);
@@ -481,7 +493,9 @@ export class PlayCam {
     const tp = T.position;
     const wrapA = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
     // pivot: eased follow of the machine (the orbit itself turns at once with the mouse / stick)
-    if (this.snap) this.pivot.copy(tp); else this.pivot.lerp(tp, 1 - Math.exp(-dt * 12));
+    // R19 (cast=mil): the machines are quicker: the pivot follows tighter (lag ~ speed / 18 m) so the camera never hides
+    // where you are going
+    if (this.snap) this.pivot.copy(tp); else this.pivot.lerp(tp, 1 - Math.exp(-dt * (TEEN ? 12 : 18)));
     const mech = this.kind !== 'CHIMERA' && this.kind !== 'TITAN';
     const U = mech ? ctx.machines.units[this.kind as MachineId] : null;
     const spd = U ? Math.abs(U.speed) : 0, sk = Math.min(1, spd / 26);
@@ -509,8 +523,8 @@ export class PlayCam {
         this.camYaw += wrapA(Math.atan2(dx, dz) - this.camYaw) * k;
         this.camPitch += (Math.max(PITCH_MIN, Math.min(PITCH_MAX, Math.atan2(dy, Math.hypot(dx, dz)))) - this.camPitch) * k;
         this.idleLook = 0;
-      } else if (this.idleLook > RECENTRE_AFTER && spd > 2) {
-        const k = 1 - Math.exp(-dt * 1.4 * Math.min(1, spd / 10));
+      } else if (this.idleLook > RECENTRE_AFTER && spd > 2 && FP.k <= 0) { // (never in first person: the view is yours)
+        const k = 1 - Math.exp(-dt * (TEEN ? 1.4 : 2.2) * Math.min(1, spd / 10));
         this.camYaw += wrapA(T.rotation.y - this.camYaw) * k;
         this.camPitch += (S.pitch - this.camPitch) * k;
       }

@@ -13,13 +13,17 @@
 import * as THREE from 'three';
 import { UNIT_ORDER, type MachineId, type PlayCtx } from '../types';
 import { INFO } from '../game/info';
+import { CF_INFO } from '../game/chimerafight';
+import { RF_HUD } from '../game/robotfight';
+import { createTitanHud } from './titanhud';
+import { FP, toggleFp } from '../fxcam/fpview';
 
 const NAME: Record<MachineId, string> = { KITSUNE: 'KITSUNE', BEHEMOTH: 'BEHEMOTH', LADON: 'LADON', PHOENIX: 'PHOENIX', ASPIDOCHELONE: 'ASPIDO' };
 export const KID_COL: Record<string, string> = { KITSUNE: '#4f86ff', BEHEMOTH: '#ff4561', LADON: '#2fd08f', PHOENIX: '#ffc928', ASPIDOCHELONE: '#a77bff', CHIMERA: '#36d6ff' };
 
 /** what each action's button shows on keys + mouse and on a pad */
-const KEY: Record<string, string> = { fire: 'CLICK', special: 'R-CLICK', form: 'V', switch: 'Q / E', call: 'ENTER', brace: 'SHIFT', move: 'W A S D', hop: 'SPACE', grab: 'F' };
-const PAD: Record<string, string> = { fire: 'RT', special: 'LT', form: 'L3', switch: 'LB / RB', call: 'Y', brace: 'B', move: 'L-STICK', hop: 'A', grab: 'X' };
+const KEY: Record<string, string> = { fire: 'CLICK', special: 'R-CLICK', form: 'V', switch: 'Q / E', call: 'ENTER', brace: 'SHIFT', move: 'W A S D', hop: 'SPACE', grab: 'F', next: 'E', view: 'C' };
+const PAD: Record<string, string> = { fire: 'RT', special: 'LT', form: 'L3', switch: 'LB / RB', call: 'Y', brace: 'B', move: 'L-STICK', hop: 'A', grab: 'X', next: 'RB', view: 'VIEW' };
 const PAD_CLS: Record<string, string> = { call: 'py', brace: 'pb', hop: 'pa', grab: 'px' };
 
 const I = (d: string): string => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
@@ -37,6 +41,18 @@ export const ICON: Record<string, string> = {
   titan: I('M12 1l3 4h4v4l3 3-3 3v4h-4l-3 4-3-4H5v-4l-3-3 3-3V5h4z'),
   // round 4: the beast (a fox-headed four-legged machine) for the ladder's middle step
   beast: I('M20.5 3l1.5 4-2 2.5 1 2.5-2.5.5-1.5-1.5-2 1.5v2.5l1.5 6.5h-2.5l-1.5-5h-5l-1.5 5H5l1-6.5-2.5-2L2 10l2.5-.5L7 8h7.5l2-2.5L18 3l1 2z'),
+  // round 5 (R20, CHIMERA): the tail whip, the grab hook on its line, claw slashes, the wing-pod blast
+  cwhip: I('M3 20c2-6 6-9 11-9 3 0 5 1 6 3l-2 1c-1-1.4-2.4-2-4-2-4 0-7 2.4-9 7.6zM18 4l3 1.5-1.2 2.6L17 7z'),
+  cgrab: I('M11 1h2v9.2a5 5 0 1 1-6.9 6.1l1.9-.7A3 3 0 1 0 11 13.5zM15 4l5-2v3l-5 2z'),
+  cclaw: I('M5 2l3 1-1 10 7-11 3 1.2-8 14 9-9 2.2 2L9 22l-3.6-1.4z'),
+  cblast: I('M2 8h11l3-3h2v14h-2l-3-3H2zm18 1h3v2h-3zm0 4h3v2h-3z'),
+  cdash: I('M14 2L4 13h6l-2 9 12-12h-6.5L16 2zM1 9h4v2H1zm0 4h3v2H1z'),
+  // round 5 (R19): a fist (PUNCH) and speed lines (DASH / BOOST)
+  fist: I('M7 5.5a2 2 0 0 1 4 0V4a2 2 0 0 1 4 0v1.2a2 2 0 0 1 4 .3V13c0 4.6-3 8-7.5 8S5 18 5 14v-3.6a2 2 0 0 1 2-1.9zM3 9.5h2v4H3z'),
+  dash: I('M13 3l9 9-9 9v-5.5H9v-7h4zM1 8.5h6v2H1zm1 4h5v2H2zm-1 4h6v2H1z'),
+  // round 5 integrator: JUMP (the start sheet) and the first-person view toggle (an eye)
+  jump: I('M12 2l7 8h-4.5v5h-5v-5H5zM5 18h14v3H5z'),
+  eye: I('M12 5c5 0 9 4.2 10.5 7-1.5 2.8-5.5 7-10.5 7S3 14.8 1.5 12C3 9.2 7 5 12 5zm0 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm0 2.2a1.8 1.8 0 1 1 0 3.6 1.8 1.8 0 0 1 0-3.6z'),
 };
 
 export const KID_CSS = `
@@ -86,6 +102,8 @@ export const KID_CSS = `
 #hud .k-b.dim .k-ic { color:#8a8fa8; }
 #hud .k-b.on { transform:translateY(.2em); box-shadow:0 .1em 0 rgba(27,32,64,.35); background:#fff6cf; }
 #hud .k-b.ready { animation:kpop .35s ease-out; }
+#hud .k-b.cpulse { background:var(--sun); animation:kpulse .22s ease-in-out infinite alternate; } /* round 5: CHIMERA's CLAW! while it is held */
+#hud .k-b.sm { width:4.6em; height:4.2em; font-size:.85em; align-self:flex-end; }
 #hud .k-k { display:inline-block; font-size:.72em; line-height:1.2; padding:.08em .45em; border-radius:.5em; background:var(--ink); color:#fff; white-space:nowrap; }
 #hud .k-k.pad { border-radius:1em; min-width:1.6em; text-align:center; }
 #hud .k-k.py { background:#e8b400; color:var(--ink); } #hud .k-k.pb { background:#e8394f; } #hud .k-k.pa { background:#2fb35a; } #hud .k-k.px { background:#2a7bff; }
@@ -154,6 +172,56 @@ export const KID_CSS = `
 #hud.kid .kctl .k-ic { font-size:1.4em; color:#2a7bff; }
 #hud.kid .kctl .k-k { font-size:.75em; }
 #hud.kid .go { animation:kpulse .6s ease-in-out infinite alternate; color:#1b2040; display:inline-block; margin-top:1em; padding:.3em 1.2em; background:#ffd23f; border:.18em solid #1b2040; border-radius:1em; letter-spacing:.06em; }
+/* ---- round 5 integrator: a lighter HUD (at most about 22 % of the screen height at 960x540, less at 1080p). The kid
+   HUD's size grows slower than the screen (5 px + 1.65 % of the height), ONE top bar (me | goal + ladder | monster),
+   ONE bottom row (TEAM UP / GRAND TITAN! / FINISHER call, 3-4 big buttons, the rest small), no centre cards. */
+#hud.kid { font-size:min(1.46vw, calc(5px + 1.65vh)); }
+#hud .k-me { left:.6em; top:.4em; gap:.45em; padding:.2em .7em .2em .2em; }
+#hud .k-chip { width:2.2em; height:2.2em; }
+#hud .k-chip svg { width:1.45em; height:1.45em; }
+#hud .k-me .k-nr { display:flex; align-items:center; gap:.5em; }
+#hud .k-nm { font-size:1em; }
+#hud .k-hp { width:10em; height:.85em; margin-top:.2em; }
+#hud .k-team { margin-top:0; gap:.3em; }
+#hud .k-dot { width:.95em; height:.95em; }
+#hud .k-top { position:absolute; left:50%; top:.4em; transform:translateX(-50%); display:flex; align-items:center; gap:.45em; }
+#hud .k-top .k-goal { position:static; transform:none; font-size:1.3em; padding:.22em .8em; }
+#hud .k-top .k-goal.alert { animation:kpulse .45s ease-in-out infinite alternate; }
+#hud .k-mon { right:.6em; top:.4em; padding:.22em .6em .32em; min-width:11.5em; }
+#hud .k-mon .k-mh { font-size:1em; }
+#hud .k-mbar { height:.85em; margin-top:.2em; }
+#hud .k-now { display:none !important; }
+#hud .k-mon.open { background:#ffe3e8; animation:kpulse .45s ease-in-out infinite alternate; }
+#hud .k-mon .k-open { display:none; color:var(--hot); }
+#hud .k-mon.open .k-open { display:inline; }
+#hud .k-mon.open .k-mn { display:none; }
+#hud .k-lad { padding:.2em .45em; gap:.25em; }
+#hud .k-st { min-width:0; padding:.1em .3em; font-size:.75em; }
+#hud .k-st .k-si { font-size:1.45em; }
+#hud .k-st b { display:none; }
+#hud .k-st.cur b { display:block; font-size:.7em; }
+#hud .k-st.cur { font-size:.8em; }
+#hud .k-sl { display:none; }
+#hud .k-sb { width:2.6em; height:.6em; }
+#hud .k-seg.live .k-sb { width:4.6em; height:.85em; }
+#hud .k-seg.g2 .k-sb i { background:linear-gradient(90deg,#ff3b5c,#ffb800); }
+#hud .k-bottom { bottom:.4em; flex-direction:row; align-items:flex-end; gap:.5em; }
+#hud .k-btns { gap:.45em; align-items:flex-end; }
+#hud .k-b { width:5.2em; height:4em; }
+#hud .k-b .k-ic { font-size:1.6em; }
+#hud .k-b .k-w { font-size:.85em; }
+#hud .k-b.sm { width:3.9em; height:2.9em; font-size:.8em; }
+#hud .k-b.sm .k-w { font-size:.72em; }
+#hud .k-b.sm .k-ic { font-size:1.35em; }
+#hud .k-up { font-size:1.35em; padding:.3em .8em; height:3.2em; align-self:flex-end; }
+#hud .k-pow, #hud .k-big { display:none !important; }
+#hud .k-tip { top:3.9em; font-size:1.1em; padding:.3em .9em; }
+#hud .k-view { position:absolute; right:.6em; bottom:.4em; display:flex; align-items:center; gap:.3em; padding:.25em .5em; font-size:.85em; pointer-events:auto; cursor:pointer; }
+#hud .k-view .k-ic { font-size:1.5em; color:#8a8fa8; }
+#hud .k-view.on { background:#d9f4ff; }
+#hud .k-view.on .k-ic { color:#2a7bff; }
+#hud .k-view.na { opacity:.55; }
+#hud .k-view .k-k { font-size:.75em; }
 `;
 
 export interface KidHud {
@@ -172,8 +240,9 @@ export function glyph(action: string, pad: boolean): string {
 /** the TEEN start / pause sheet: what each button does, both layouts */
 export function kidControls(): string {
   const rows: [string, string, string][] = [
-    ['move', 'Drive', 'move'], ['fire', 'Shoot', 'fire'], ['special', 'Super move', 'special'],
-    ['stand', 'Stand up / drive', 'form'], ['switch', 'Switch robot', 'switch'], ['star', 'Team up!', 'call'],
+    ['move', 'Move', 'move'], ['fist', 'PUNCH / shoot', 'fire'], ['special', 'POWER', 'special'], ['dash', 'DASH / boost', 'grab'],
+    ['jump', 'JUMP / fly', 'hop'], ['brace', 'GUARD / blast', 'brace'], ['stand', 'Stand up / drive', 'form'], ['switch', 'Switch robot / weapon', 'switch'],
+    ['star', 'Team up!', 'call'], ['eye', 'First-person view', 'view'],
   ];
   return `<div class="kctl">${rows.map(([ic, w, a]) => `<span class="k-ic">${ICON[ic]}</span><span>${w}</span>${glyph(a, false)}${glyph(a, true)}`).join('')}</div>`;
 }
@@ -185,13 +254,14 @@ export function createKidHud(ctx: PlayCtx, root: HTMLElement): KidHud {
   <div class="k-mk"><div class="k-ar"><svg viewBox="0 0 24 24"><path d="M12 22 3 10h5V2h8v8h5z"/></svg></div></div>
   <div class="k-edge"><svg viewBox="0 0 24 24"><path d="M12 2l9 18-9-5-9 5z"/></svg></div>
   <div class="k-pops"></div>
-  <div class="k-me kp"><div class="k-chip">${ICON.robot}</div><div><div class="k-nm"></div><div class="k-hp"><i></i></div><div class="k-team"></div></div></div>
-  <div class="k-goal kp"><span class="k-gt"></span><span class="k-gk"></span></div>
-  <div class="k-mon kp"><div class="k-mh">${ICON.monster}<span class="k-mn">RIDGEBACK</span><span class="k-cnt"></span></div><div class="k-mbar"><i></i></div><div class="k-now">HIT IT NOW!</div></div>
+  <div class="k-me kp"><div class="k-chip">${ICON.robot}</div><div><div class="k-nr"><div class="k-nm"></div><div class="k-team"></div></div><div class="k-hp"><i></i></div></div></div>
+  <div class="k-top"><div class="k-goal kp"><span class="k-gt"></span><span class="k-gk"></span></div><div class="k-lad kp"><div class="k-st s0"><span class="k-si">${ICON.robot}</span><b>ROBOTS</b></div><div class="k-seg g0"><div class="k-sl">TEAM POWER</div><div class="k-sb"><i></i></div></div><div class="k-st s1"><span class="k-si">${ICON.beast}</span><b>CHIMERA</b></div><div class="k-seg g1"><div class="k-sl">TITAN POWER</div><div class="k-sb"><i></i></div></div><div class="k-st s2"><span class="k-si">${ICON.titan}</span><b>GRAND TITAN</b></div><div class="k-seg g2"><div class="k-sl">FINISHER</div><div class="k-sb"><i></i></div></div></div></div>
+  <div class="k-mon kp"><div class="k-mh">${ICON.monster}<span class="k-mn">RIDGEBACK</span><span class="k-open">HIT IT NOW!</span><span class="k-cnt"></span></div><div class="k-mbar"><i></i></div><div class="k-now">HIT IT NOW!</div></div>
+  <div class="k-view kp"><span class="k-ic">${ICON.eye}</span><span class="k-vk"></span></div>
   <div class="k-down kp"><div class="k-ring"></div><div>Getting back up!</div></div>
   <div class="k-tip kp"><span class="k-ic"></span><span class="k-tt"></span><span class="k-tk"></span></div>
   <div class="k-big kp"><div class="k-bt">${ICON.titan}<span>GRAND TITAN!</span></div><div class="k-bp">press <span class="k-bk"></span></div></div>
-  <div class="k-bottom"><div class="k-lad kp"><div class="k-st s0"><span class="k-si">${ICON.robot}</span><b>ROBOTS</b></div><div class="k-seg g0"><div class="k-sl">TEAM POWER</div><div class="k-sb"><i></i></div></div><div class="k-st s1"><span class="k-si">${ICON.beast}</span><b>CHIMERA</b></div><div class="k-seg g1"><div class="k-sl">TITAN POWER</div><div class="k-sb"><i></i></div></div><div class="k-st s2"><span class="k-si">${ICON.titan}</span><b>GRAND TITAN</b></div></div>
+  <div class="k-bottom">
     <div class="k-pow kp"><span class="k-pi">${ICON.star}</span><span class="k-pl">TEAM POWER</span><div class="k-pbar"><i></i></div></div>
     <div class="k-up kp"><span class="k-ui">${ICON.star}</span><span class="k-ut">TEAM UP!</span><span class="k-uk"></span></div><div class="k-btns"></div></div>`;
   root.appendChild(ui);
@@ -202,14 +272,17 @@ export function createKidHud(ctx: PlayCtx, root: HTMLElement): KidHud {
     down: q('.k-down'), ring: q('.k-ring'), tip: q('.k-tip'), tic: q('.k-tip .k-ic'), tt: q('.k-tt'), tk: q('.k-tk'),
     mk: q('.k-mk'), edge: q('.k-edge'), pow: q('.k-pow'), pbi: q('.k-pbar i'), up: q('.k-up'), uk: q('.k-uk'), btns: q('.k-btns'), bottom: q('.k-bottom'),
     pl: q('.k-pl'), pi: q('.k-pi'), ut: q('.k-ut'), ui: q('.k-ui'),
-    lad: q('.k-lad'), big: q('.k-big'), bk: q('.k-bk'),
+    lad: q('.k-lad'), big: q('.k-big'), bk: q('.k-bk'), view: q('.k-view'), vk: q('.k-vk'),
   };
-  const steps = [q('.k-st.s0'), q('.k-st.s1'), q('.k-st.s2')], segs = [q('.k-seg.g0'), q('.k-seg.g1')], segI = [q('.k-seg.g0 i'), q('.k-seg.g1 i')];
+  const thud = createTitanHud(el.bottom); // R21: the Grand Titan's weapon badge and two button rows (ui/titanhud.ts)
+  const steps = [q('.k-st.s0'), q('.k-st.s1'), q('.k-st.s2')], segs = [q('.k-seg.g0'), q('.k-seg.g1'), q('.k-seg.g2')], segI = [q('.k-seg.g0 i'), q('.k-seg.g1 i'), q('.k-seg.g2 i')];
+  // round 5 integrator: the eye button (first-person view), clickable
+  el.view.addEventListener('click', (ev) => { ev.stopPropagation(); toggleFp(); });
   const STEP_COL = [KID_COL.KITSUNE, KID_COL.CHIMERA, '#ff9f1c'];
   steps.forEach((e, i) => e.style.setProperty('--c', STEP_COL[i]));
   let ladStep = -1;
   const dots = UNIT_ORDER.map(() => { const d = document.createElement('span'); d.className = 'k-dot'; el.team.appendChild(d); return d; });
-  const btns = Array.from({ length: 4 }, () => {
+  const btns = Array.from({ length: 6 }, () => { // round 5 (R19): 4 big + up to 2 small (DRIVE / STAND UP, SWITCH)
     const b = document.createElement('div'); b.className = 'k-b kp';
     b.innerHTML = '<div class="k-f"></div><span class="k-k"></span><span class="k-ic"></span><span class="k-w"></span>';
     el.btns.appendChild(b);
@@ -229,7 +302,7 @@ export function createKidHud(ctx: PlayCtx, root: HTMLElement): KidHud {
   const show = (e: HTMLElement, on: boolean, disp = 'block'): void => sty(e, 'display', on ? disp : 'none');
   const pct = (x: number): string => `${(Math.max(0, Math.min(1, x)) * 100).toFixed(1)}%`;
   const v = new THREE.Vector3();
-  let pad = false, tipT = 0, tipMax = 1;
+  let pad = false, tipT = 0, tipMax = 1, loadShown = false;
 
   function button(i: number, icon: string, word: string, action: string, fill: number, on: boolean, dim = false, color = ''): void {
     const B = btns[i];
@@ -246,6 +319,7 @@ export function createKidHud(ctx: PlayCtx, root: HTMLElement): KidHud {
     cls(B.b, 'on', on);
     sty(B.f, 'height', fill < 0.999 && !dim ? pct(1 - fill) : '0%');
     B.b.style.setProperty('--c', color || 'var(--ink)');
+    cls(B.b, 'sm', i >= 4); // round 5: the fifth and sixth buttons are small
   }
   function project(x: number, y: number, z: number): boolean {
     v.set(x, y, z).project(ctx.camera);
@@ -310,6 +384,12 @@ export function createKidHud(ctx: PlayCtx, root: HTMLElement): KidHud {
     update(dt) {
       const s = ctx.game.state, ph = s.phase, units = ctx.machines.units;
       pad = ctx.controls?.device === 'pad';
+      // round 5 integrator: the start card waits for the models ("Loading..." instead of "Press ENTER")
+      if (INFO.kidLoading !== loadShown) {
+        loadShown = INFO.kidLoading;
+        const go = root.querySelector('.start .go') as HTMLElement | null;
+        if (go) go.textContent = loadShown ? 'Loading...' : 'Press ENTER or A to play!';
+      }
       const W = root.clientWidth, H = root.clientHeight;
       const playing = ph !== 'start' && !INFO.cut.on;
       if (INFO.cut.on) tipT = 0; // round 4: a tip never waits through a cutscene and pops up after it
@@ -384,41 +464,72 @@ export function createKidHud(ctx: PlayCtx, root: HTMLElement): KidHud {
       const f0 = step >= 1 ? 1 : INFO.noChimera ? 0 : s.link, f1 = step >= 2 ? 1 : T.meter;
       sty(segI[0], 'width', pct(f0)); sty(segI[1], 'width', pct(f1));
       cls(segs[0], 'live', step === 0); cls(segs[1], 'live', step === 1);
+      // round 5 integrator: the giant's FINISHER meter is the ladder's last bar (was a separate bar over the buttons)
+      show(segs[2], step === 2, 'flex'); cls(segs[2], 'live', step === 2); cls(segs[2], 'full', step === 2 && T.finReady);
+      if (step === 2) sty(segI[2], 'width', pct(T.finReady ? 1 : T.fin));
       cls(segs[0], 'full', step === 0 && f0 >= 1 && !INFO.noChimera); cls(segs[1], 'full', step === 1 && f1 >= 1);
       // full TITAN POWER: one huge pulsing call in the middle of the screen (the same button as TEAM UP)
-      const bigOn = titanMeter && T.meter >= 1;
-      show(el.big, bigOn, 'flex');
-      if (bigOn) html(el.bk, glyph('call', pad));
+      // round 5 integrator: no centre card over the fight: GRAND TITAN! is the big pulsing call in the bottom row
+      show(el.big, false);
       show(el.pow, hasMeter && !full, 'flex');
       sty(el.pbi, 'width', pct(meter));
       txt(el.pl, vehicles ? 'TEAM POWER' : titanMeter ? 'TITAN POWER' : 'FINISHER');
       html(el.pi, vehicles ? ICON.star : ICON.titan);
-      show(el.up, (vehicles || finMeter) && full, 'flex');
+      show(el.up, (vehicles || finMeter || titanMeter) && full, 'flex');
       if (full) { html(el.uk, glyph('call', pad)); txt(el.ut, vehicles ? 'TEAM UP!' : titanMeter ? 'GRAND TITAN!' : 'FINISHER!'); html(el.ui, vehicles ? ICON.star : ICON.titan); }
       let n = 0;
       if (vehicles) {
         const F = INFO.forms[s.active], st = !!F && F.k > 0.5;
         const fire = ctx.controls ? ctx.controls.down('fire') : false;
         const col = KID_COL[s.active];
+        if (st && RF_HUD.on) {
+          // round 5 (R19): the robot fights hand to hand: PUNCH (FIRE slot), POWER, BLAST or GUARD, DASH; DRIVE and SWITCH small
+          const R = RF_HUD, dn = me.disabled;
+          button(n++, 'fist', R.punch, 'fire', 1, R.punchOn && !dn, dn, col);
+          button(n++, 'special', R.power, 'special', R.powerFill, R.powerOn, dn, col);
+          if (R.hasThird) button(n++, R.third === 'GUARD' ? 'brace' : 'fire', R.third, 'brace', R.thirdFill, R.thirdOn, dn, col);
+          button(n++, 'dash', R.dash, 'grab', R.dashFill, R.dashOn, dn, col); // round 5 integrator: DASH is F / X
+          n = 4;
+          button(n++, 'drive', 'DRIVE', 'form', 1, false, dn, col);
+          button(n++, 'switch', 'SWITCH', 'switch', 1, false, false, col);
+          if (!R.hasThird) show(btns[3].b, false);
+        } else if (RF_HUD.trick) {
+          // round 5 (R19): vehicles: FIRE, POWER, BOOST (with the machine's trick), STAND UP; SWITCH small
+          button(n++, 'fire', 'FIRE', 'fire', 1, fire && !me.disabled, me.disabled, col);
+          button(n++, 'special', 'POWER', 'special', me.specialMax > 0 ? 1 - me.specialCd / me.specialMax : 1, false, me.disabled, col);
+          button(n++, 'dash', 'BOOST', 'grab', RF_HUD.boostFill, RF_HUD.boostOn, me.disabled, col);
+          button(n++, 'stand', 'STAND UP', 'form', 1, false, me.disabled, col);
+          button(n++, 'switch', 'SWITCH', 'switch', 1, false, false, col);
+        } else {
         button(n++, 'fire', 'FIRE', 'fire', 1, fire && !me.disabled, me.disabled, col);
         const pw = st ? (F.melee >= 0 ? 0 : 1 - F.cd / 4) : me.specialMax > 0 ? 1 - me.specialCd / me.specialMax : 1;
         button(n++, 'special', st ? 'PUNCH' : 'POWER', 'special', pw, st && F.melee >= 0, me.disabled, col);
         button(n++, st ? 'drive' : 'stand', st ? 'DRIVE' : 'STAND UP', 'form', 1, false, me.disabled, col);
         button(n++, 'switch', 'SWITCH', 'switch', 1, false, false, col);
+        }
       } else if (chim && T.on) {
-        // round 3: the GRAND TITAN's four big buttons
-        const col = '#ff9f1c', fire = ctx.controls ? ctx.controls.down('fire') : false, act = T.act;
-        button(n++, 'fire', 'FIRE', 'fire', 1, fire || act === 'ranged', false, col);
-        button(n++, 'special', 'PUNCH', 'special', act === 'punch' || act === 'bash' || act === 'finisher' || act === 'slash' ? 0.35 : 1, act === 'punch' || act === 'bash', false, col);
-        button(n++, 'star', 'POWER', 'grab', 1 - T.power / Math.max(0.1, T.powerMax), act === 'slash', false, col);
-        button(n++, 'brace', 'GUARD', 'brace', 1, T.guard, false, col);
+        // R21: the GRAND TITAN's weapon badge and buttons are drawn by ui/titanhud.ts (thud, below)
       } else if (chim) {
-        const col = KID_COL.CHIMERA, fire = ctx.controls ? ctx.controls.down('fire') : false;
-        button(n++, 'fire', 'FIRE', 'fire', 1, fire, false, col);
-        button(n++, 'special', 'POWER', 'special', 1 - INFO.kidPower / INFO.kidPowerMax, ctx.chimera.charging, false, col);
+        // round 5 (R20): WHIP (GRAB when the monster under the sight is out of reach, CLAW! pulsing while it is held),
+        // POWER (pounce), GUARD, BLAST (wing pods), DASH: all five big
+        const col = KID_COL.CHIMERA, C = CF_INFO, cc = ctx.controls, main = !!cc && cc.down('fire');
+        const mw = C.main === 'claw' ? ['cclaw', 'CLAW!'] : C.main === 'grab' ? ['cgrab', 'GRAB'] : ['cwhip', 'WHIP'];
+        button(n++, mw[0], mw[1], 'fire', C.main === 'busy' ? 0.4 : 1, main, false, col);
+        cls(btns[n - 1].b, 'cpulse', C.main === 'claw');
+        button(n++, 'special', 'POWER', 'special', C.powerFill, C.pounceOn, false, col);
         button(n++, 'brace', 'GUARD', 'brace', INFO.kidGuardOn > 0 ? 1 : 1 - INFO.kidGuardCd / INFO.kidGuardMax, INFO.kidGuardOn > 0, false, col);
+        button(n++, 'cblast', 'BLAST', 'next', 1, C.blastOn, false, col);
+        button(n++, 'cdash', 'DASH', 'grab', C.dashFill, false, false, col);
+        // round 5 integrator: WHIP, POWER, GUARD big; BLAST and DASH small (a lighter bottom row)
+        for (let i = 0; i < n; i++) cls(btns[i].b, 'sm', i >= 3);
       }
+      if (!(chim && !INFO.titan.on)) for (const B of btns) cls(B.b, 'cpulse', false);
       for (let i = n; i < btns.length; i++) show(btns[i].b, false);
+      thud.update(chim && T.on && !lost, pad); // R21
+      // ---- round 5 integrator: the eye button (first-person view on / off; C or the pad's View button)
+      show(el.view, (vehicles || chim) && !lost, 'flex');
+      cls(el.view, 'on', FP.want); cls(el.view, 'na', FP.want && FP.k <= 0);
+      html(el.vk, glyph('view', pad));
       // ---- my robot is down: it gets back up by itself
       const down = vehicles && me.disabled;
       show(el.down, down, 'flex');
@@ -441,7 +552,7 @@ export function createKidHud(ctx: PlayCtx, root: HTMLElement): KidHud {
     },
     tip(text, action, seconds) {
       txt(el.tt, text);
-      const icon = action === 'call' ? 'star' : action === 'form' ? 'stand' : ICON[action] ? action : 'fire';
+      const icon = action === 'call' ? 'star' : action === 'form' ? 'stand' : action === 'grab' ? 'dash' : ICON[action] ? action : 'fire';
       html(el.tic, ICON[icon]);
       html(el.tk, glyph(action, pad));
       tipT = seconds; tipMax = seconds;

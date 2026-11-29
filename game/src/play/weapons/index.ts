@@ -69,6 +69,8 @@ export interface FireOpts {
   rack?: THREE.Vector3[];
   up?: THREE.Vector3;
   damage?: number; spread?: number; scale?: number; reach?: number; hold?: number;
+  /** R20: hit-stop frames for a claw contact (default its spec's): CHIMERA's mashed claws use a short one */
+  hitStop?: number;
 }
 export interface WeaponsDeps {
   scene: THREE.Scene;
@@ -468,7 +470,7 @@ export function createWeapons(deps: WeaponsDeps): Weapons {
         shake(sp.shake * 0.6, muzzle);
         return first;
       }
-      case 'claw': return fireClaw(muzzle, fDir, owner, dmg, s, opts.reach ?? sp.reach);
+      case 'claw': return fireClaw(muzzle, fDir, owner, dmg, s, opts.reach ?? sp.reach, opts.hitStop);
       case 'autocannon': case 'chin': case 'gunpod': case 'tailshot': {
         jitter(fDir, opts.spread ?? sp.spread);
         const p = alloc(kind);
@@ -926,7 +928,7 @@ export function createWeapons(deps: WeaponsDeps): Weapons {
   }
   /** R13 melee contact (claws, horns, blades, a kick, the shell): the target nearest `at` within reach is struck:
    *  sparks, chips and slag, a slash ring, a wound, hit-stop. Misses whoosh. No projectile. */
-  function fireClaw(at: THREE.Vector3, dir: THREE.Vector3, owner: string, dmg: number, s: number, reach: number): number {
+  function fireClaw(at: THREE.Vector3, dir: THREE.Vector3, owner: string, dmg: number, s: number, reach: number, stop?: number): number {
     let best: WeaponTarget | null = null, bd = Infinity;
     for (const t of targets()) { if (!t.alive()) continue; const d = t.closest(at, v5); if (d < bd) { bd = d; best = t; v2.copy(v5); } }
     emitFire('claw', owner, at, dir);
@@ -943,7 +945,7 @@ export function createWeapons(deps: WeaponsDeps): Weapons {
       if (what !== 'plate') sparks(v2, v3, 14, 12, C.molten, 0x7a2a08, 0.26, 0.9, 0.9, 20);
       emitHit('claw', owner, v2, v3, what, best.id, dmg * partMul('claw', what), dir, false, 0);
       if (what !== 'plate') addWound(best, v2, v3, WOUND_KINDS.claw! * s, 1);
-      hitStop(WEAPON_SPECS.claw.hitStop, v2);
+      hitStop(stop ?? WEAPON_SPECS.claw.hitStop, v2);
       shake(WEAPON_SPECS.claw.shake * s, v2);
     } else {
       sparks(at, dir, 4, 10, C.white, 0x8fa8c8, 0.1, 0.25, 1.4);

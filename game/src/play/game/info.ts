@@ -37,6 +37,8 @@ export const INFO = {
   /** one live word per machine (FIRING HOOKED REPAIRING DIGGING MOVING DOWN) and a hit flash timer (s) */
   /** R13 standing forms per machine: stand (target), k (0 vehicle .. 1 standing), melee (s into it, -1 none), cd, hits landed, alt shots */
   forms: {} as Record<MachineId, { stand: boolean; k: number; melee: number; cd: number; hits: number; alts: number; changes: number; melees: number }>,
+  /** R19 (cast=mil): standing dashes made, hits slipped while dashing, the player's dash cooldown left (s) */
+  mob: { dashes: 0, dodges: 0, dashCd: 0 },
   squadWord: { KITSUNE: 'MOVING', BEHEMOTH: 'MOVING', LADON: 'MOVING', PHOENIX: 'MOVING', ASPIDOCHELONE: 'MOVING' } as Record<MachineId, string>,
   squadFlash: { KITSUNE: 0, BEHEMOTH: 0, LADON: 0, PHOENIX: 0, ASPIDOCHELONE: 0 } as Record<MachineId, number>,
   /** the Ridgeback's core health (R8) */
@@ -71,6 +73,15 @@ export const INFO = {
     botGuns: false,
     /** seconds of CHIMERA fighting so far and when the last Ridgeback died in it (tests) */
     fightT: 0, killAt: [] as number[],
+    /** R20 (cast=mil): the melee button. mode: what a press does now ('claw' | 'whip' | 'line'), lineD: distance to the
+     *  aimed Ember's body (m, -1 none), cooldowns left (s), the line's stage ('' | throw | wrap | reel | back), the claw
+     *  combo now and its best, the focus Ember's claw window (s, after a pull or a stagger); counts for tests: whips,
+     *  whipHits (Embers struck), pulls (lines thrown), pullsLanded (reeled to the feet), scuttlersPulled, claws (swipes),
+     *  clawHits, finishers, pounces, pounceHits, pins (paw pins started), freeWhips (perfect-brace rewards) */
+    mel: {
+      mode: '' as string, lineD: -1, whipCd: 0, lineCd: 0, pounceCd: 0, line: '' as string, combo: 0, comboMax: 0, clawWin: 0,
+      whips: 0, whipHits: 0, pulls: 0, pullsLanded: 0, scuttlersPulled: 0, claws: 0, clawHits: 0, finishers: 0, pounces: 0, pounceHits: 0, pins: 0, freeWhips: 0,
+    },
   },
   // ---- R16 transformation cutscene (cutscene owner 29 Nov, TEEN cast) ----
   /** the frozen-world cutscene: on, which ('chimera' | 'titan'), seconds into it, stage ('build' | 'hero'), the length
@@ -88,6 +99,16 @@ export const INFO = {
     /** moves started and hits landed per move (tests) */
     moves: { punch: 0, bash: 0, slash: 0, ranged: 0, finisher: 0 } as Record<string, number>,
     hits: { punch: 0, bash: 0, slash: 0, ranged: 0, finisher: 0 } as Record<string, number>,
+    // R21 (Grand Titan fighting, game/titanfight.ts): weapon, air, dash, the damage split melee / blaster
+    weapon: 'fists' as string, weaponIdx: 0, weaponName: 'FISTS', punchWord: 'PUNCH', weaponColor: '#ff9f1c',
+    /** flight fuel 0..1, flying, metres over the ground, on the ground, DASH and KICK ready 0..1, next combo step, grabbing,
+     *  PUNCH charge 0..1, in a dive kick, ground speed m/s */
+    fuel: 1, flying: false, air: 0, grounded: true, dash: 1, kick: 1, combo: 0, grabbing: false, charge: 0, diving: false, speed: 0,
+    /** counts: flights, jumps, dashes, weapon switches, dive kicks, claw grabs, shield counters; attacks per weapon */
+    flights: 0, jumps: 0, dashes: 0, switches: 0, dives: 0, grabs: 0, counters: 0, used: {} as Record<string, number>,
+    /** raw damage dealt as the titan: melee (claw contacts: fists, kicks, rotor, shield, claw, POWER, FINISHER) vs blaster
+     *  (dragon bolts and the beam) */
+    dmgMelee: 0, dmgBlaster: 0,
   },
   /** hits a machine shrugged off because it was mid form change (TEEN: invulnerable while it changes) */
   formSaves: 0,
@@ -100,4 +121,6 @@ export const INFO = {
   kidPower: 0, kidPowerMax: 5, kidGuardOn: 0, kidGuardCd: 0, kidGuardMax: 9,
   /** tests: POWER smashes that landed, tries again pressed */
   kidSmash: 0, kidRetries: 0,
+  /** round 5 integrator (TEEN): true until every model is loaded (the start card says Loading..., TEAM UP waits) */
+  kidLoading: false,
 };

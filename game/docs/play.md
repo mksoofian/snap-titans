@@ -17,7 +17,7 @@
 - One action state for every device: `src/play/input/index.ts` (`ctx.controls`: moveX/moveY camera relative, lookX/lookY,
   down/hit/held per action, device). Keyboard + mouse: W A S D move, mouse looks and aims (pointer lock after the first
   click), left button fire, right button special, Q / E machine (CHIMERA: weapon), Space hop (build: tap ring), Shift
-  brace, F grab / bite / dig, Enter call / strike (hold 1 s in the build: skip), T or middle button lock-on, C camera
+  brace, F grab / dig (cast=mil CHIMERA: melee, R20), X dash / pounce (R19), Enter call / strike (hold 1 s in the build: skip), T or middle button lock-on, C camera
   distance, P / Esc pause, M mute, R restart; 1-5, J, K still work. Gamepad (standard mapping, hot-plug, dead zone 0.18,
   rumble where supported): left stick move, right stick look, RT fire, LT special, LB / RB machine or weapon, A hop,
   B brace, X grab, Y hold 0.45 s call / tap strike, R3 lock-on, L3 or D-pad up form (reserved for R13), Start pause.
@@ -690,3 +690,395 @@ don't see ... how you turn the Chimera into the full combination". Brief: R18 in
   the bite point is fixed in the beast frame (it does not follow the head's turn, 0.4 m off); no human has played it.
 - Tests / stills: `.work/round4/integrate/` (`idle.sh`, `acts.sh`, `poses.sh`, `cuts.sh`, `strips.sh`, `far.sh`,
   `js/gait.js` (foot drift), `js/prodcheck.mjs` (production build console check), `final-*.png`).
+
+## CHIMERA fighting (R20) (chimera fighting owner, round 5, 30 Nov; TEEN only, `cast=mil` untouched by this section)
+Owner ruling (play-round2.md "R20 for the TEEN cast"): no bite; TAIL WHIP, GRAB when out of reach, mash CLAW!; less
+sluggish. Code: `game/chimerafight.ts` (rules + input, `CF` numbers, `CF_INFO` state = `__gameInfo.cf`), the moves in
+`chimera/index.ts` (`ChimeraMoves`, `chimera.moves`, only with the teen model), the cable in `chimera/whip.ts`, the
+Ember hooks `grapple / drag / yank` (`ember/index.ts`, types.ts). game/index.ts `kidChimera` now only calls it.
+| button | move | numbers (raw; the core takes it through KID: x0.7 body, x1.6 staggered, x2.4 CHIMERA) |
+| --- | --- | --- |
+| WHIP: click / RT (also F / X) | hop + one 360 deg spin (0.5 s, alternate direction, hold to chain), the dragon tail stretched x2.7 and swung straight out, the fan booms flare; trail, crack glint at mid-spin, sparks, hit-stop (claw contact), stagger 0.7 s | 24 each monster swept (about 60-65 core), reach = tail tip (about 26 m from the root) + 8 m to the body surface; Scuttlers under the tip die |
+| GRAB: the same button when the sighted monster's body is 34-70 m away | crane arm dragon head rears and throws (hook flies at 210 m/s), "GOT IT!", a two-turn coil cinched on its body frame, a yank across the ground (ease-in, 85 m/s, dust, turned broadside) to 16.5 m; shallow (tell, early dive) is pulled up as a breach, deep = "TOO DEEP!" (0.8 s refill) | 12 on the wrap; fly + wrap + pull about 0.9-1.2 s; refill 2.2 s after the hold |
+| CLAW!: presses while held (3.6 s) | alternating front-leg rakes (raise 64 deg, rake down 0.11 s), white slash trail, sparks; a held button swipes every 0.45 s; 12 swipes (or time) = FINISHER: rear up, both claws slam (6 frames hit-stop, flash, rings, "SMASH!"), thrown 36 m, cable off | 26 a swipe (about 70 core), cap one per 0.15 s; finisher 120 (about 320 core) |
+| POWER: right click / LT | wing-gust pounce: 0.75 s leap, 8 m high, wings spread, onto the sighted (or nearest) monster within 70 m, else 26 m forward; stomp rings, dust, hit-stop | 70 + stagger 2 s to every body within 20 m of the landing front; refill 5 s |
+| GUARD: Shift / B | shell guard (unchanged) | |
+| BLAST: E or Q / RB or LB, hold | wing-pod guns at the sight | 4 a round, one per 0.3 s |
+| DASH: Space / A | a low bound (1 m) of 15 m in 0.3 s toward the stick (strafe; the beast keeps facing) | refill 1.2 s |
+- Airborne moves (whip, pounce, dash) tuck the legs and replant all four feet under the hips on landing: no planted foot
+  slides through them. The grapple hold roots CHIMERA (turns only, faces the monster).
+- Mobility (teen model, `mobility()`; `.work/round5/chimera/mobility-{before,after}.txt`, headless, stick from rest):
+  | | before | after |
+  | --- | --- | --- |
+  | top speed | 9 m/s | 18 m/s (back 9) |
+  | 90 % / 95 % of top speed | 0.90 / 1.17 s | 0.20 / 0.27 s |
+  | stop (to 10 %) | 0.90 s | 0.20 s |
+  | turn to the stick 45 / 90 deg (within 5 deg) | 1.37 / 2.48 s | 0.30 / 0.52 s |
+  | stick behind (179 deg) | backs up, never turns | turns round in 0.90 s |
+  | top turn rate | 40 deg/s | 230 deg/s (half at a full run) |
+  | planted-foot slide per tick, straight run (median / max) | 0.015 avg / 0.62 max at 9 m/s | 0.05 / 0.09 at 18 m/s |
+  | ditto, running in a tight circle | 0.011 avg / 0.63 | 0.07 / 0.41 (still visible) |
+  Gait: the same lateral sequence turns into an amble at speed (duty 0.75 -> 0.46, stride 4 -> 5.7 m, pitch range
+  +-27 deg), the swing lands ahead by the distance the body still travels, legs may move 1.3 m a tick.
+- HUD (`ui/kid.ts`): five big buttons WHIP (GRAB when out of reach, CLAW! yellow and pulsing while held), POWER, GUARD,
+  BLAST, DASH; goal line "Whip the monster!" / "Grab it!" / "Mash to CLAW!"; tips "WHIP it with your tail!", "Too far?
+  WHIP grabs it!", "Mash to CLAW!".
+- Bot (`game/bot.ts`): whips inside 40 m, grabs when the button says GRAB, mashes about 7 a second, pounces from 24-62
+  m, dashes over 85 m, blasts while the grab refills; URL `botnotitan=1` keeps it as CHIMERA. `game/kidsim.ts`: holds
+  WHIP in bursts, presses GRAB after a reaction, mashes CLAW every 0.15-0.4 s.
+- Measured (headless 960x540, cold teen bot, `botnotitan=1`, 300 s game time, no console errors): 175 s as CHIMERA, wave
+  5, 8 kills (7 as CHIMERA), 0 losses; 121 whips (140 hits), 4 grabs all held, 36 claw hits, 2 finishers, 5 pounces (6
+  hits), 3 dashes; core damage split whip 68.9 %, claw 19.2 %, finisher 5.2 %, pounce 6.2 %, grab 0.6 %, blast 0 %;
+  per second of use: claw + finisher about 250 core/s, whip about 140, pounce about 150 per 5 s refill, blast 7-11
+  core a round (the bot hardly used it). Bite / charge events in TEEN: 0 (`__gameInfo.cf.bite`). Peak 161 draw calls / 436k triangles.
+- Stills (looked at): `.work/round5/chimera/stills/s3-{whip,grab,claw,pounce,guarddash}.png` (+ `top-sheet.png`, the
+  tail from above); scripts `strips.sh`, `js/{setup,func,mobility,bot_eval}.js`.
+- Not right yet: running in tight circles still slides feet; the held monster is turned broadside and from the play
+  camera often shows its dark end; the dragged monster can end up on the hard deck (it may dive into concrete after);
+  the whip spins the whole beast and its tail passes through the monster's body on the hit; the "Mash to CLAW!" card can
+  arrive late (it waits for the card before it); the bot mostly whips because monsters stay close, so the claw's share
+  of damage is low even though it is the best per second; no human has played it.
+
+## Grand Titan fighting (R21) (Grand Titan fighting owner, round 5, 30 Nov; TEEN only, `cast=mil` never builds this giant)
+Brief: "R21 for the TEEN cast" in play-round2.md. Code: `src/play/game/titanfight.ts` (movement, air, weapons, combos,
+hits; numbers in `TF`), `src/play/grandtitan/` (new moves, stances, run gait, air / flight poses, the rotor and thrown
+parts), `src/play/ui/titanhud.ts` (buttons), small hooks in `game/index.ts` (titanPlay calls `tfight.tick / post`,
+titanHit -> `tfight.hit`, hurtTitan x `tfight.onHurt`, dealToEmber -> `tfight.dealt`), `ui/kid.ts` (calls the titan HUD),
+`game/info.ts` (`INFO.titan` fields), `game/bot.ts titanBot`, `game/kidsim.ts`.
+- Mobility (measured in game, `.work/round5/titan/js/mobility.js`, holding W / S / D):
+  | | before | after |
+  | --- | --- | --- |
+  | top ground speed | 5.5 m/s (walk) | 15 m/s (run) |
+  | 90 % of top speed from rest | 1.42 s | 0.27 s |
+  | turn 180 deg to the stick | 3.1 s | 0.25 s |
+  | sideways stick | turns 83 deg toward it, 3.8 m in 1.5 s | runs that way (20.5 m in 1.5 s); next to a monster it keeps facing it (strafe) |
+  | dash / jump / flight | none | 36 m/s side-step (1 s refill, 0.3 s safe) / 24 m/s jump, about 6 m / up to 46 m, 30 m/s |
+  Gait (`WALK` in grandtitan/index.ts): walk -> run blend above 5.5 m/s: stride 7 -> 7.5 m, ground contact 62 -> 42 %
+  (both feet off for a moment), lift 2 -> 3.4 m, hips lower, 9 deg forward lean, arms pump; the step runs along the
+  direction of travel (strafe, back-pedal), the planted foot moves back at the body's speed (no sliding; the 0.25 s turns
+  do pivot the planted feet). Jump: legs tuck going up, reach down falling; landing = a crouch squash, dust and a shake.
+- Buttons (keys / pad): PUNCH left click / RT, KICK right click / LT, POWER F / X, GUARD Shift / B, JUMP / FLY Space / A,
+  DASH V / L3 (was a second FINISHER key), WEAPON Q E / LB RB, FINISHER Enter / Y.
+- Moves (raw damage before the kid core rules; `TF.dmg`; timings in grandtitan/moves.ts):
+  | weapon / button | move | s | hit at | damage, stagger |
+  | --- | --- | --- | --- | --- |
+  | FISTS (PUNCH mashed) | crane jab -> shield bash -> knee -> MEGA SPIN DOUBLE KICK; a press after a hit cuts into the next | 0.42 / 0.5 / 0.55 / 1.5 | 0.15 / 0.2 / 0.24 / 0.7 + 0.95 (+ 1.18 landing ring) | 110, 130, 150, 170 + 320 (+40), the second kick: hit-stop 6, shockwave, flash, the monster tossed 18 m onto its side |
+  | KICK | the spin double kick at once (refill 0.9 s); PUNCH while dashing or in a low jump does it too | 1.5 | | as above |
+  | ROTOR BLADES | both wing blades leave the back and spin as a disc on the right forearm (5 turns/s, glow disc, a whirr): forehand / backhand slashes, 3 cuts each | 0.38 | 0.12 / 0.17 / 0.22 | 34 per cut |
+  | ROTOR (hold PUNCH 0.55 s) | throw the disc: it flies to the monster, cuts every 0.1 s, comes back to the hand | 0.6 | 0.36 | 40 per cut |
+  | SHIELD | bash -> overhead slam | 0.55 / 0.85 | 0.22 / 0.45 | 150 / 260 (stagger 1.6) |
+  | SHIELD (hold) | throw the shield (spins flat, comes back) | 0.6 | 0.34 | 200, stagger 1.6 |
+  | SHIELD + GUARD pressed under 0.35 s before a hit | the hit does nothing; COUNTER bash at the attacker | 0.6 | 0.16 | 300, stagger 2.2, knock-back |
+  | CRANE CLAW | long reach grab (lunge 3.4 m + assist): it clamps, lifts and slams; KICK while holding = throw it 44 m | 0.6 + 1.2 / 1.0 | 0.26, slam 0.75 | 40, slam 380 (+120 round it), throw 300 |
+  | DRAGON BLASTER | three bolts (the old shells) / hold: a beam from the dragon head for 1.2 s | 1.05 / 1.6 | 0.35-0.65 / every 0.1 s | 60 per bolt / 20 per tick |
+  | air: PUNCH or KICK flying / high | DIVE KICK at the monster under the view (or 40 m ahead) at 58 m/s | | impact | 380 (+120 round it), toss, quake rings, hit-stop 6 |
+  | POWER, FINISHER | unchanged (wing-blade whirl, ground quake), on the ground only | | | |
+  Raw damage per second: fists combo about 300, rotor about 270, shield about 300, claw about 250, bolts about 170,
+  beam about 110 (with its charge). Lunge assist: a melee move turns onto the monster in front (body within 34 m, within
+  75 deg or 12 m) and closes the gap to 6 m off its body in about 0.25 s.
+- Flight: hold JUMP 0.22 s after take-off, or press it again in the air. The wing blades swing up into a rotor over the
+  head (3.2 turns/s, a glow disc), heel thrusters, dust ring at take-off. Flying: faces where the camera looks, stick
+  flies and strafes (30 m/s, leans up to 32 deg, banks), JUMP held climbs 14 m/s, GUARD sinks 16 m/s, a slow bob; ceiling
+  46 m over the ground; 12 s of fuel, refills x2 on the ground; empty = a slow sink. High (12 m+) the monsters' hits do a
+  quarter. The chase camera follows the giant up (its pivot follows the root; cam.ts not edited).
+- Kid HUD (`ui/titanhud.ts`): the weapon badge (big icon + name, pops on change), PUNCH (weapon colour, icon and word:
+  PUNCH / SLASH / BASH / GRAB / BLAST; DIVE in the air), KICK, POWER, JUMP (FLY while flying, fill = fuel) big; GUARD
+  (DOWN while flying), DASH, WEAPON small. Cards: "Mash PUNCH!" at the start, "Hold JUMP to fly!" (7 s), "WEAPON changes
+  your power" (14 s). Goal line "Smash the monster!" now asks for CLICK / RT.
+- Tests: `__gameInfo.titan` adds weapon, weaponName, fuel, flying, air, grounded, dash, kick, combo, grabbing, charge,
+  diving, speed, flights, jumps, dashes, switches, dives, grabs, counters, used{weapon}, dmgMelee, dmgBlaster; moves /
+  hits count every new move. Scripts and stills: `.work/round5/titan/` (`js/t5.js` helpers, `js/mobility.js`,
+  `js/smoke.js`, `js/botrun.js`, `strips1.sh`, `strips2.sh`; `stills/s2-fists.png` combo strip, `s2-weapons.png`,
+  `f2-flight.png`, `f2-dash.png` (with the HUD), `v2-sheet.png` rotor and flight rotor close-ups in play-titan.html).
+- Measured 30 Nov (headless 960x540, manual=1): teen bot from `phase=titan`, 300 s, no console errors: 4 titan calls,
+  77.8 s as the titan, 5 kills as the titan, wave 6; damage as the titan melee 2238 / blaster 690 (76 % melee); 15 weapon
+  switches, 4 weapons used (fists, rotor, claw, blaster), 2 flights, 2 dive kicks (4 dive hits), rotor 26 cuts, 1 spin
+  kick started; peak 157 draw calls / 408k triangles. `cast=mil` bot (300 s, round 4's mil_eval.js): runs, no console
+  errors (wave 5, 8 kills); its numbers differ from round 4 because another session is changing the military cast now.
+- Still wrong / not done: no human has played it; the bot's titan stints are short (the monster dies in 10-30 s), so a
+  single run does not show every weapon; the spin kick's legs come from IK targets and were only checked in stills (no
+  voxel clash check of the new poses); the rotor disc's blades are thin edge-on (the glow disc carries the look); the
+  thrown shield / disc were seen only small in stills; the dash is short on screen; the hit point of the kicks is a
+  socket ahead of the giant, not the foot; the HUD's bottom block (ladder + finisher + two rows) covers the lower 40 %
+  at 960x540.
+
+
+## Mobility and the tail whip (R19, R20) (mobility + whip owner, 29 Nov; `cast=mil` only, the teen cast untouched by this section)
+Brief: R19 and R20 in play-round2.md. Every change below is behind `!TEEN` (or in code only the military game runs).
+- Keys (both layouts on the start / pause sheet, `ui/prompts.ts`): CHIMERA melee F / pad X (tap: claws, tail whip or the
+  grapple line; hold 0.35 s: paw pin); DASH = keyboard X / pad D-pad down (new action `dash`, `input/index.ts`): standing
+  forms dash / side-step, CHIMERA pounces. Space / A also dashes a standing form when a direction is held (else it hops)
+  and pounces as CHIMERA (outside a pin, where it is still "let go").
+- R19 numbers (`game/rules.ts MOBILITY`; the call drive still uses the old SPEED, its timings are R1's). Measured
+  headless, player machine from rest, holding the stick (`.work/round2/whip/measure.js`; before / after files there):
+  | | top m/s before -> after | to 95 % s | stop s (stick let go) | turn deg/s |
+  | --- | --- | --- | --- | --- |
+  | Kitsune | 24 -> 36 | 1.33 -> 0.57 | 1.48 -> 0.37 | 132 -> 286 |
+  | Behemoth | 9 -> 14 | 1.42 -> 0.55 | 1.18 -> 0.25 | 69 -> 138 |
+  | Ladon | 14 -> 20 | 1.72 (table 1.75) -> 0.62 | ~1.56 (table) -> 0.22 | 67 -> 163 |
+  | Phoenix | 30 -> 33 | 1.27 -> 0.57 | 0.82 -> 0.37 | 126 -> 252 |
+  | Aspidochelone | 10 -> 13 | ~2.0 (table) -> 0.55 | ~1.7 (table) -> 0.35 | 30 -> 93 (radius-limited at low speed) |
+  | CHIMERA | 9 -> 14.4 | 1.17 -> 0.47 | 1.17 -> 0.47 | 40 -> 64 |
+  Standing forms: walk = 0.5 x the new vehicle speed (Kitsune 10.1 -> 18, Behemoth 3.8 -> 7, Ladon 5.9 -> 10, Phoenix
+  12.6 -> 16.5, Aspidochelone 4.2 -> 6.5 m/s), 95 % in 0.23-0.32 s; they FACE THE SIGHT (7 rad/s) and strafe at 0.9 /
+  back-step at 0.85 of it (before: no strafe, they turned to the stick at 26-126 deg/s). DASH: 11 m in 0.24 s, 0.9 s
+  cooldown, no damage taken for 0.3 s (a hit it slips counts in `__gameInfo.mob.dodges`). AI machines use the same
+  tables (AI turn 2.2 -> 4.2 rad/s). Ridgebacks burrow at 13.8 m/s (was 12, x1.15; `ember/index.ts RIDGEBACK`).
+  CHIMERA (`chimera/index.ts`, the round 5 mobility variables mFwd / mTurn / mAcc set for the old model): x1.6 walk and
+  turn, ease 6 / 9 per s (was 2.5 / 4), an amble at speed (duty 0.75 -> 0.55, same stride). Camera (`fxcam/cam.ts`):
+  the chase pivot follows at 18/s (was 12: lag ~ speed / 18 m) and recentres at 2.2 (was 1.4). Dev: `oldmob=1` keeps
+  CHIMERA's old walk for comparisons.
+- R20 melee (`game/milmelee.ts`, numbers `game/rules.ts CHIM_MELEE`, motion `chimera.milMoves` = the round 5
+  ChimeraMoves for the old model, effects `chimera/tailfx.ts`: 2 draw calls). Distances are to the Ember's BODY surface
+  (capsule: half length 14 m, radius 6.6 m). One press decides by what is in reach:
+  | press | when | what |
+  | --- | --- | --- |
+  | CLAWS | a body within 5 m of the head, in front | one swipe, paws alternating (0.24 s each, so faster presses = faster swipes); 14 + 2.5 per combo step (to +20); every 5th press the two-paw finisher (64, stagger 1.6 s, 1.5 m shove); hit-stop 2 frames (finisher 6); each swipe hooks a drifting body back in up to 0.8 m; the combo resets after 1.1 s |
+  | GRAPPLE LINE | the aimed Ember's body 22-60 m from the root (sight on it, or the focus within ~20 deg of the sight); line ready (3.5 s) | the fan rears over the back, the line flies from the fan rim at 160 m/s, wraps it (2.2 coils, 12 damage, stun), reels it at 42 m/s (at most 1.8 s; it turns side-on, stumbles) to the feet (bodyR + 2.5 m in front): stunned 3 s in claw reach. Aimed Scuttlers (none of the above): the pack within 7 m flies in on an arc and is crushed |
+  | TAIL WHIP | otherwise (0.8 s cooldown) | a hop and one body spin (0.5 s), the fan swung out; at mid-spin every Ember whose body is within 22 m of the root and in front of the flank line takes 30, a 6 m shove, a 0.5 s stagger; Scuttlers within 30 m die; a trail ribbon from the fan rim out to the reach |
+  | PAW PIN (hold 0.35 s) | a reeling Ember in claw reach (pulled in, staggered, toppled, or the countered one) | the R9 hold with the paws: 30 on the pin, then wrench ring, slam (RMB / LT), bucks, let go (Space / A), BREAKER STRIKE (Enter / Y) as before |
+  | POUNCE (X / D-pad down, Space / A) | 2.2 s cooldown | a 16 m leap in 0.42 s toward the stick (else ahead); landing with the head within 10 m of a body: 22 to it; Scuttlers within 12 m die |
+  A perfect brace (R9 window) = a free instant whip, then the line on the attacker if it is beyond whip reach. The bite
+  is gone in `cast=mil`: no jaw snap or clench (the jaw only breathes), no `chimera.pin` event or bite sound, the pin
+  starts with `chimera.grab`; the tusk charge keeps its ram (RULES.biteRange is now RULES.tuskRange, same 22 m).
+- HUD: the key row shows the melee key's live meaning ("claws (mash)", "CLAWS x7", "grapple line 41 m", "tail whip"
+  with its cooldown), "pounce" with its cooldown; standing forms show "dash" in the hop slot. Sights: "CLAWS" / "LINE
+  41 m" (+ a dashed ring) / "WHIP" under the cross, the combo "x7 CLAWS" (gold "FINISHER" on every 5th) beside it,
+  "BRACED: FREE WHIP + LINE". Taught once in wave 1: pulled in, claws, the pin, the dash. Prompts and hints say claws /
+  line / pin, never bite or jaw.
+- Sound / effect hooks (fxcam): `chimera.whip` (whoosh, crack on a hit, dust ring), `chimera.pull` (throw / wrap /
+  reel / miss), `chimera.claw` (clank by combo, metal, finisher slam + flash + ring), `chimera.pounce` (leap / land),
+  `machine.dash` (dodged = a glint). Rumble on the pin, claws, the line and the whip.
+- Tests: `__gameInfo.chim.mel` {mode ('claw' | 'line' | 'whip'), lineD, whipCd, lineCd, pounceCd, line (stage), combo,
+  comboMax, clawWin, whips, whipHits, pulls, pullsLanded, scuttlersPulled, claws, clawHits, finishers, pounces,
+  pounceHits, pins, freeWhips}; `__gameInfo.mob` {dashes, dodges, dashCd}; `swarm.reel` (types SwarmLike). The bot
+  (`game/bot.ts`) mashes claws (a press every 0.13 s), pins after a finisher on a reeling Ridgeback (then wrenches and
+  strikes as before), throws the line when the mode says so, whips in reach, pounces to close in.
+- Measured (headless 960x540, `manual=1`, cold mil bot from the start card, 300 s of loop, no console errors):
+  call 43.8 s, CHIMERA 59.3 s, first kill 69.7 s, wave 5, 8 kills, 1 split; melee: 4 whips (1 hit), 9 lines thrown / 9
+  reeled in, 222 claw swipes (221 hits, 38 finishers, best combo 49), 11 pins, 5 breaker strikes, 5 pounces (0 hits);
+  peak 233 draw calls / 587k triangles (shadow pass included). Teen bot 120 s: boots and plays (3 cutscenes, wave 3, 2
+  kills), no console errors, the mil melee counters stay 0.
+- Stills and scripts: `.work/round2/whip/` (`stills.sh` -> `stills/s3-*.png`: whip, whip2 (mid-arc), line (wrapped,
+  mid-pull), claw, claw2, finisher, *play = the play camera; `func.js` functional check, `bot_eval.js`, `measure.js`).
+- Not done / known: the tail fan sweeps at about 13 m from the root, so the whip's 22 m reach is drawn by the trail
+  ribbon (a pale, flat sheet more than a lash); the fan does not swing low. Claws dominate the bot's play (the whip
+  is mostly for flanks and Scuttlers). Planted-foot drift walking at the new speed: average 0.048 -> 0.064 m a tick, max
+  0.28 -> 0.33 m (gait.js, old walk via `oldmob=1`): more sliding than before, not fixed. The standing walk cycle reads
+  the strafe speed but the legs still step forward while strafing. The Ridgeback's slag throw leads a standing machine
+  by its forward speed only (a strafe is not led). Aspidochelone hit four push-out jumps in the measure (contacts at
+  13 m/s). The bot never dashes. No human has played any of it.
+
+
+## Robot fighting (R19 for the TEEN cast) (robot fighting owner, 30 Nov; TEEN only, `cast=mil` never builds it)
+Ruling: play-round2.md "R19 for the TEEN cast". Code: `src/play/game/robotfight.ts` (the controller: player, AI, moves,
+dash, guard, blaster, vehicle BOOST and trick, damage tally `__rf.RF_STATS`), `src/play/machines/styles.ts` (every number
+and key track, per machine), the rig additions in `machines/teenrobot.ts` (move tracks with a weight, run gait with a
+flight phase `gaitOf`, lean / bank, `hx` flip about the pelvis, the shield throw), `machines/index.ts` (`robotAnim`,
+`robotGait`, `cockpit`; the teen change is 0.8 s). In `game/index.ts` only `rf` hooks (all null in `cast=mil`).
+- Buttons, robot form: PUNCH = left click / RT (also F / pad X), mash or hold = the combo; POWER = right click / LT;
+  third = Shift / pad B: BLAST (hold) or, for Aspidochelone, GUARD (hold); DASH = Space / pad A (stick centred:
+  Kitsune / Phoenix jump; Phoenix holds it in the air to glide). Vehicle form: FIRE, POWER as before, BOOST = Space / A
+  with the trick. Kid HUD: four big buttons PUNCH, POWER, BLAST / GUARD, DASH + small DRIVE and SWITCH; vehicles FIRE,
+  POWER, BOOST, STAND UP + small SWITCH. Cards "Mash PUNCH!" (first time standing near it) and "DASH to dodge!" (first
+  wind-up or bulge near a standing robot).
+- Every strike: lunge assist toward the monster in front (cone about 75 deg, a step of 3-5 m, never closer than 3 m to
+  its body), contact through the weapons module's claw (sparks, chips, slag, wound, 4-frame hit-stop, the damage pop);
+  finishers add up to 6 frames, a ring and a shake; a stagger only every few seconds per monster (3 s after the last
+  one ends), so the robots open it rather than lock it. A move's recovery can be cancelled by DASH.
+- Moves (dmg = raw hit damage before the kid core shares; s = seconds):
+  | robot | PUNCH combo (finisher last) | POWER (refill) | DASH / extra | blaster |
+  | --- | --- | --- | --- | --- |
+  | Kitsune (fast) | claw R 20, claw L 20, spin kick 26, backflip kick 55 (flip, stagger 1.3, knock 7); 0.30 / 0.30 / 0.42 / 0.82 s | nine-tail spin: 26 + 26 + 34 all round r 14, stagger (6 s) | 13 m dash; PUNCH in / right after a dash = dash-through slash 34; jump | tail shot 12 / 0.6 s |
+  | Behemoth (heavy) | shield slam 42, horn uppercut 52, ground pound 70 + shockwave r 17 (30 each), stagger 1.6; 0.62 / 0.7 / 1.1 s; armour (hits under 20 x0.5, never shoved) | horn charge 24 m/s, carries (tosses) it 13 m, 60, stagger 2 (6 s) | 9 m barge | fist shotgun 2 x 9 pellets x 2 / 1.6 s |
+  | Ladon (reach) | crane jab 24 (r 15), boom jab 24, hook swing 34, grab 25 + throw 55 (toss 12, stagger 1.6) | chain hook: within 46 m, yanks it 14 m in, 36, stagger 1.6 (6 s) | 10 m hop | thrown block 26 / 1.7 s |
+  | Phoenix (aerial) | wing slash R 20, wing slash L 20, rising spin 22 + 30 (jump, stagger); PUNCH in the air = dive kick 44 + ring r 9 | flaming dive bomb: jumps, dives on it, 80 + ring r 14, stagger 1.5 (7 s) | 14 m dash; jump 20 m/s, glide (fall 4 m/s) | gold lance 12 / 0.6 s |
+  | Aspidochelone (defender) | shield bash 32, shield throw 24 out + 24 back (flies 17 m), shell slide 30 + 42 (spin, knock 6) | shell cannonball roll 26 m/s, 70, stagger 1.8 (7 s) | 10 m slide; GUARD (hold): front 80 deg x0.1, raised within 0.35 s before a hit = counter bash 50 | none (GUARD instead) |
+  Vehicle tricks on BOOST (0.8-0.9 s, 3 s refill): Kitsune ladder swing (34, 16 m, front), Behemoth plough ram (48 on
+  contact), Ladon crane hook swing (32 all round 18 m), Phoenix strafing run (chin gun along its heading, 5 a shot),
+  Aspidochelone bow ram (52 on contact). Lamps and barriers never block a machine (they shiver, wagons hop).
+- Mobility, measured in the game (headless, `phase=fight&nochimera=1`, `.work/round5/robots/mobility.js`; from rest,
+  full stick; turn = 90 deg stick change while moving until within 10 deg; stop = release at top speed to under
+  0.5 m/s; +-1 tick). BEFORE is computed from the old numbers (rules.ts SPEED / HANDLING, standing x0.42, same handling):
+  | machine | vehicle top m/s before -> after | to 95 % s | turn s | stop s | robot top m/s (share of vehicle) | to 95 % s | turn s | stop s |
+  | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+  | Kitsune | 24 -> 26 | 1.34 -> 0.65 | 0.56 -> 0.47 | 1.57 -> 0.65 | 10.1 (42 %) -> 21 (81 %) | 0.56 -> 0.22 | 1.11 -> 0.23 | 0.66 -> 0.15 |
+  | Behemoth | 9 -> 13 | 1.43 -> 0.53 | 1.16 -> 0.57 | 1.25 -> 0.48 | 3.8 -> 10.5 (81 %) | 0.60 -> 0.32 | 1.16 -> 0.32 | 0.53 -> 0.13 |
+  | Ladon | 14 -> 17 | 1.66 -> 0.60 | 1.19 -> 0.58 | 1.56 -> 0.55 | 5.9 -> 13.5 (79 %) | 0.70 -> 0.27 | 1.94 -> 0.27 | 0.66 -> 0.13 |
+  | Phoenix | 30 -> 32 | 1.78 -> 0.78 | 0.63 -> 0.45 | 3.33 -> 0.72 | 12.6 -> 24 (75 %) | 0.75 -> 0.22 | 0.63 -> 0.23 | 1.40 -> 0.15 |
+  | Aspidochelone | 10 -> 14 | 1.90 -> 0.58 | 2.08 -> 0.68 | 1.71 -> 0.53 | 4.2 -> 11 (79 %) | 0.80 -> 0.32 | 3.10 -> 0.32 | 0.72 -> 0.13 |
+  Robot DASH: 0.22-0.28 s burst, 9-14 m, invulnerable 0.3 s, 1 s refill (none before). Form change 1.0 s + 1.6 s
+  cooldown -> 0.8 s + 1.0 s. Phoenix robot measured at 22 m/s; raised to 24 afterwards (not re-measured).
+- Animation: the walk phase advances at `gaitOf`'s rate, so a planted foot moves at body speed at any speed (stride up
+  to 0.42 x leg length running, 37 % stance with a flight phase); legs turn to the move, the torso (and head) to the
+  monster (strafe), backing away walks backward; lean into the run (9 deg), lean back in a 0.22 s skid with dust, bank in
+  turns; moves fade out over 0.18 s. Self-intersection (`dev/robotfight.ts __rf2.clash`, every track every 0.1 of u + the
+  run cycle; `.work/round5/robots/clash-final.txt`): left over (crossing edges): Kitsune outer booms 8 at full fan (known);
+  Behemoth wheels / shin 230 at two run phases; Ladon hip fins on thighs / forearm up to 116 (fins were already rubbing
+  at idle); Phoenix tail boom on thighs 30 in the wing slashes; Aspidochelone shield on its shoulder pad 32 (bash, guard)
+  and torso / thigh up to 92 in the run cycle and the counter; ankle / knee joints (parent-child, `~`) grow in most
+  stepping poses (Kitsune's right ankle is already at 3x rest when idle).
+- Cockpit (for the later first-person option): `machines.cockpit(id, pos, dir)` = eye point and head facing of the
+  standing robot.
+- Measured 30 Nov (headless, 960x540, `manual=1`, no console errors): cold teen bot, `nochimera=1`, 300.6 s game time,
+  the player's robot standing 98 % of the time: wave 6 reached, 9 kills, 0 losses; raw damage melee 19 517 + POWER 4 135
+  vs blaster 1 933 (robots: 92.4 % hand to hand, 7.6 % blaster), vehicles 572; 741 moves, 174 finishers, 72 POWERs,
+  12 dashes (8 dodged hits), 139 jumps; peak 149 draw calls / 446k triangles. (Before, 240 s `nochimera`: wave 4, 6 kills.)
+  Scripted first-time player (`kidsim`, seed 1, 144 s, now stands up and mashes): stood up at 8.8 s, TEAM UP pressed
+  27.6 s (was 42-43 s), GRAND TITAN 54.2 s. `cast=mil` bot (280 s): call 44.3 s, CHIMERA 59.3 s, wave 5, 8 kills, no
+  console errors, `__rf` undefined (another session is changing the military game, so "identical to before" is not
+  claimed).
+- Tests / stills: `__rf` {S, RF_STATS, RF_HUD, STYLES, VEHICLES}; strips in the level against a pinned Ridgeback:
+  `.work/round5/robots/strip.sh <ID>` + `mksheet.sh <ID>` -> `sheets/<ID>.png` (combo held, POWER, DASH);
+  `mobility.js`, `bot5.js`.
+- Not done / wrong: no human has played it; the AI Aspidochelone's GUARD and counter were never seen in a bot run (0
+  guards: the danger window is short); AI vehicles almost never BOOST (they stand up early); the strip camera sees most
+  robots from behind and wound discs on the monster often cover the strike; strafing still slides the feet a little
+  while the legs turn; Behemoth AI lands fewer hits than the others (slow to reach the flank).
+
+## Round 5 integrator: one control scheme, first-person view, a lighter HUD (30 Nov; TEEN only, `cast=mil` unchanged by this section)
+Brief: join the three round-5 builders (R19 robots, R20 CHIMERA, R21 Grand Titan), add a first-person option (R22,
+owner: "maybe even make this more like a 1st person perspective if that'll deliver a better experience"), bring the HUD
+down to about a fifth of the screen.
+
+### Controls: one scheme for every form (TEEN)
+The clashes were: Space = DASH for robots and CHIMERA but JUMP for the titan; V = STAND UP for robots but DASH for the
+titan; F / X = PUNCH (robots) and WHIP (CHIMERA) but POWER (titan). Now each button means the same thing in every form:
+| slot | keys + mouse | pad | robot (standing) | vehicle | CHIMERA | GRAND TITAN |
+| --- | --- | --- | --- | --- | --- | --- |
+| PUNCH | left click (J) | RT | PUNCH combo (mash / hold) | FIRE | WHIP / GRAB / CLAW! | PUNCH (the weapon's move; DIVE in the air) |
+| POWER | right click (K) | LT | its signature special | POWER | pounce | MEGA SPIN DOUBLE KICK (with ROTOR BLADES: the wing whirl) |
+| BLAST / GUARD | Shift | B | blaster (Aspidochelone: GUARD) | - | GUARD | GUARD (flying: DOWN) |
+| DASH | F (also X) | X (also D-pad down) | dash | BOOST + trick | bound | side-step dash |
+| JUMP / FLY | Space | A | Kitsune, Phoenix: jump (Phoenix: hold = glide); the others dash | BOOST | bound | jump, hold = fly |
+| WEAPON / BLAST | Q / E | LB / RB | (switch robot) | (switch robot) | BLAST (hold) | WEAPON (cycles) |
+| STAND / DRIVE | V | L3 / D-pad up | DRIVE | STAND UP | GRAND TITAN (when full) | - |
+| SWITCH | Q / E, 1-5 | LB / RB | switch robot | switch robot | - | - |
+| TEAM UP | Enter | Y | TEAM UP | TEAM UP | GRAND TITAN | FINISHER |
+| VIEW | C | View / Back (button 8) | first person on / off | (chase camera) | first person on / off | first person on / off |
+Pause P / Esc / Start; the start and pause sheets list this table (`ui/kid.ts kidControls`). Changes: F / X no longer
+doubles PUNCH / WHIP (it is DASH everywhere); the titan's KICK moved from right click / LT to POWER (it IS the titan's
+POWER now: KICK and the old POWER were two buttons for two specials), its DASH from V / L3 to F / X; the wing-blade whirl
+is POWER while ROTOR BLADES is picked ("WEAPON changes your power"). The bot (`game/bot.ts`) and the scripted child
+(`game/kidsim.ts`) press the new keys. `cast=mil` keeps its own layout (`ui/prompts.ts` untouched).
+- R3 stays lock-on (shared input map; a child pushing the stick also clicks it by accident), so the view toggle is the
+  pad's View / Back / Select button, read by `fxcam/fpview.ts` itself (no new ControlAction).
+
+### First-person view (option; default stays third person)
+- Code: `src/play/fxcam/fpview.ts` (`FpView`, `FP` state = `window.__fp`, `toggleFp`), blended over the chase pose in
+  `fxcam/cam.ts` (chase mode only; every other camera mode turns it off at once). Hooks: `machines.cockpitHide(id, on)`
+  (types.ts, add-only; the helm bone shrinks; `cockpit()` measures the full-size head), `chimera.root.userData.fpHide`
+  (the fox head group), `GrandTitan.fpEye(out, hide)` (+ `group.userData.fpEye`, game/titan.ts).
+- Toggle: C, pad View, or the eye button at the bottom right of the kid HUD (clickable; lit when on, faded while the
+  current form has no first person). Remembered in localStorage `snap-titans.view`; URL `view=fp` / `view=tp` forces it.
+  In TEEN, C no longer changes the chase distance (it still does in `cast=mil`).
+- Who: a standing teen robot that has finished its change, CHIMERA, the Grand Titan. Vehicles keep the chase camera;
+  standing up blends into first person in about 0.3 s, driving off blends out.
+- Where: the eye point (robot head / CHIMERA's fox eyes in the beast frame / the titan's `eyes` socket), the head mesh
+  hidden; the view is the sight (aim unchanged, no auto-aim). The eye sits on the body's axis at the filtered eye
+  height, pushed forward along the view by the head's own forward offset (clamped), so the camera never swings round
+  with the body. Stride bob: the head-over-root height follows slowly, plus a capped residual (robots 0.1 m, CHIMERA
+  0.2 m, titan 0.35 m); jumps, flight and leaps follow the root at once; horizon level (up = +Y); the trauma shake is
+  halved and only rolls on big hits. FOV 72 deg (robots) / 74 deg (CHIMERA, titan) vertical; near plane 0.25-0.5 m.
+- Full-body moves (CHOICE: a short pull-out, not a spinning camera and not a cut): when the head leaves the steady eye
+  by more than 1.2 m (robots; titan 2.5 m: flips, spins, the spin kick's leap, the dive) or CHIMERA spins its whip, the
+  camera eases back and up (robots 8-10 m, titan 20 m, CHIMERA 30 m; in about 0.1 s, back in about 0.4 s) and shows the
+  head again; during CHIMERA's grab throw / pull it sits 75 % of the way out, while it holds and claws 40 %. Without this
+  Kitsune's backflip and the titan's knee put the lens inside their own torso (stills fp1-KITSUNE, fpb2-titan-c3).
+- Canopy: a slim dark frame with a rounded inner edge and two lower struts, its inner line in the form's colour (DOM
+  over the canvas, under the HUD), faded out during a pull-out.
+
+### HUD weight (R17 kid HUD)
+- `#hud.kid` font is `min(1.46vw, 5px + 1.65vh)` (grows slower than the screen). ONE top bar: me (chip, name, team dots,
+  health) | goal line + the ladder (three icons, the current one labelled, the bars between them; as the titan a third
+  bar = FINISHER) | the monster (its name turns into a pulsing "HIT IT NOW!" in place, no extra row). ONE bottom row:
+  the TEAM UP / GRAND TITAN! / FINISHER! call (inline, pulsing), 3-4 big buttons, the rest small. The centre
+  "GRAND TITAN!" card and the separate FINISHER bar are gone. Robot: PUNCH POWER BLAST/GUARD DASH big, DRIVE SWITCH small;
+  vehicle: FIRE POWER BOOST STAND UP big, SWITCH small; CHIMERA: WHIP POWER GUARD big, BLAST DASH small; titan: a small
+  weapon badge, PUNCH POWER(KICK / WHIRL) JUMP big, GUARD DASH WEAPON small, all in one row (`ui/titanhud.ts`).
+- Tutorial cards: one at a time (one element) under the top bar, never over the middle; "Mash to CLAW!" is shown the
+  moment the hold starts (it no longer waits out the 4.2 s gap after another card).
+- Measured (headless, `ui` at rest, pulses off; `.work/round5/integrate/js/h.js H.hud()`): share of the screen height
+  covered by the top band + the bottom band:
+  | state | 960x540 before | 960x540 now | 1920x1080 now |
+  | --- | --- | --- | --- |
+  | robot (standing) | 44.1 % | 20.5 % (9.2 top + 11.3 bottom) | 17.0 % (7.7 + 9.3) |
+  | vehicle | 44.1 % | 20.5 % | 17.0 % |
+  | CHIMERA | 48.3 % | 20.5 % | 17.0 % |
+  | Grand Titan | 65.3 % | 20.5 % | 17.0 % |
+  | with the TEAM UP / GRAND TITAN! / FINISHER! call on | - | 21.4 % | 17.7 % |
+  The tutorial card (transient, under the top bar) is not counted. Stills: `.work/round5/integrate/stills/hudF-*.png`
+  (before: `hud0-*.png`).
+
+### Fixes between the builders' work
+- STAND UP was refused for good after a split when TEAM UP came in the middle of a robot move: the combine snapped the
+  robot to its vehicle but left `robotfight`'s move state set (`rf.busy()` true). game/index.ts now resets it there.
+  The bot's player robot stood 8 % of the robots stage before, 49-62 % after (the rest is driving, breathers and
+  burrowed monsters).
+- The titan's spin kick hits are measured from the kicking feet (`soleR`, `soleL`; was 'front', a point 11 m ahead at
+  12 m + the leap height, over the monster's back): 8 first + 7 second kick hits from 9 spin kicks in the final 600 s
+  bot run (the R21 owner's run: 1 spin kick, no hits).
+- Titan fights: its core damage x `KID.titanCore` 0.8, and the giant stays into the next wave until it has fought
+  `KID.titanStay` 20 s (banner "GRAND TITAN keeps going"): bot titan stints 26-77 s, median about 44 s (were 3-27 s);
+  the robots' and CHIMERA's damage is unchanged (the robots stage is not slower).
+- CHIMERA in tight turns at a gallop: the turn rate falls to 28 % at full speed (was 50 %, from 4 m/s, was 6): planted
+  foot slide running in a circle max 0.41 -> 0.25 m a tick, average 0.12 -> 0.06, straight run 0.09 -> 0.07; the cost:
+  90 deg turn to the stick 0.52 -> 0.82 s (`.work/round5/integrate/chim-mobility-after.txt`, the chimera owner's
+  mobility.js). Still visible in a hard circle.
+- "Mash to CLAW!" shows the moment the hold starts.
+
+### Measured 30 Nov (headless, 960x540, `manual=1`, no console errors in any run)
+- Cold teen bot, 600.2 s of game clock (`js/bot10.js`, `bot600-teen.txt`): wave 10, 27 kills, 0 losses, 6 titan calls.
+  | stage | loop s | kills | damage melee : blaster | peak calls / triangles |
+  | --- | --- | --- | --- | --- |
+  | robots (vehicles + standing) | 268 | 1 | 93 % : 7 % (raw, whole squad, POWER counted as melee) | 172 / 446k |
+  | CHIMERA | 87 | 3 | 99 % : 1 % (core damage) | 189 / 371k |
+  | Grand Titan | 317 | 23 | 92 % : 8 % (raw) | 170 / 363k |
+  | cutscenes | 81 | - | - | 152 / 422k |
+  (Loop seconds add up past 600 because the game clock stops in cutscenes.) The robots stage kills little because TEAM
+  POWER fills before the monster dies (by design since round 3).
+- First person on (`view=fp`, 300 s, first person 73 % of the samples): peak 128 calls / 465k triangles; no errors.
+- Scripted first-time player (`kidsim`, seeds 1-3, 240 s): TEAM UP full 27.6 / 25.5 / 26.3 s, GRAND TITAN 56.7 / 54.6 /
+  55.3 s, titan stints 59 / 65 / 44 s.
+- `cast=mil` bot (300 s, round 4's mil_eval.js): call 43.8, build 47.3, CHIMERA 59.3, first kill 69.7, wave 5, 8 kills,
+  no console errors. Not proven identical to before: another session changes the military game.
+- `npx tsc --noEmit` 0; `vite build --config vite.pages.config.ts` ok.
+- Stills (looked at): first person `stills/F-<ROBOT>-sheet.png` (idle, combo, POWER), `F-chim-sheet.png` (whip, grab,
+  claw), `F-titan-sheet.png` (combo, spin kick, flight, dive); third vs first person `cmp-robot.png`, `cmp-chim.png`,
+  `cmp-titan.png`. Scripts: `fprobots.sh`, `fpbig.sh`, `hud.sh`, `hudx.sh`.
+
+### Third vs first person, for a child (judged from the stills, nobody has played it)
+- Robots: third person reads better. First person shows the fist landing big, but the child loses their own robot
+  (its colour, its pose, where it is), the monster fills the frame at punch range, and the ground warning rings are
+  under the view. Kept as an option.
+- CHIMERA: third person reads better; in first person the whip and the grab pull out to an over-the-head view anyway,
+  and the claw hold is a 40 % pull-out. The idle first-person view is mostly monster.
+- Grand Titan: first person reads at least as well and maybe better: the chase camera is 50 m back and the monster is
+  small behind the giant, while first person shows the shield, the crane claw and the monster big; the spin kick and
+  the dive pull out and read well.
+
+### Still wrong / not done
+- No human, let alone a child, has played any of it; no pad was used (the pad View button is untested on hardware).
+- Phoenix's rising spin and Kitsune's tail fan can still fill the first-person frame for a moment (its wings / tails sweep
+  past the lens without moving the head far enough to trigger the pull-out); Aspidochelone's shoulder pads fill the
+  lower third.
+- Kitsune and Phoenix have no JUMP button on the HUD (Space / A works; the start sheet lists it).
+- CHIMERA feet still slide in a hard circle (0.25 m a tick at worst).
+- Late waves (2-3 monsters) give the titan the longer stints (77 s); a lone monster as the titan takes 10-35 s.
+- The robots' blaster share counts the AI squad too (RF_STATS has no player-only split).
+
+### Coordinator repro (round 5 integrator, after the above): CHIMERA drawn with the old kit and never finishing wave 1
+- Cause: a load race, not a military hunk. `__play.advance` in a synchronous loop from a cold start never yields, so no
+  model ever loaded; the TEAM UP came at about 1 s of wall time, before `chimera-teen.glb` was adopted. CHIMERA was the
+  code-built kit (dark body, flat purple plate, old fan) with no teen moves (`chimera.moves` undefined): the main button
+  said WHIP but nothing ran, no damage, and the beast walked into the monster (the keep-out measured 16 m to the
+  monster's CENTRE). A human on a slow connection could hit the same thing.
+- Fixes (TEEN): play starts only once the machines, the teen CHIMERA and the Grand Titan are loaded (`teenLoaded` in
+  game/index.ts; `INFO.kidLoading`; the start card reads "Loading..."), and TEAM UP is also refused before that (goto paths
+  skip the start card). The Ridgeback keeps CHIMERA 16 m off its SPINE segment (+-12 m along its yaw), not its centre
+  (`ember/index.ts keepOffChimera`, TEEN branch; the mil branch unchanged).
+- The repro exactly as sent now stays on the start card for its 300 s (the loop never lets the models load). With one
+  `await` for the models first, then the same loop: 24 s fight, 49 s CHIMERA with the first kill, 299 s wave 6, 8 kills,
+  goal and core moving all the way (`.work/round5/integrate/repro-300.txt`); CHIMERA root to the monster's spine at least
+  14.2 m (sampled every 0.5 s). Still `stills/repro-chim-mid2.png`: the teen model clawing the monster. Regression: cold
+  teen bot 600 s wave 11, 27 kills, no console errors; `cast=mil` bot identical to the run before the fix.

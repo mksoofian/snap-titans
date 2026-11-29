@@ -48,6 +48,9 @@ export function createSwarm(ctx: PlayCtx): SwarmLike {
   // ---- state ---------------------------------------------------------------------------------------------------
   const px = new Float32Array(N), pz = new Float32Array(N), yaw = new Float32Array(N), age = new Float32Array(N);
   const bite = new Float32Array(N), ph = new Float32Array(N), on = new Uint8Array(N);
+  /** R20 (cast=mil): reeled in by CHIMERA's grapple line: seconds left in flight (0 = not flying), flight length, start
+   *  and end points */
+  const fly = new Float32Array(N), flyDur = new Float32Array(N), fx0 = new Float32Array(N), fz0 = new Float32Array(N), fx1 = new Float32Array(N), fz1 = new Float32Array(N);
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p3 = new THREE.Vector3(), eu = new THREE.Euler();
   const zero = new THREE.Matrix4().makeScale(0, 0, 0), at = new THREE.Vector3(), dieEv = { at: new THREE.Vector3(), n: 1 };
   let alive = 0, clock = 0;
@@ -56,7 +59,7 @@ export function createSwarm(ctx: PlayCtx): SwarmLike {
   bodies.visible = false; glows.visible = false;
 
   function kill(i: number): void {
-    on[i] = 0; alive--;
+    on[i] = 0; alive--; fly[i] = 0;
     const y = ctx.level.groundY(px[i], pz[i]);
     dieEv.at.set(px[i], y + 1, pz[i]);
     ctx.fx.debris(dieEv.at, { count: 8, speed: 9, size: 0.7, life: 1.6, color: 0x2a2522 });
@@ -110,6 +113,18 @@ export function createSwarm(ctx: PlayCtx): SwarmLike {
         if (!on[i]) continue;
         age[i] += dt;
         if (age[i] < 0) { bodies.setMatrixAt(i, zero); continue; }
+        if (fly[i] > 0) {
+          // reeled in: an arc to CHIMERA's feet, tumbling, crushed on landing
+          fly[i] = Math.max(0, fly[i] - dt);
+          const u = 1 - fly[i] / flyDur[i];
+          px[i] = fx0[i] + (fx1[i] - fx0[i]) * u; pz[i] = fz0[i] + (fz1[i] - fz0[i]) * u;
+          const gy = ctx.level.groundY(px[i], pz[i]) + 14 * u * (1 - u) + 1;
+          q.setFromEuler(eu.set(u * 9, yaw[i], u * 5));
+          m4.compose(p3.set(px[i], gy, pz[i]), q, sc.set(1.55, 1.55, 1.55));
+          bodies.setMatrixAt(i, m4);
+          if (fly[i] <= 0) kill(i);
+          continue;
+        }
         bite[i] = Math.max(0, bite[i] - dt);
         // chase the nearest machine on the ground (the Phoenix flies over them)
         let best: MachineId | null = null, bd = Infinity;
@@ -153,8 +168,19 @@ export function createSwarm(ctx: PlayCtx): SwarmLike {
       bodies.instanceMatrix.needsUpdate = true;
     },
     reset() {
-      on.fill(0); alive = 0; hide();
+      on.fill(0); fly.fill(0); alive = 0; hide();
       bodies.visible = glows.visible = false;
+    },
+    reel(c, r, to, seconds) {
+      let n = 0;
+      for (let i = 0; i < N; i++) {
+        if (!on[i] || age[i] < SCUTTLER.rise || fly[i] > 0) continue;
+        if (Math.hypot(px[i] - c.x, pz[i] - c.z) > r + SCUTTLER.hitR) continue;
+        fly[i] = flyDur[i] = Math.max(0.1, seconds); fx0[i] = px[i]; fz0[i] = pz[i];
+        fx1[i] = to.x + (n % 3 - 1) * 2.5; fz1[i] = to.z + Math.floor(n / 3) * 2.5;
+        n++;
+      }
+      return n;
     },
     clearArea(c, r) {
       // round 3 integrator: a transformation cutscene forms a giant here: crawlers inside the ring step out to its edge

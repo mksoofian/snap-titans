@@ -38,6 +38,8 @@ export function createGrandTitan(ctx: PlayCtx, url: string): GrandTitanLike {
   const mat = new RigMaterial(0xdfe9ff); mat.setGlow(1);
   const gt = new GrandTitan({ url, cel: mat.cel, hidden: true });
   ctx.scene.add(gt.group);
+  // round 5 integrator (TEEN first-person view, fxcam/fpview.ts): the eye point and the head hidden while the camera is in it
+  gt.group.userData.fpEye = (out: THREE.Vector3, hide: boolean): THREE.Vector3 => gt.fpEye(out, hide);
   const ready = gt.ready.then((ok) => {
     if (ok && gt.mesh && gt.shadowGeo) addShadowLod(gt.mesh, gt.shadowGeo);
     if (ok) gt.group.visible = false;

@@ -413,6 +413,40 @@ export function createFxCam(ctx: PlayCtx): FxCamLike {
     snd('pl.metal', e.at, { size: 1 }); shake(0.7, null);
   });
   E.on('chimera.guard', (e) => { guardOn = e.on; guardTick = 0; if (e.on) { snd('pl.shell', e.at); wingFx(true); } });
+  // ---- R19 / R20 (cast=mil): the tail whip, the grapple line, the claws, the pounce, a standing dash (sound hooks:
+  // 'whoosh' + 'pl.crack' whip, 'pl.launch' / 'pl.hook' / 'hydraulic' line, 'clank' + 'pl.metal' claws, 'pl.slam'
+  // finisher, 'pl.step' landing)
+  E.on('chimera.whip', (e) => {
+    snd('whoosh', e.at, { dur: 0.35, gain: 0.9 });
+    if (e.hits) { snd('pl.crack', e.at, { gain: 0.75 }); shake(0.5, null); radial(0.18, e.at); }
+    dust(groundAt(e.at, v2), { radius: 14, count: 16, life: 1.0, color: DUST, height: 0.8 });
+    fx.ring(v2, { ground: true, radius: 26, color: 0xcfe0f0, life: 0.35, width: 1.4, intensity: 1.2 });
+  });
+  E.on('chimera.pull', (e) => {
+    if (e.stage === 'throw') snd('pl.launch', e.at, { gain: 0.8 });
+    else if (e.stage === 'wrap') { snd('pl.hook', e.to, { gain: 0.9 }); fx.sparks(e.to, UP, { count: 18, speed: 14, spread: 1.6, size: 0.18, color: WHITE, color2: STEEL }); shake(0.25, null); }
+    else if (e.stage === 'reel') { snd('hydraulic', e.to, { dur: 0.4, size: 0.9 }); dust(groundAt(e.to, v2), { radius: 10, count: 22, life: 1.4, color: DUST, height: 1.2 }); shake(0.45, null); }
+    else snd('pl.buzz', e.at, { gain: 0.4 });
+  });
+  E.on('chimera.claw', (e) => {
+    if (!e.hit) { snd('whoosh', e.at, { dur: 0.15, gain: 0.4 }); return; }
+    snd('clank', e.at, { size: e.finisher ? 1 : 0.55 + 0.05 * Math.min(8, e.combo), gain: 0.8 });
+    sndLimited('pl.metal', e.at, { size: 0.6, gain: 0.5 });
+    if (e.finisher) { snd('pl.slam', e.at, { size: 0.7, gain: 0.8 }); fx.post.flash(0.1, 0xeaf4ff); shake(0.9, null); radial(0.3, e.at); fx.ring(e.at, { radius: 12, color: EMBER_ORANGE, life: 0.4, intensity: 2.4 }); }
+    else shake(0.18 + 0.03 * Math.min(8, e.combo), null);
+  });
+  E.on('chimera.pounce', (e) => {
+    if (e.stage === 'leap') { snd('whoosh', e.at, { dur: 0.5, gain: 0.8 }); snd('hydraulic', e.at, { dur: 0.3, size: 0.8 }); return; }
+    groundAt(e.at, v2);
+    dust(v2, { radius: 12, count: 26, life: 1.6, color: DUST, height: 1.2 });
+    fx.ring(v2, { ground: true, radius: 20, color: 0xb8c2d0, life: 0.6, width: 2.4, intensity: 1.6 });
+    snd('pl.step', e.at, { size: 1 }); shake(0.7, null);
+  });
+  E.on('machine.dash', (e) => {
+    if (e.dodged) { fx.glint(v2.set(e.at.x, e.at.y + 5, e.at.z), { size: 6, color: 0xeaf4ff, intensity: 3, life: 0.2 }); return; }
+    dust(groundAt(e.at, v2), { radius: 3, count: 8, life: 0.8, color: DUST, height: 0.5 });
+    snd('hydraulic', e.at, { dur: 0.2, size: 0.5 });
+  });
   // ---- the strike
   E.on('strike.start', (e) => { snd('riser', e.at, { dur: 1.1 }); fx.post.letterbox(1); });
   E.on('strike.pulse', (e) => {

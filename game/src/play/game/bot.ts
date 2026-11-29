@@ -8,8 +8,10 @@ import * as THREE from 'three';
 import { STEP, type GameLike, type PlayCtx } from '../types';
 import { RULES } from './rules';
 import { INFO } from './info';
+import { CF_INFO } from './chimerafight';
 import { TEEN } from '../cast';
 import { buildGrid, findPath } from './nav';
+import { RF_HUD } from './robotfight';
 
 const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), goal = new THREE.Vector3(), lead = new THREE.Vector3(), lastEmber = new THREE.Vector3(), emberVel = new THREE.Vector3();
 let emberHas = false;
@@ -61,12 +63,51 @@ function pickTarget(ctx: PlayCtx, from: THREE.Vector3): void {
   for (let k = 0; k < 3 && H.focus !== H.list[best]; k++) H.cycle(1, from);
 }
 let lastFocus: unknown = null;
+/** R20 (cast=mil) bot: the claw mash slot (presses every 0.13 s), the paw pin hold and when it last pinned */
+let mashI = -1, pinHold = false, pinT = -99;
 /** R13: the bot's last form press (s of sim time) so it never spams the change */
 let formTapT = -9;
 /** R13: stand up for an opening (core open, staggered, toppled, held by the hook) near it, walk in, rake it, fire the
  *  sniper tail on the way; back to the vehicle when it burrows, moves away or winds up a slam close by. Returns true
  *  while the standing form drives the bot this tick. */
+let dashTapT = -9;
+/** round 5 (R19, TEEN): the robots fight hand to hand. Stand up whenever a monster is up within 80 m and stay standing;
+ *  walk to its flank and hold PUNCH (the combo chains while held), POWER as soon as it refills, DASH out of a slam /
+ *  sweep wind-up or a bulge close by, the blaster (Shift) only from far away (Aspidochelone: GUARD on a wind-up). */
+function robotBot(ctx: PlayCtx, game: GameLike, u: { root: THREE.Object3D; yaw: number; muzzle(o: THREE.Vector3): THREE.Vector3 }): boolean {
+  const ember = ctx.ember, m = ctx.machines, F = INFO.forms[game.active];
+  if (!m.formK || !F) return false;
+  const p = u.root.position, t = game.time;
+  const d = Math.hypot(ember.pos.x - p.x, ember.pos.z - p.z);
+  const up = ember.exposed && ember.state !== 'dead';
+  if (up && !F.stand && d < 80 && t - formTapT > 2 && F.melee < 0) { ctx.input.tap('v'); formTapT = t; }
+  if (!F.stand && m.formK(game.active) <= 0) return false;
+  if (m.formK(game.active) < 1) return true;
+  const R = RF_HUD;
+  const wu = ember.windup ?? '', left = ember.windLeft ?? 9;
+  const danger = up && (((wu === 'slam' || wu === 'sweep') && left < 0.6 && d < 30) || (ember.state === 'tell' && Math.hypot(ember.target.x - p.x, ember.target.z - p.z) < 22));
+  const fx = Math.sin(ember.yaw), fz = Math.cos(ember.yaw);
+  const along = Math.max(-10, Math.min(10, (p.x - ember.pos.x) * fx + (p.z - ember.pos.z) * fz));
+  const side = ((p.x - ember.pos.x) * fz - (p.z - ember.pos.z) * fx) >= 0 ? 1 : -1;
+  goal.set(ember.pos.x + fx * along + fz * side * 13, 0, ember.pos.z + fz * along - fx * side * 13);
+  ember.aimPoint(v1); u.muzzle(v2); aimAt(ctx, v1, 900, v2);
+  if (danger) {
+    const ox = ember.state === 'tell' ? ember.target.x : ember.pos.x, oz = ember.state === 'tell' ? ember.target.z : ember.pos.z;
+    goal.set(p.x + (p.x - ox), 0, p.z + (p.z - oz));
+    steer(p, u.yaw, goal, 0);
+    if (R.third === 'GUARD' && ember.state !== 'tell' && d < 24) keys.shift = true;
+    else if (R.dashFill >= 1 && t - dashTapT > 0.6) { ctx.input.tap('f'); dashTapT = t; } // round 5 integrator: DASH is F / X
+    return true;
+  }
+  steer(p, u.yaw, goal, 3);
+  if (d < 24) {
+    keys.j = true;
+    if (R.powerFill >= 1 && F.melee < 0) ctx.input.tap('k');
+  } else if (d > 40 && R.third === 'BLAST') keys.shift = !!ctx.aim && ctx.aim.hit !== 'ground' && ctx.aim.hit !== 'nothing';
+  return true;
+}
 function standingBot(ctx: PlayCtx, game: GameLike, u: { root: THREE.Object3D; yaw: number; muzzle(o: THREE.Vector3): THREE.Vector3 }, _dt: number): boolean {
+  if (TEEN) return robotBot(ctx, game, u);
   const ember = ctx.ember, m = ctx.machines, F = INFO.forms[game.active];
   if (!m.formK || !F) return false;
   const p = u.root.position;
@@ -91,6 +132,7 @@ function standingBot(ctx: PlayCtx, game: GameLike, u: { root: THREE.Object3D; ya
 }
 /** R17 (TEEN): CHIMERA has FIRE, POWER (charge and smash) and GUARD: walk at the focus, fire at it, charge it from
  *  12-40 m, guard when a slam or tail whip winds up close */
+let mashT = -9;
 function kidChimeraBot(ctx: PlayCtx, head: THREE.Vector3): void {
   const { chimera, input } = ctx, ember = ctx.ember, K = INFO;
   const live = ember.spawned !== false && ember.state !== 'dead';
@@ -99,38 +141,69 @@ function kidChimeraBot(ctx: PlayCtx, head: THREE.Vector3): void {
     const wu = e.windup ?? '';
     if ((wu === 'slam' || wu === 'sweep') && Math.hypot(e.pos.x - chimera.pos.x, e.pos.z - chimera.pos.z) < 48 && K.kidGuardCd <= 0 && K.kidGuardOn <= 0) input.tap('shift');
   }
+  // round 5 (R20): WHIP up close, GRAB when the button says so, mash CLAW! while it is held (about 7 presses a second),
+  // POUNCE from mid range, DASH to close a long gap, BLAST (hold E) while it is far and the grab is refilling
+  const C = CF_INFO, t = ctx.game.time;
+  if (C.main === 'claw') { if (t - mashT >= 0.14) { mashT = t; input.tap('j'); } ember.aimPoint(v2); ctx.controls?.lookAt(v2); return; }
+  if (C.main === 'busy') { ember.aimPoint(v2); ctx.controls?.lookAt(v2); return; }
   if (live && ember.exposed) {
-    const d = Math.hypot(ember.pos.x - head.x, ember.pos.z - head.z);
+    const d = Math.hypot(ember.pos.x - chimera.pos.x, ember.pos.z - chimera.pos.z);
     goal.set(ember.pos.x, 0, ember.pos.z);
-    steer(chimera.pos, chimera.yaw, goal, 22);
-    if (d < 40 && d > 10 && K.kidPower <= 0 && !chimera.charging) input.tap('k');
+    steer(chimera.pos, chimera.yaw, goal, 24);
     ember.aimPoint(v2); aimAt(ctx, v2, 520, head);
-    keys.j = ctx.aim ? ctx.aim.hit !== 'ground' && ctx.aim.hit !== 'nothing' : true;
+    const onIt = ctx.aim ? ctx.aim.hit !== 'ground' && ctx.aim.hit !== 'nothing' : true;
+    if (C.main === 'grab' && onIt) input.tap('j');
+    else if (d > 24 && d < 62 && C.powerFill >= 1 && (C.grabFill < 1 || d < 40)) input.tap('k');
+    else if (d < 40) { if (t - mashT >= 0.3) { mashT = t; input.tap('j'); } }
+    else if (d > 85 && C.dashFill >= 1) input.tap('f');
+    keys.e = d >= 40 && onIt && C.grabFill < 1;
   } else {
     goal.set(0, 0, 0);
     steer(chimera.pos, chimera.yaw, goal, 30);
   }
 }
-/** round 3 (TEEN): the GRAND TITAN: walk at the focus, guard its wind-ups close by, POWER (wing slash) and PUNCH up
- *  close, FIRE (dragon bolts) from further out, the FINISHER as soon as it is offered */
+/** R21 (TEEN): the GRAND TITAN fights hand to hand: run at the focus (DASH to close a gap), mash PUNCH up close (the
+ *  weapon's combo), the KICK every few seconds, POWER when it is ready, GUARD the wind-ups close by, the FINISHER as soon
+ *  as it is offered; the WEAPON changes 4 s in and then every 4 s of titan time (all five in turn: the blaster fires from range);
+ *  7 s in and then every 30 s it takes off (holds JUMP), flies at the monster and dive-kicks it */
+const tb = { wpnAt: 0, flyAt: 9, mashT: 0, kickT: 0, flyT: -1, dove: false };
 function titanBot(ctx: PlayCtx): void {
-  const { chimera, input } = ctx, ember = ctx.ember, T = INFO.titan, p = chimera.pos;
+  const { chimera, input } = ctx, ember = ctx.ember, T = INFO.titan, p = chimera.pos, ft = T.fightT;
+  if (ft < 0.1) { tb.wpnAt = 4; tb.flyAt = 7; tb.flyT = -1; }
   const live = ember.spawned !== false && ember.state !== 'dead';
-  for (const e of ctx.embers ?? [ember]) {
+  if (!T.flying && T.grounded) for (const e of ctx.embers ?? [ember]) {
     if (e.spawned === false || e.state === 'dead') continue;
     const wu = e.windup ?? '';
     if ((wu === 'slam' || wu === 'sweep') && (e.windLeft ?? 9) < 0.9 && Math.hypot(e.pos.x - p.x, e.pos.z - p.z) < 42) keys.shift = true;
   }
+  // the weapon wheel
+  if (ft >= tb.wpnAt && !T.act) { tb.wpnAt = ft + 4; input.tap('e'); }
+  tb.mashT -= 1 / 60; tb.kickT -= 1 / 60;
   if (live && ember.exposed) {
     const d = Math.hypot(ember.pos.x - p.x, ember.pos.z - p.z);
     goal.set(ember.pos.x, 0, ember.pos.z);
-    if (!keys.shift) steer(p, chimera.yaw, goal, 20);
     ember.aimPoint(v2); aimAt(ctx, v2, 150, p);
+    // a flight: hold JUMP to take off and climb, fly over, dive kick
+    if (tb.flyT < 0 && ft >= tb.flyAt && T.grounded && T.fuel > 0.8 && !T.act && !keys.shift) { tb.flyT = 0; tb.dove = false; }
+    if (tb.flyT >= 0) {
+      tb.flyT += 1 / 60;
+      if (tb.flyT < 2.2) keys.space = true;
+      steer(p, chimera.yaw, goal, 4);
+      if (tb.flyT > 2.4 && !tb.dove && (T.flying || !T.grounded) && d < 55) { tb.dove = true; input.tap(T.weapon === 'blaster' ? 'k' : 'j'); } // PUNCH in the air = DIVE
+      if (tb.flyT > 6 || (tb.flyT > 2.4 && T.grounded && !T.diving)) { tb.flyT = -1; tb.flyAt = ft + 30; }
+      return;
+    }
+    if (!keys.shift) steer(p, chimera.yaw, goal, T.weapon === 'blaster' ? 50 : 16);
     if (keys.shift) return;
+    // round 5 integrator (one scheme): DASH F / X; POWER right click / LT = the spin kick (the wing whirl with ROTOR BLADES)
+    if (T.weapon !== 'blaster' && d > 40 && d < 80 && T.dash >= 1) input.tap('f');
     if (T.finReady && !T.act) input.tap('enter');
-    else if (d < 28 && T.power <= 0 && !T.act) input.tap('f');
-    else if (d < 30 && !T.act) input.tap('k');
-    else if (d >= 30) keys.j = ctx.aim ? ctx.aim.hit !== 'ground' && ctx.aim.hit !== 'nothing' : true;
+    else if (T.weapon === 'rotor' && d < 32 && T.power <= 0 && !T.act) input.tap('k');
+    else if (d < 34 && tb.kickT <= 0 && T.kick >= 1 && T.combo === 0 && T.weapon !== 'claw' && T.weapon !== 'rotor') { tb.kickT = 3.5; input.tap('k'); }
+    else if (T.weapon === 'blaster') {
+      // bolts; now and then a charged beam (hold)
+      if (Math.floor(ft / 6) % 3 === 2) keys.j = true; else if (tb.mashT <= 0) { tb.mashT = 0.4; input.tap('j'); }
+    } else if (d < 36 && tb.mashT <= 0) { tb.mashT = 0.14; input.tap('j'); }
   } else {
     goal.set(0, 0, 0);
     steer(p, chimera.yaw, goal, 30);
@@ -152,13 +225,13 @@ export function botTick(ctx: PlayCtx, game: GameLike, dt: number): void {
   if (INFO.cut.on) { input.setVirtual(keys); return; }
   switch (game.phase) {
     case 'start':
-      gridT = -1; path = []; formTapT = -9;
+      gridT = -1; path = []; formTapT = -9; mashI = -1; pinHold = false; pinT = -99;
       input.tap('enter');
       break;
     case 'approach':
     case 'fight': {
       if (game.active !== 'KITSUNE') input.tap('1');
-      if (INFO.forms[game.active]?.stand && !(ember.exposed && ember.state !== 'dead') && game.time - formTapT > 2 && INFO.forms[game.active].melee < 0) { input.tap('v'); formTapT = game.time; }
+      if (!TEEN && INFO.forms[game.active]?.stand && !(ember.exposed && ember.state !== 'dead') && game.time - formTapT > 2 && INFO.forms[game.active].melee < 0) { input.tap('v'); formTapT = game.time; }
       const u = machines.units[game.active];
       const p = u.root.position;
       // horde: flee any bulge near me; shoot Scuttlers that come close
@@ -214,7 +287,8 @@ export function botTick(ctx: PlayCtx, game: GameLike, dt: number): void {
       const C = INFO.chim, bad = C.botBad;
       const head = chimera.headPos(v1);
       if (TEEN && INFO.titan.on) { titanBot(ctx); break; }
-      if (TEEN) { kidChimeraBot(ctx, head); if (INFO.titan.present && INFO.titan.meter >= 1) input.tap('enter'); break; }
+      // round 5: URL botnotitan=1 keeps the bot as CHIMERA (tests of CHIMERA's fighting)
+      if (TEEN) { kidChimeraBot(ctx, head); if (INFO.titan.present && INFO.titan.meter >= 1 && ctx.flags.get('botnotitan') !== '1') input.tap('enter'); break; }
       const list = ctx.embers ?? [ember];
       const live = (e: typeof ember): boolean => e.spawned !== false && e.state !== 'dead';
       if (!bad && !C.hold) {
@@ -239,17 +313,28 @@ export function botTick(ctx: PlayCtx, game: GameLike, dt: number): void {
         keys.j = C.sel === 0;
         break;
       }
-      const guns = C.botGuns;
-      if (!bad && !guns && C.counterT > 0) { input.tap('f'); break; }
+      const guns = C.botGuns, M = C.mel;
       if (ember.exposed && live(ember)) {
         const d = Math.hypot(ember.pos.x - head.x, ember.pos.z - head.z);
         const down = (ember.staggered ?? 0) > 0 || (ember.toppled ?? 0) > 0;
         const wu = ember.windup ?? '';
         goal.set(ember.pos.x, 0, ember.pos.z);
         if (!keys.shift) steer(chimera.pos, chimera.yaw, goal, bad ? 26 : 22);
-        if (!bad) {
-          if (!guns && d < 24 && (down || (wu !== 'slam' && wu !== 'sweep' && ember.state === 'surface'))) input.tap('f');
-          else if (d < 34 && d > 12 && !chimera.charging && C.cd[4] <= 0 && wu !== 'slam') input.tap('k');
+        if (!bad && !guns) {
+          // R20 (cast=mil): the melee button. Claws: mash (a press every 0.13 s); after a finisher on a reeling one, hold
+          // it to PIN (then the hold code above wrenches and strikes). The line when it is beyond whip reach and aimed;
+          // the tail whip when it is in reach; the pounce (X) to close in when the line is rewinding
+          const reeling = down || M.clawWin > 0;
+          if (M.mode === 'claw') {
+            if (reeling && M.combo >= 5 && game.time - pinT > 6) { keys.f = true; pinHold = true; }
+            else if (pinHold && keys.f !== true) { pinHold = false; pinT = game.time; }
+            if (!pinHold && Math.floor(game.time / 0.13) !== mashI) { mashI = Math.floor(game.time / 0.13); input.tap('f'); }
+          } else if (M.mode === 'line' && !M.line) input.tap('f');
+          else if (M.mode === 'whip' && M.whipCd <= 0 && M.lineD >= 0 && M.lineD < 21 && !chimera.charging) input.tap('f');
+          else if (M.lineD > 22 && M.lineD < 40 && M.pounceCd <= 0 && M.lineCd > 0.5 && !chimera.charging) input.tap('x');
+          else if (d < 34 && d > 12 && !chimera.charging && C.cd[4] <= 0 && wu !== 'slam' && M.mode !== 'claw') input.tap('k');
+        } else if (!bad) {
+          if (d < 34 && d > 12 && !chimera.charging && C.cd[4] <= 0 && wu !== 'slam') input.tap('k');
         }
         // weapons by range (bad: the gun pods only)
         const open = ember.coreOpen > 0 || down;

@@ -15,6 +15,12 @@ Read this part first; everything below it is the older note from the move of 28 
   colour wipe + unfold (`machines/teenstyle.ts`); combine is the five teen vehicles each becoming its part (`combine/teencut.ts`, `TEEN_DOCKS`);
   teen CHIMERA model from the owner-picked picture A (`art/concept/exo/chimera/`, `tools/blender/chimera_teen.py`, `teen/chimera-teen.glb`);
   ROBOTS -> CHIMERA -> GRAND TITAN ladder on the HUD, Grand Titan about 70 s into a first game. Tripo that night: 100 more credits, balance 1,195.
+- Round 5 (30 Nov; owner rulings R19-R21 "for the TEEN cast" and the military session's R19-R23 in `play-round2.md`): melee-first fighting.
+  Teen: robots run fast, PUNCH combos and own styles (`game/robotfight.ts`, `machines/styles.ts`); CHIMERA tail whip, grapple pull, claw frenzy,
+  no bite (`game/chimerafight.ts`, `chimera/whip.ts`); Grand Titan runs, flies, five weapons, mega spin double kick (`game/titanfight.ts`);
+  first-person view as an option (C, `fxcam/fpview.ts`); HUD about 20% of the screen; one control table in `docs/play.md`; start card waits for models.
+  TWO sessions share this folder: this one owns the teen cast, "Snap Titans continuation" owns `cast=mil`; coordinate before editing shared files,
+  one side commits for both.
 - Tripo: 400 credits spent on 29 Nov evening (5 vehicles, Grand Titan, its split); balance 1,295. Owner OK'd credits "as needed" for this build.
 - Not done: no person has played it; gamepad labels unseen; sound pass; no teen picture or model of the beast form (CHIMERA is the
   29 Nov model); crane truck far side lumpy; Grand Titan ankle/elbow seams and shoulder guard grazing the wing in the finisher;

@@ -14,7 +14,8 @@
  */
 import * as THREE from 'three';
 import { LEVEL, UNIT_ORDER, type EmberLike, type EmberTune, type WeaponKind, type GameLike, type GotoName, type LevelSolid, type MachineId, type MachineUnit, type Phase, type PlayCtx, type PlayState, type Site } from '../types';
-import { ARMS, CHIMERA_ROW, DRUM, GRAPPLE, FIGHT, GRAVITY, HANDLING, HOP_COOLDOWN, KEY_NAMES, KID, kidWave, RULES, SLOTS, SPECIAL, SPEED, TITAN, WEAPON } from './rules';
+import { ARMS, CHIMERA_ROW, DRUM, GRAPPLE, FIGHT, GRAVITY, HANDLING, HOP_COOLDOWN, KEY_NAMES, KID, kidWave, MOBILITY, RULES, SLOTS, SPECIAL, SPEED, TITAN, WEAPON } from './rules';
+import { createMilMelee } from './milmelee';
 import { createBoxTarget, createWeapons, emberTarget, WEAPON_SPECS, type FireOpts, type HookInfo, type WeaponHit, type WeaponTarget } from '../weapons';
 import { botTick } from './bot';
 import { bodyOf, bodySeg, fitBodies, rectDepth, segSeg, type Body } from './bodies';
@@ -27,8 +28,11 @@ import { TEEN_SPOTS } from '../machines/whole';
 import { keyName, type PromptAction } from '../ui/prompts';
 import { GRAND_TITAN_URL, TEEN } from '../cast';
 import { createGrandTitan, TITAN_FACE } from './titan';
+import { createTitanFight } from './titanfight';
 import type { TitanEvent } from '../grandtitan';
 import { createTeenCut, SPLIT_LEN, SPLIT_SIDE } from '../combine/teencut';
+import { CF_INFO, createChimFight } from './chimerafight';
+import { createRobotFight, type RobotFight } from './robotfight';
 
 const wrap = (a: number): number => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
 const clamp = (x: number, a: number, b: number): number => Math.max(a, Math.min(b, x));
@@ -166,7 +170,7 @@ export function createGame(ctx: PlayCtx): GameLike {
   /** the shared fire options, cleared (no allocation per shot) */
   function fo0(): FireOpts {
     fo.lock = null; fo.anchor = undefined; fo.rack = undefined; fo.up = undefined; fo.damage = undefined; fo.spread = undefined;
-    fo.scale = undefined; fo.reach = undefined; fo.hold = undefined;
+    fo.scale = undefined; fo.reach = undefined; fo.hold = undefined; fo.hitStop = undefined;
     return fo;
   }
   const m0 = new THREE.Vector3(), m1 = new THREE.Vector3(), aimPt = new THREE.Vector3(), UPV = new THREE.Vector3(0, 1, 0), hookAnchorV = new THREE.Vector3();
@@ -196,17 +200,24 @@ export function createGame(ctx: PlayCtx): GameLike {
     power: ['POWER does a super move!', 'special'],
     open: ['It is glowing: hit it now!', 'fire'],
     stand: ['STAND UP to punch it!', 'form'],
+    punch: ['Mash PUNCH!', 'fire'],
+    dash: ['DASH to dodge!', 'grab'], // round 5 integrator: DASH is F / X in every form
     switch: ['SWITCH to drive a friend!', 'switch'],
     teamup: ['Team up into one giant robot!', 'call'],
-    chim: ['FIRE to blast, POWER to smash!', 'special'],
+    chim: ['WHIP it with your tail!', 'fire'],
+    whipgrab: ['Too far? WHIP grabs it!', 'fire'],
+    claw: ['Mash to CLAW!', 'fire'],
     guard: ['GUARD blocks big hits!', 'brace'],
     titan: ['Become the GRAND TITAN!', 'call'],
     titanbar: ['Fill TITAN POWER for the GRAND TITAN!', 'fire'],
-    titanplay: ['FIRE, PUNCH and POWER smash it!', 'special'],
+    titanplay: ['Mash PUNCH!', 'fire'], // R21: hand to hand first (game/titanfight.ts)
+    titanfly: ['Hold JUMP to fly!', 'hop'],
+    titanweapon: ['WEAPON changes your power', 'switch'],
   };
   let tipGap = 0;
   function kidTip(key: string): void {
-    if (!TEEN || tipped[key] || tipGap > 0 || cut.on || !hud.tip) return;
+    // round 5 integrator: "Mash to CLAW!" is shown the moment it applies (the hold lasts 3.6 s), even over another card's gap
+    if (!TEEN || tipped[key] || (tipGap > 0 && key !== 'claw') || cut.on || !hud.tip) return;
     tipped[key] = true; tipGap = 4.2;
     const [t, a] = KID_TIPS[key];
     hud.tip(t, a, 3.6);
@@ -269,6 +280,15 @@ export function createGame(ctx: PlayCtx): GameLike {
   const TT = { hp: TITAN.hp as number, power: 0, fin: 0, punchI: 0, turnT: 0, splitT: -1, at: new THREE.Vector3(), yaw: 0, fx: 0, fought: false };
   /** tests and stills: the titan stage's state and the giant (window.__titan) */
   (globalThis as unknown as { __titan?: unknown }).__titan = { TT, get titan() { return titan; }, fill() { tmeter = 1; INFO.titan.meter = 1; }, set(k: number) { tmeter = k; INFO.titan.meter = k; }, split(broken = false) { requestSplit(broken); } };
+  // round 5 integrator (TEEN): play starts only once every model is in (machines, the teen CHIMERA, the Grand Titan).
+  // A quick start used to TEAM UP before chimera-teen.glb was adopted: the code-built kit stood in for CHIMERA, it has no
+  // teen moves (chimera.moves undefined), so the whip did nothing and the beast walked into the monster for good.
+  let teenLoaded = !TEEN;
+  INFO.kidLoading = TEEN;
+  if (TEEN) {
+    const done = (): void => { teenLoaded = true; INFO.kidLoading = false; };
+    Promise.all([machines.modelsReady, chimera.root.userData.modelReady, titan ? titan.ready : true]).then(done, done);
+  }
   if (titan) {
     titan.gt.on('hit', (e) => titanHit(e));
     titan.gt.on('fire', (e) => titanBolt(e));
@@ -287,10 +307,13 @@ export function createGame(ctx: PlayCtx): GameLike {
     // R16: nobody takes damage in a cutscene; TEEN: a machine mid form change (about 1 s) shrugs hits off
     if (cut.on) return;
     if (TEEN && formChanging(u.id)) { INFO.formSaves++; return; }
+    // R19 (cast=mil): a standing machine mid-dash slips the hit
+    if (!TEEN && mob[u.id].iT > 0) { INFO.mob.dodges++; events.emit('machine.dash', { id: u.id, at: u.root.position, dx: mob[u.id].dx, dz: mob[u.id].dz, dodged: true }); return; }
     if (INFO.hop[u.id] >= RULES.dodgeHeight) return; // hopped clear
     const asp = units.ASPIDOCHELONE;
     if (shellT > 0 && !asp.disabled && u.root.position.distanceTo(asp.root.position) <= SPECIAL.shellRange) amount *= 0.5;
     if (standK(u.id) > 0.5) amount *= STAND.armour; // R13: the standing form is tougher
+    if (rf) { amount = rf.hurt(u, amount, at); if (amount <= 0) return; } // R19: dash / roll dodges, GUARD, armour
     if (TEEN) amount *= KID.hurtK; // R17: forgiving
     u.hp = Math.max(0, u.hp - amount);
     damageTaken += amount;
@@ -318,7 +341,7 @@ export function createGame(ctx: PlayCtx): GameLike {
           // round 3 (TEEN): a machine mid form change is not shoved either (it shrugs the whole hit off)
           if (TEEN && formChanging(id)) continue;
           // R13: the blast throws a machine back; a standing one plants its feet and goes a third as far
-          const k = (1 - d / Math.max(1, radius)) * STAND.throwV * (standK(id) > 0.5 ? STAND.throwK : 1) / Math.max(1, d);
+          const k = (1 - d / Math.max(1, radius)) * STAND.throwV * (standK(id) > 0.5 ? STAND.throwK : 1) * (rf ? rf.shoveK(id) : 1) / Math.max(1, d);
           kb[id].x += (u.root.position.x - at.x) * k; kb[id].z += (u.root.position.z - at.z) * k;
         }
       }
@@ -374,6 +397,7 @@ export function createGame(ctx: PlayCtx): GameLike {
     const fightPh = phase === 'approach' || phase === 'fight' || phase === 'call';
     // horde: LINK empties at the call and fills again from damage, also while CHIMERA fights (at half rate)
     const LD = TEEN ? KID.linkDamage : RULES.linkDamage;
+    if (titanOn) tfight?.dealt(amount, kind); // R21: the titan's damage split, melee vs blaster
     // round 3 (TEEN): as CHIMERA the damage fills the GRAND TITAN meter instead; as the titan, the finisher meter
     if (phase === 'chimera' && TEEN && titan?.present) { if (titanOn) TT.fin = Math.min(1, TT.fin + amount / TITAN.finDamage); else tmeter = Math.min(1, tmeter + amount / KID.titanDamage); }
     else if (phase === 'chimera') link = Math.min(1, link + (amount / LD) * 0.5);
@@ -390,7 +414,7 @@ export function createGame(ctx: PlayCtx): GameLike {
     let coreDmg = 0;
     if (TEEN && (fightPh || phase === 'chimera' || phase === 'strike')) {
       // R17: the monster can always be hurt; the glowing weak spot does more, and an open core more again
-      coreDmg = amount * (KID.share[what] ?? KID.share.body) * (open ? KID.openBonus : 1) * (from === 'CHIMERA' ? KID.chimera : 1);
+      coreDmg = amount * (KID.share[what] ?? KID.share.body) * (open ? KID.openBonus : 1) * (from === 'CHIMERA' ? KID.chimera * (titanOn ? KID.titanCore : 1) : 1);
       damageCore(coreDmg);
     } else if (open && (fightPh || phase === 'chimera' || phase === 'strike')) {
       coreDmg = amount * (FIGHT.coreShare[what] ?? FIGHT.coreShare.body);
@@ -636,6 +660,10 @@ export function createGame(ctx: PlayCtx): GameLike {
   // Ridgeback is up close and strikes; everyone is back in the vehicle before the CHIMERA call drive.
   const STAND = { speed: 0.42, armour: 0.6, throwV: 16, throwK: 0.35, formCd: 1.6, aiNear: 42, aiFar: 75, contact: 4 } as const;
   const ALL_STAND = ctx.flags.get('form') === 'stand';
+  /** R19 (cast=mil): standing walk share of the (quicker) vehicle speed; dash / strafe state per machine */
+  const STAND_MUL: number = TEEN ? STAND.speed : MOBILITY.stand;
+  const mob = {} as Record<MachineId, { vx: number; vz: number; lat: number; dashT: number; dashCd: number; iT: number; dx: number; dz: number }>;
+  for (const id of UNIT_ORDER) mob[id] = { vx: 0, vz: 0, lat: 0, dashT: 0, dashCd: 0, iT: 0, dx: 0, dz: 1 };
   const kb = {} as Record<MachineId, THREE.Vector3>;
   const fs = {} as Record<MachineId, { cd: number; mel: number; melCd: number; hitI: number; altT: number; charge: number; wp: number; sx: number; sz: number; down: boolean }>;
   for (const id of UNIT_ORDER) {
@@ -647,12 +675,31 @@ export function createGame(ctx: PlayCtx): GameLike {
   const fv1 = new THREE.Vector3(), fv2 = new THREE.Vector3();
   const standK = (id: MachineId): number => machines.formK?.(id) ?? 0;
   const isStanding = (id: MachineId): boolean => machines.standing?.(id) ?? false;
+  // round 5 (R19, robot fighting owner): TEEN only. The standing robots fight hand to hand (combos, POWER, DASH, the
+  // blaster as a side tool) and move quickly; the vehicles get quicker handling, BOOST and a trick. game/robotfight.ts,
+  // machines/styles.ts. `cast=mil` never builds it (rf stays null and every line below falls back to the old code).
+  const rf: RobotFight | null = TEEN ? createRobotFight({
+    ctx, units, embers, standK, live, active: () => active, time: () => time, hop: INFO.hop, hopV, fireCd,
+    bodyDist: (e, p, out) => tgtOf(e).closest(p, out),
+    aiAim: (u, speed, out) => aiAim(u, speed, out),
+    strike(u, at, dir, dmg, scale) {
+      clawHit.e = null;
+      const o = fo0(); o.damage = dmg; o.reach = 4; o.scale = scale;
+      weapons.fire('claw', at, dir, u.id, o);
+      lastFire[u.id] = time;
+      events.emit('special', { id: u.id, kind: 'ram', at: u.root.position });
+      const e = clawHit.e as EmberLike | null;
+      if (e) INFO.forms[u.id].hits++;
+      return e;
+    },
+  }) : null;
   /** change form (true = stand); refused while it cools down, mid-melee, disabled or flying high */
   function changeForm(u: MachineUnit, stand: boolean, quiet = false): boolean {
     const F = fs[u.id];
-    if (!machines.setForm || F.cd > 0 || F.mel >= 0 || (u.disabled && stand) || isStanding(u.id) === stand) return false;
+    if (!machines.setForm || F.cd > 0 || F.mel >= 0 || (u.disabled && stand) || isStanding(u.id) === stand || rf?.busy(u.id)) return false;
     if (!machines.setForm(u.id, stand)) return false;
-    F.cd = STAND.formCd; INFO.forms[u.id].changes++;
+    F.cd = rf ? 1.0 : STAND.formCd; INFO.forms[u.id].changes++;
+    rf?.reset(u.id);
     if (!quiet && u.id === active) teach('formWhy', stand ? `STANDING: slower and tougher. ${keyName('fire', controls.device)} ${MELEE[u.id].alt.label}, ${keyName('special', controls.device)} ${MELEE[u.id].label}` : 'Back in the vehicle: fast, long-range weapons', 3.4);
     return true;
   }
@@ -755,6 +802,7 @@ export function createGame(ctx: PlayCtx): GameLike {
   /** per tick for every machine in the vehicle phase: cooldowns, the melee (lunge, hits, leap clear), walk animation */
   function formTick(u: MachineUnit, dt: number): void {
     const F = fs[u.id], M = MELEE[u.id], I = INFO.forms[u.id];
+    if (!TEEN) { const S = mob[u.id]; S.dashCd = Math.max(0, S.dashCd - dt); S.iT = Math.max(0, S.iT - dt); if (standK(u.id) <= 0) { S.vx = 0; S.vz = 0; S.lat = 0; S.dashT = 0; } }
     F.cd = Math.max(0, F.cd - dt); F.melCd = Math.max(0, F.melCd - dt);
     const k = standK(u.id);
     let kind = -1, uu = 0;
@@ -777,11 +825,17 @@ export function createGame(ctx: PlayCtx): GameLike {
       if (F.altT >= 0.6) F.altT = -1;
     }
     const sp = Math.abs(u.speed);
-    if (k > 0) F.wp += dt * (1.2 + sp * 0.9);
-    machines.formAnim?.(u.id, F.wp, k >= 1 && F.mel < 0 ? Math.min(1, sp / 3) : 0, kind, uu, 0);
+    if (rf && k > 0) rf.anim(u, dt); // R19: the robot's moves, run, lean, skid (it writes I.melee / I.cd)
+    else {
+      // R19 (cast=mil): the strafe counts as walking too; longer strides at the quicker walk
+      const spw = TEEN ? sp : Math.hypot(u.speed, mob[u.id].lat);
+      if (k > 0) F.wp += dt * (1.2 + spw * (TEEN ? 0.9 : 0.62));
+      machines.formAnim?.(u.id, F.wp, k >= 1 && F.mel < 0 ? Math.min(1, spw / 3) : 0, kind, uu, 0);
+    }
     const kv = kb[u.id];
     if (kv.lengthSq() > 1e-4) { u.root.position.x += kv.x * dt; u.root.position.z += kv.z * dt; kv.multiplyScalar(Math.exp(-dt * 4)); }
-    I.stand = isStanding(u.id); I.k = k; I.melee = F.mel; I.cd = F.melCd;
+    I.stand = isStanding(u.id); I.k = k;
+    if (!rf || k <= 0) { I.melee = F.mel; I.cd = F.melCd; }
   }
   /** AI: stand up when a Ridgeback is up close, strike it, back to the vehicle when it is far or burrowed */
   function aiForm(u: MachineUnit): void {
@@ -789,8 +843,9 @@ export function createGame(ctx: PlayCtx): GameLike {
     const d = live(e) ? Math.hypot(e.pos.x - p.x, e.pos.z - p.z) : 999;
     const stand = isStanding(u.id);
     const busyJob = (u.id === 'BEHEMOTH' && !TEEN && level.trenchDone < 4) || (u.id === 'LADON' && (tow.on || tow.flying > 0)) || (u.id === 'PHOENIX' && units.PHOENIX.specialCd <= 0 && UNIT_ORDER.some((id) => units[id].disabled));
-    if (!stand && !busyJob && !INFO.prepos && e.exposed && d < STAND.aiNear && !u.disabled) changeForm(u, true, true);
-    else if (stand && !ALL_STAND && (busyJob || INFO.prepos || !e.exposed || d > STAND.aiFar) && fs[u.id].mel < 0) changeForm(u, false, true);
+    // R19 (TEEN): the robots are quick and fight best up close: they stand up from further out and stay standing longer
+    if (!stand && !busyJob && !INFO.prepos && e.exposed && d < (rf ? 75 : STAND.aiNear) && !u.disabled) changeForm(u, true, true);
+    else if (stand && !ALL_STAND && (busyJob || INFO.prepos || (!e.exposed && (!rf || d > 60)) || d > (rf ? 115 : STAND.aiFar)) && fs[u.id].mel < 0 && !rf?.busy(u.id)) changeForm(u, false, true);
   }
 
   events.on('weapon.hook', (e) => {
@@ -985,7 +1040,7 @@ export function createGame(ctx: PlayCtx): GameLike {
     return near;
   }
   /** a solid blocks this unit now? (in the call the berm is skipped inside the build site: the drive crosses it) */
-  const blocks = (s: LevelSolid): boolean => !(phase === 'call' && s.kind === 'berm');
+  const blocks = (s: LevelSolid): boolean => !(phase === 'call' && s.kind === 'berm') && !(rf && rf.passes(s)); // R19 (TEEN): lamps and barriers never stop a machine
   /** avoidance for unit u heading along the unit vector (gx, gz): for every body, the Ridgeback and solid ahead of it,
    *  a slide along it (the side nearer the goal) plus a little push away; capped. Written into out (x, z). */
   let avoidSide = 1;
@@ -1093,7 +1148,7 @@ export function createGame(ctx: PlayCtx): GameLike {
     }
   }
   /** AI steering toward a goal with avoidance (R2). Returns the distance left. */
-  function steer(u: MachineUnit, target: THREE.Vector3, dt: number, maxSpeed = SPEED[u.id], turnRate = RULES.aiTurnRate): number {
+  function steer(u: MachineUnit, target: THREE.Vector3, dt: number, maxSpeed = rf ? rf.speed(u.id) : SPD(u.id), turnRate = rf ? rf.handling(u.id).turn * 1.15 : TEEN ? RULES.aiTurnRate : MOBILITY.aiTurn): number {
     const p = u.root.position;
     let dx = target.x - p.x, dz = target.z - p.z;
     const d = Math.hypot(dx, dz);
@@ -1102,7 +1157,7 @@ export function createGame(ctx: PlayCtx): GameLike {
     avoid(u, dx, dz, v3);
     dx += v3.x; dz += v3.z;
     const diff = wrap(Math.atan2(dx, dz) - u.yaw);
-    const h = HANDLING[u.id];
+    const h = rf ? rf.handling(u.id) : HND(u.id); // R19 (TEEN): the quicker teen vehicle handling; cast=mil: MOBILITY
     const turn = Math.min(turnRate, h.turn * 1.15) * dt;
     u.yaw = wrap(u.yaw + clamp(diff, -turn, turn));
     const face = Math.max(0, Math.cos(diff));
@@ -1152,7 +1207,7 @@ export function createGame(ctx: PlayCtx): GameLike {
     if (u.disabled) { u.speed *= Math.exp(-dt * 4); if (isStanding(u.id) && !ALL_STAND) changeForm(u, false, true); return; }
     ember = aiTarget(u);
     if (phase === 'fight') aiForm(u);
-    if (standK(u.id) > 0) { aiStand(u, dt); return; }
+    if (standK(u.id) > 0) { if (rf) rf.ai(u, dt, ember); else aiStand(u, dt); return; } // R19: each robot's own style
     slotOf(slot, goal);
     let standoff: number = RULES.standoff;
     if (INFO.prepos && !(ember.exposed && Math.hypot(ember.pos.x, ember.pos.z) < 75)) {
@@ -1209,6 +1264,7 @@ export function createGame(ctx: PlayCtx): GameLike {
     if (v2.distanceToSquared(u.root.position) > 0.01) goal.copy(v2);
     aiRoute(u, goal, dt);
     steer(u, goal, dt);
+    rf?.vehicle(u, dt, false, ember); // R19 (TEEN): BOOST and the vehicle's trick
     tryFire(u);
   }
   /** AI in the standing form: walk in to melee reach of its Ridgeback and strike; shoot the alternate attack on the way;
@@ -1217,7 +1273,7 @@ export function createGame(ctx: PlayCtx): GameLike {
     const F = fs[u.id];
     if (F.mel >= 0) return;
     const e = ember, p = u.root.position;
-    if (!live(e) || !e.exposed) { slotOf(UNIT_ORDER.indexOf(u.id) % 4, goal); steer(u, goal, dt, SPEED[u.id] * STAND.speed); return; }
+    if (!live(e) || !e.exposed) { slotOf(UNIT_ORDER.indexOf(u.id) % 4, goal); steer(u, goal, dt, SPD(u.id) * STAND_MUL); return; }
     // the near side of its body, a few metres off (the Ridgeback is 35 m long: aim at its flank)
     const fx = Math.sin(e.yaw), fz = Math.cos(e.yaw);
     const along = clamp((p.x - e.pos.x) * fx + (p.z - e.pos.z) * fz, -12, 12);
@@ -1225,10 +1281,54 @@ export function createGame(ctx: PlayCtx): GameLike {
     goal.set(e.pos.x + fx * along + fz * side * 11, 0, e.pos.z + fz * along - fx * side * 11);
     if (e.state === 'tell') pushOut(goal, e.target, RULES.tellFlee);
     if (e.state === 'slam' || (e.windup ?? '') === 'slam') pushOut(goal, e.pos, RULES.slamFlee);
-    const d = steer(u, goal, dt, SPEED[u.id] * STAND.speed);
+    const d = steer(u, goal, dt, SPD(u.id) * STAND_MUL);
     const close = Math.hypot(e.pos.x - p.x, e.pos.z - p.z) < 17;
     if (close && d < 6 && F.melCd <= 0 && e.state !== 'slam') { u.yaw = wrap(u.yaw + clamp(wrap(Math.atan2(e.pos.x - p.x, e.pos.z - p.z) - u.yaw), -0.5, 0.5)); startMelee(u); return; }
     if (fireCd[u.id] <= 0 && !close) { aiAim(u, u.id === 'KITSUNE' ? 900 : u.id === 'BEHEMOTH' ? 340 : 60, aimPt); pull(u, aimPt, undefined); }
+  }
+  /** R19 (cast=mil): speeds and handling (rules.ts MOBILITY); the teen cast keeps SPEED / HANDLING */
+  function SPD(id: MachineId): number { return TEEN ? SPEED[id] : MOBILITY.speed[id]; }
+  function HND(id: MachineId): (typeof HANDLING)[MachineId] { return TEEN ? HANDLING[id] : MOBILITY.handling[id]; }
+  /** R19 (cast=mil): standing movement: faces the sight (MOBILITY.standTurn), moves camera relative with strafe and
+   *  back-step, eased in about 0.25 s; u.speed = the forward share (the walk, the camera and the Ridgeback's sweep read
+   *  it), mob.lat = the side share (the walk); the dash overrides the velocity for its short burst */
+  function milStandMove(u: MachineUnit, dt: number): void {
+    const S = mob[u.id], top = SPD(u.id) * STAND_MUL;
+    u.yaw = wrap(u.yaw + clamp(wrap(aim.yaw - u.yaw), -MOBILITY.standTurn * dt, MOBILITY.standTurn * dt));
+    const planted = u.id === 'LADON' && tow.on && controls.down('brace');
+    const mx = planted ? 0 : controls.moveX, my = planted ? 0 : controls.moveY, mag = Math.min(1, Math.hypot(mx, my));
+    let wx = 0, wz = 0;
+    if (mag > 0.08) {
+      const cy = Math.cos(aim.yaw), sy = Math.sin(aim.yaw);
+      const fw = my >= 0 ? my : my * MOBILITY.back, sd = mx * MOBILITY.strafe;
+      wx = (sy * fw - cy * sd) * top; wz = (cy * fw + sy * sd) * top;
+    }
+    const k = 1 - Math.exp((-dt * 3) / MOBILITY.standAccel);
+    S.vx += (wx - S.vx) * k; S.vz += (wz - S.vz) * k;
+    if (S.dashT > 0) {
+      const D = MOBILITY.dash, uu = 1 - S.dashT / D.time, v = (D.dist / D.time) * 2 * (1 - uu);
+      S.vx = S.dx * v; S.vz = S.dz * v;
+      S.dashT = Math.max(0, S.dashT - dt);
+      if (S.dashT <= 0) { S.vx = S.dx * top * 0.5; S.vz = S.dz * top * 0.5; }
+    }
+    u.root.position.x += S.vx * dt; u.root.position.z += S.vz * dt;
+    const fx = Math.sin(u.yaw), fz = Math.cos(u.yaw);
+    u.speed = S.vx * fx + S.vz * fz; S.lat = -S.vx * fz + S.vz * fx;
+  }
+  /** R19 (cast=mil): the standing dash / side-step toward the stick (camera relative), a back-step with no stick.
+   *  needDir: Space / A, which only dashes with a direction held (true = handled, no hop) */
+  function dashTry(u: MachineUnit, needDir: boolean): boolean {
+    const S = mob[u.id], mx = controls.moveX, my = controls.moveY, mag = Math.hypot(mx, my);
+    if (needDir && mag < 0.3) return false;
+    if (S.dashCd > 0 || S.dashT > 0 || fs[u.id].mel >= 0 || INFO.hop[u.id] > 0.5) { events.emit('ui', { kind: 'buzz' }); return true; }
+    let dx = -Math.sin(u.yaw), dz = -Math.cos(u.yaw);
+    if (mag >= 0.3) { const cy = Math.cos(aim.yaw), sy = Math.sin(aim.yaw); dx = sy * my - cy * mx; dz = cy * my + sy * mx; }
+    const l = Math.hypot(dx, dz) || 1;
+    S.dx = dx / l; S.dz = dz / l; S.dashT = MOBILITY.dash.time; S.dashCd = MOBILITY.dash.cd; S.iT = MOBILITY.dash.iframe;
+    INFO.mob.dashes++;
+    events.emit('machine.dash', { id: u.id, at: u.root.position, dx: S.dx, dz: S.dz, dodged: false });
+    teach('dash', `DASH: ${keyName('dash', controls.device)} (or ${keyName('hop', controls.device)} with a direction) side-steps; it slips a hit`, 3);
+    return true;
   }
   /** R6: movement relative to the camera. The stick / keys say where to go; the machine turns toward it at its own
    *  turn rate (and turn radius at speed) and drives at its own speed; pushing back past about 140 degrees backs up. */
@@ -1236,9 +1336,15 @@ export function createGame(ctx: PlayCtx): GameLike {
     if (u.disabled) { u.speed *= Math.exp(-dt * 4); return; }
     if (controls.hit('form')) { if (!changeForm(u, !isStanding(u.id))) events.emit('ui', { kind: 'buzz' }); }
     const sk = standK(u.id), F = fs[u.id];
+    if (rf && sk > 0) { rf.player(u, dt); return; } // R19 (TEEN): the robot moves and fights (robotfight.ts)
     if (F.mel >= 0) return; // the melee drives the machine
-    const spdMul = sk > 0 ? STAND.speed : 1;
-    const h = HANDLING[u.id];
+    const spdMul = sk > 0 ? STAND_MUL : 1;
+    const h = rf ? rf.handling(u.id) : HND(u.id);
+    const topSpeed = rf ? rf.speed(u.id) : SPD(u.id);
+    // R19 (cast=mil): a standing machine faces the sight and walks, strafes and back-steps at near full speed
+    const milStand = !TEEN && sk > 0;
+    if (milStand) milStandMove(u, dt);
+    else {
     // R12: Ladon's stabilisers (brace) while hooked: grip, but no driving or steering
     const planted = u.id === 'LADON' && tow.on && controls.down('brace');
     const mx = planted ? 0 : controls.moveX, my = planted ? 0 : controls.moveY, mag = Math.min(1, Math.hypot(mx, my));
@@ -1249,18 +1355,24 @@ export function createGame(ctx: PlayCtx): GameLike {
       // camera forward (sin, cos), right (-cos, sin)
       const wx = sy * my - cy * mx, wz = cy * my + sy * mx;
       diff = wrap(Math.atan2(wx, wz) - u.yaw);
-      if (Math.abs(diff) > 2.45 && u.speed < 2) { want = -mag * SPEED[u.id] * spdMul * h.reverse; diff = wrap(diff - Math.PI); }
-      else want = mag * SPEED[u.id] * spdMul * Math.max(0.15, Math.cos(Math.min(Math.abs(diff), 1.5)));
+      if (Math.abs(diff) > 2.45 && u.speed < 2) { want = -mag * topSpeed * spdMul * h.reverse; diff = wrap(diff - Math.PI); }
+      else want = mag * topSpeed * spdMul * Math.max(0.15, Math.cos(Math.min(Math.abs(diff), 1.5)));
     }
     const speeding = want !== 0 && Math.sign(want) === Math.sign(u.speed || want) && Math.abs(want) > Math.abs(u.speed);
-    const rate = speeding ? h.accel : (want === 0 ? h.brake * 0.45 : h.brake);
+    // R19 (cast=mil): the full brake also when the stick is let go (stops in about 0.4 s)
+    const rate = speeding ? h.accel : (want === 0 ? h.brake * (TEEN ? 0.45 : 1) : h.brake);
     u.speed += clamp(want - u.speed, -rate * dt, rate * dt);
     let tr = h.turn;
     if (h.radius > 0) tr = Math.min(h.turn, Math.max(h.turn * 0.45, Math.abs(u.speed) / h.radius));
     if (mag > 0.08) u.yaw = wrap(u.yaw + clamp(diff, -tr * dt, tr * dt));
     u.root.position.x += Math.sin(u.yaw) * u.speed * dt;
     u.root.position.z += Math.cos(u.yaw) * u.speed * dt;
-    if (!TEEN && controls.hit('hop') && hopCd[u.id] <= 0 && INFO.hop[u.id] <= 0) { hopV[u.id] = h.hop; hopCd[u.id] = HOP_COOLDOWN; events.emit('ui', { kind: 'tick' }); }
+    }
+    if (rf) rf.vehicle(u, dt, true, ember); // R19 (TEEN): BOOST (DASH button) and the vehicle's trick
+    // R19 (cast=mil): standing, X / D-pad down dashes; Space / A with a direction held dashes too (else it hops)
+    if (milStand && controls.hit('dash')) dashTry(u, false);
+    if (!TEEN && controls.hit('hop') && !(milStand && dashTry(u, true)) && hopCd[u.id] <= 0 && INFO.hop[u.id] <= 0) { hopV[u.id] = h.hop; hopCd[u.id] = HOP_COOLDOWN; events.emit('ui', { kind: 'tick' }); }
+    if (!TEEN) INFO.mob.dashCd = mob[u.id].dashCd;
     if (sk > 0) {
       // R13 standing: fire = the alternate attack (the Phoenix's lance charges while held, fires on release), special = melee
       if (u.id === 'PHOENIX' && TEEN) {
@@ -1311,6 +1423,7 @@ export function createGame(ctx: PlayCtx): GameLike {
     level.reset(); machines.reset(); horde.reset(); chimera.reset(); combine.reset(); hud.reset(); fxcam.reset(); weapons.reset();
     cut.on = false; INFO.cut.on = false; INFO.cut.stage = ''; INFO.cut.kind = ''; hiddenE.length = 0; endTitan(); INFO.formSaves = 0;
     teenCut?.clear(); chimCarry = 0; wonCall = '';
+    rf?.reset(); // R19: no move, dash or knock-back carries over
     ember = focusE();
     embers[0].coreMax = FIGHT.coreMax; embers[0].coreHp = FIGHT.coreMax; INFO.coreHp = FIGHT.coreMax; INFO.coreMax = FIGHT.coreMax;
     if (TEEN && embers[0].spawn) {
@@ -1672,6 +1785,7 @@ export function createGame(ctx: PlayCtx): GameLike {
       fs[id].mel = -1; fs[id].cd = 0; kb[id].set(0, 0, 0);
       if (u.disabled) { u.disabled = false; u.hp = Math.max(u.hp, 50); }
       machines.snapForm?.(id, false);
+      rf?.reset(id); // round 5 integrator: a robot snapped out mid-move kept rs.move: rf.busy() refused STAND UP for good after the split
       u.root.position.copy(c.to); u.yaw = c.toYaw; u.speed = 0; INFO.hop[id] = 0; hopV[id] = 0; rideAt[id] = NaN;
       c.parked = true; INFO.parkAt[id] = 0;
       place(u);
@@ -1835,6 +1949,7 @@ export function createGame(ctx: PlayCtx): GameLike {
   function endTitan(): void {
     if (!titanOn) return;
     titanOn = false; INFO.titan.on = false; INFO.titan.act = ''; INFO.titan.guard = false;
+    tfight?.end();
     titan?.end();
   }
   /** one tick while a cutscene plays: pause and restart still work; everything else stands still */
@@ -2042,6 +2157,7 @@ export function createGame(ctx: PlayCtx): GameLike {
   }
   function split(broken: boolean, landed?: Record<MachineId, { pos: THREE.Vector3; yaw: number }>): void {
     releaseHold('split'); chimera.guard?.(false); slamLand.t = -1; fxcam.hold?.(null); endTitan();
+    mel?.reset(); // R20 (cast=mil): no line or whip trail left in the air
     if (broken) CH.used.broken = (CH.used.broken ?? 0) + 1;
     if (!landed) ctx.fx.post.flash(1, 0xffffff, 2.5);
     v1.copy(chimera.pos); const cy = chimera.yaw, cs = Math.cos(cy), sn = Math.sin(cy);
@@ -2096,13 +2212,20 @@ export function createGame(ctx: PlayCtx): GameLike {
     const d = Math.hypot(ember.pos.x - u.root.position.x, ember.pos.z - u.root.position.z);
     if (ember.exposed && live(ember)) {
       if (coreOpenNow() && tipped.fire) kidTip('open');
-      kidTip('fire');
+      if (!(rf && standK(active) > 0)) kidTip('fire'); // R19: a standing robot gets "Mash PUNCH!" instead
       if (tipped.fire && u.specialCd <= 0) kidTip('power');
       if (tipped.power && d < 60 && !isStanding(active)) kidTip('stand');
+      // R19: standing, the two robot cards: mash PUNCH, then DASH out of the way of a big hit
+      if (rf && standK(active) >= 1) {
+        kidTip('punch');
+        const wu = ember.windup ?? '';
+        if (tipped.punch && (wu === 'slam' || wu === 'sweep' || (ember.state === 'tell' && Math.hypot(ember.target.x - u.root.position.x, ember.target.z - u.root.position.z) < 30)) && d < 40) kidTip('dash');
+      }
     }
   }
   function vehiclePlay(dt: number): void {
     shellT = Math.max(0, shellT - dt);
+    rf?.tick(dt); // R19: POWER refills, monsters knocked back, props bumped
     INFO.prepos = !TEEN && phase === 'fight' && link >= 0.8 && level.trenchDone >= 4; // R16: no gathering for a drive
     let ai = 0;
     for (const id of UNIT_ORDER) {
@@ -2167,6 +2290,20 @@ export function createGame(ctx: PlayCtx): GameLike {
   const GUARD_I = iSlot('guard'), TUSK_I = iSlot('tusk');
   if (ctx.flags.get('botbad') === '1') CH.botBad = true;
   if (ctx.flags.get('botguns') === '1') CH.botGuns = true;
+  /** R20 (cast=mil): the melee button (F / X): tail whip, grapple line, claws, and the pounce (game/milmelee.ts); the
+   *  hold below is now the PAW PIN (held melee on a reeling Ember in claw reach). There is no bite */
+  const mel = TEEN ? null : createMilMelee({
+    ctx, embers, live,
+    hit: (e, amount, at, what, kind) => { ember = e; dealToEmber('CHIMERA', amount, at, what, kind); ember = focusE(); },
+    claw: (at, dir, damage, reach, scale, hitStop) => {
+      clawHit.e = null;
+      const o = fo0(); o.damage = damage; o.reach = reach; o.scale = scale; o.hitStop = hitStop;
+      weapons.fire('claw', at, dir, 'CHIMERA', o);
+      return clawHit.e as EmberLike | null;
+    },
+    focusOn, pin: (e, c) => startHold(e, c), countered: () => (CH.counterT > 0 ? counterE : null),
+    say, teach, key: (a) => keyName(a, controls.device),
+  });
   function resetChim(): void {
     CH.sel = 0; CH.hold = false; CH.holdT = 0; CH.struggle = 1; CH.buck = ''; CH.buckLeft = 0; CH.buckRes = 0; CH.buckAge = 9;
     CH.wrench = 0; CH.wrenchNeed = GRAPPLE.need; CH.ring = 0; CH.ringLo = 0.68; CH.ringHi = 0.92; CH.wrenchRes = 0; CH.wrenchAge = 9; CH.slamCd = 0;
@@ -2175,6 +2312,7 @@ export function createGame(ctx: PlayCtx): GameLike {
     for (const k in CH.used) CH.used[k] = 0;
     holdE = null; regrabT = 0; buckNext = 0; braceAt = -9; braceOn = false; braceLock = 0; counterE = null; slamLand.t = -1; slamLand.e = null;
     chimeraWeapon = 0;
+    mel?.reset();
   }
   /** point the player's focus (HUD panel, head turn) at e, as Tab would */
   function focusOn(e: EmberLike): void { for (let k = 0; k < 3 && horde.focus !== e; k++) horde.cycle(1, chimera.pos); }
@@ -2199,7 +2337,8 @@ export function createGame(ctx: PlayCtx): GameLike {
     }
   }
   /** R9 brace: a Ridgeback attack is about to land on CHIMERA at `at`. A brace pressed at most braceWindow s before it
-   *  lands is perfect: no damage, no knock-back, the attacker staggers and a free bite window opens. True = countered */
+   *  lands is perfect: no damage, no knock-back, the attacker staggers; R20 (cast=mil): a free instant tail whip, then the
+   *  grapple line on the attacker if it is beyond whip reach (a paw pin on it starts with one wrench done). True = countered */
   function braceCounter(at: THREE.Vector3, radius: number, damage: number, slot: number | undefined): boolean {
     if (phase !== 'chimera' || !chimera.active || damage <= 0 || radius <= 0) return false;
     if (Math.hypot(chimera.pos.x - at.x, chimera.pos.z - at.z) > radius + 8) return false;
@@ -2209,7 +2348,7 @@ export function createGame(ctx: PlayCtx): GameLike {
     CH.counterT = GRAPPLE.counterS; CH.counterAge = 0; CH.used.counter++;
     CH.brace = Math.min(1, CH.brace + 0.4);
     events.emit('chimera.counter', { at: chimera.pos, slot: slot ?? -1 });
-    say(`Braced: bite now (${keyName('grab', controls.device)})`, 1.8);
+    if (mel) { mel.counter(E && live(E) ? E : null); say('BRACED: free tail whip and line', 1.6); }
     return true;
   }
   function chimeraFireGun(kind: WeaponKind, damage: number, head: THREE.Vector3): void {
@@ -2256,7 +2395,7 @@ export function createGame(ctx: PlayCtx): GameLike {
     let T: EmberLike | null = holdE;
     if (!T) for (const e of embers) if (live(e) && e.exposed && (e.toppled ?? 0) > 0 && head.distanceTo(e.corePos(v2)) <= reach + 6) T = e;
     const open = !!T && (T.coreOpen > 0 || (T.toppled ?? 0) > 0);
-    const why = !T ? `Grab it first (${keyName('grab', controls.device)}): the strike needs it held` : !open ? `Core is shut: wrench it open (${keyName('grab', controls.device)} on the ring)` : strikeCd > 0 ? `Strike recharging ${Math.ceil(strikeCd)} s` : '';
+    const why = !T ? `Pin it first (hold ${keyName('grab', controls.device)} on a reeling Ridgeback): the strike needs it held` : !open ? `Core is shut: wrench it open (${keyName('grab', controls.device)} on the ring)` : strikeCd > 0 ? `Strike recharging ${Math.ceil(strikeCd)} s` : '';
     if (why) {
       events.emit('strike.miss', { reason: why }); events.emit('ui', { kind: 'buzz' });
       say(why, 1.4); INFO.strikeWhy = why; INFO.strikeWhyT = 1.4;
@@ -2276,13 +2415,13 @@ export function createGame(ctx: PlayCtx): GameLike {
     e.held?.(0.3); focusOn(e);
     chimera.grip?.(true);
     CH.used.grab++;
+    // R20 (cast=mil): a PAW PIN (both front paws press it down), no jaw
     const head = chimera.headPos(v3);
-    ember = e; dealToEmber('CHIMERA', RULES.biteDamage, head, 'body', 'crusher'); ember = focusE();
-    events.emit('chimera.pin', { at: head });
+    ember = e; dealToEmber('CHIMERA', GRAPPLE.pinDamage, head, 'body', 'claw'); ember = focusE();
     events.emit('chimera.grab', { at: head, slot: e.slot ?? 0 });
     fxcam.hold?.(e);
     CH.counterT = 0; counterE = null;
-    teach('hold', `HOLD: push the arrow when it bucks. ${keyName('grab', controls.device)} on the ring wrenches the core open. ${keyName('special', controls.device)} slam, ${keyName('hop', controls.device)} let go`, 4);
+    teach('hold', `PAW PIN: push the arrow when it bucks. ${keyName('grab', controls.device)} on the ring wrenches the core open. ${keyName('special', controls.device)} slam, ${keyName('hop', controls.device)} let go`, 4);
   }
   function releaseHold(why: string): void {
     if (!holdE) return;
@@ -2400,28 +2539,20 @@ export function createGame(ctx: PlayCtx): GameLike {
     if (controls.hit('hop')) { releaseHold('let'); return; }
     if (CH.struggle <= 0) breakFree();
   }
-  /** R17 (TEEN): CHIMERA has three buttons. FIRE: the gun pods (no reload); POWER: the tusk charge, and the first
-   *  monster it reaches is smashed (big hit, a share of its core, a long stagger); GUARD: the shell guard (lets a
-   *  quarter of a hit through) */
-  function kidChimera(head: THREE.Vector3): void {
+  /** R20 (TEEN, round 5): no bite and no charge-and-smash any more. CHIMERA fights hand to hand in its own module
+   *  (game/chimerafight.ts): WHIP (main button) / GRAB (the same button when the target is out of reach) / CLAW! (mash
+   *  while it is held), POWER (wing-gust pounce), GUARD (shell guard, the slot below), BLAST (wing pods), DASH */
+  const chimFight = TEEN ? createChimFight({
+    ctx, embers, live, tgtOf, fo0, focusOn, kidTip,
+    fireGun: (raw) => { chimeraFireGun('gunpod', raw, chimera.headPos(v1)); },
+    guard: () => { if (CH.cd[GUARD_I] > 0 || CH.on[GUARD_I] > 0) events.emit('ui', { kind: 'buzz' }); else useSlot(GUARD_I, chimera.headPos(v1)); },
+    claw: (from, dir, o) => { weapons.fire('claw', from, dir, 'CHIMERA', o); },
+  }) : null;
+  (INFO as unknown as { cf: typeof CF_INFO }).cf = CF_INFO;
+  function kidChimera(head: THREE.Vector3, dt: number): void {
+    void head;
     CH.sel = 0;
-    if (controls.down('fire')) useSlot(0, head);
-    if (controls.hit('special')) { if (CH.cd[TUSK_I] > 0 || chimera.charging) events.emit('ui', { kind: 'buzz' }); else useSlot(TUSK_I, head); }
-    if (controls.hit('brace')) { if (CH.cd[GUARD_I] > 0 || CH.on[GUARD_I] > 0) events.emit('ui', { kind: 'buzz' }); else useSlot(GUARD_I, head); }
-    if (chimera.charging && !biteDone) {
-      for (const e of embers) {
-        if (!live(e) || !e.exposed) continue;
-        if (Math.hypot(e.pos.x - head.x, e.pos.z - head.z) > RULES.biteRange + 8) continue;
-        biteDone = true; INFO.kidSmash++;
-        m1.set(Math.sin(chimera.yaw), 0, Math.cos(chimera.yaw));
-        const o = fo0(); o.damage = KID.powerDamage; o.reach = 20; o.scale = 2.2;
-        weapons.fire('ram', head, m1, 'CHIMERA', o);
-        e.stun?.(KID.powerStun); e.flinch?.(1, 1); focusOn(e);
-        ember = e; damageCore(KID.powerShare * (e.coreMax ?? FIGHT.coreMax)); ember = focusE();
-        events.emit('cam.hitstop', { frames: 4, at: e.pos });
-        break;
-      }
-    }
+    chimFight?.tick(dt);
     // the guard tip when something big is coming at CHIMERA
     for (const e of embers) {
       if (!live(e)) continue;
@@ -2443,12 +2574,19 @@ export function createGame(ctx: PlayCtx): GameLike {
   // hidden at the giant's pose (the Embers and the split read chimera.pos). It splits back into the five when its
   // health runs out or the wave is won.
   const tv1 = new THREE.Vector3(), tv2 = new THREE.Vector3(), tv3 = new THREE.Vector3();
+  /** R21: the titan's movement, weapons, combos, kicks, jump and flight (game/titanfight.ts) */
+  const tfight = titan ? createTitanFight({
+    ctx, titan, controls, aim: () => aim, embers: () => embers, live, closest: (e, q, out) => tgtOf(e).closest(q, out),
+    target: titanTarget, strike: titanStrike, groundY: (x, z) => level.groundY(x, z),
+    swarmBlast: (at, r) => { if (swarm.alive > 0) swarm.blast(at, r); }, tip: kidTip, buzz: () => events.emit('ui', { kind: 'buzz' }),
+  }) : null;
   function startTitan(): void {
     if (!titan) return;
     titanOn = true; const I = INFO.titan; I.on = true; I.fightT = 0; I.act = ''; I.guard = false;
     TT.hp = TITAN.hp; TT.power = 0; TT.fin = 0; TT.punchI = 0; TT.turnT = 0; TT.splitT = -1; TT.fought = H.inWave;
     chimera.root.visible = false; chimera.root.rotation.x = 0;
     titan.begin(TT.at, TT.yaw);
+    tfight?.reset();
     chimera.pos.copy(TT.at); chimera.yaw = TT.yaw;
     // the monsters hidden for the cutscene dive away and come up again somewhere else (never inside the giant)
     for (const e of hiddenE) if (live(e)) e.setMode('chimera', TT.at);
@@ -2457,7 +2595,7 @@ export function createGame(ctx: PlayCtx): GameLike {
   /** a monster's hit on the giant: GUARD blocks most of a hit from the front; the giant is never knocked back */
   function hurtTitan(amount: number, at: THREE.Vector3): void {
     if (!titan || amount <= 0 || cut.on) return;
-    const k = titan.gt.damageScale(at), a = amount * TITAN.hurtK * k;
+    const k = titan.gt.damageScale(at) * (tfight ? tfight.onHurt(at) : 1), a = amount * TITAN.hurtK * k; // R21: dash, counter, air
     TT.hp = Math.max(0, TT.hp - a);
     damageTaken += a; INFO.hurtAge = 0; INFO.hurtAmount = a;
     events.emit('damage', { to: 'CHIMERA', at, amount: a, hp: TT.hp });
@@ -2490,6 +2628,7 @@ export function createGame(ctx: PlayCtx): GameLike {
   /** the giant's hit moments (GrandTitan 'hit' events): punch / bash (reach), slash (ring), finisher (quake) */
   function titanHit(h: Extract<TitanEvent, { type: 'hit' }>): void {
     if (!titanOn || !titan) return;
+    if (tfight?.hit(h)) return; // R21: the new weapons' and kicks' hits
     const gt = titan.gt, p = gt.group.position, fx = ctx.fx;
     const fwx = Math.sin(gt.heading), fwz = Math.cos(gt.heading);
     v1.set(h.at.x, level.groundY(h.at.x, h.at.z), h.at.z);
@@ -2588,6 +2727,9 @@ export function createGame(ctx: PlayCtx): GameLike {
     if (H.inWave) { TT.splitT = -1; if (titanOn) TT.fought = true; return false; }
     // round 4: the giant formed in a breather waits for the next wave (it splits after a wave it fought in)
     if (titanOn && !TT.fought) return false;
+    // round 5 integrator (TEEN): the giant usually forms when CHIMERA has the monster nearly beaten, so its stint was a few
+    // seconds; it stays into the next wave until it has fought KID.titanStay seconds (a whole fight as the giant)
+    if (TEEN && titanOn && INFO.titan.fightT < KID.titanStay) { if (TT.fought) hud.banner?.('GREAT JOB!', 'GRAND TITAN keeps going: the next monster is coming', 2.6); TT.fought = false; TT.splitT = -1; return false; }
     if (TT.splitT < 0) TT.splitT = TITAN.splitDelay;
     TT.splitT -= dt;
     if (TT.splitT > 0) return false;
@@ -2599,45 +2741,28 @@ export function createGame(ctx: PlayCtx): GameLike {
     const gt = titan.gt, I = INFO.titan, p = gt.group.position;
     I.fightT += dt; CH.fightT += dt;
     TT.power = Math.max(0, TT.power - dt);
-    // walk: camera relative, like CHIMERA; the giant turns toward the stick at its own rate
-    const mx = controls.moveX, my = controls.moveY, mag = Math.min(1, Math.hypot(mx, my));
-    let wx = 0, wz = 0;
-    if (mag > 0.08) {
-      const cy = Math.cos(aim.yaw), sy = Math.sin(aim.yaw);
-      wx = sy * my - cy * mx; wz = cy * my + sy * mx;
-      const l = Math.hypot(wx, wz) || 1; wx = (wx / l) * mag * 5.5; wz = (wz / l) * mag * 5.5;
-    }
-    // melee assist (kids: no fiddly turning): a punch, bash or the finisher turns the giant onto the monster in front
-    if (TT.turnT > 0) {
-      TT.turnT -= dt;
-      const e = titanTarget(p, 45, tv1);
-      if (e) { gt.heading = gt.heading + clamp(wrap(Math.atan2(e.pos.x - p.x, e.pos.z - p.z) - gt.heading), -2.2 * dt, 2.2 * dt); wx = 0; wz = 0; }
-    }
-    gt.setMove(wx, wz);
+    // R21: run / strafe / dash / jump / fly, the weapon wheel, PUNCH combos, the KICK, GUARD: game/titanfight.ts
+    // (the old 5.5 m/s walk, FIRE = dragon bolts and PUNCH = crane punch / shield bash in turn are replaced)
     gt.aimAt(aim.point);
-    gt.guard(controls.down('brace'));
-    // the buttons: FIRE held, PUNCH, POWER, the FINISHER
-    if (controls.down('fire') && !gt.busy && !gt.guarding) { if (gt.play('ranged')) I.moves.ranged++; }
-    if (controls.hit('special')) {
-      const mv = TT.punchI % 2 ? 'bash' : 'punch';
-      if (gt.play(mv)) { TT.punchI++; I.moves[mv]++; TT.turnT = 0.5; } else events.emit('ui', { kind: 'buzz' });
-    }
-    if (controls.hit('grab')) {
-      if (TT.power <= 0 && gt.play('slash')) { TT.power = TITAN.powerCd; I.moves.slash++; } else events.emit('ui', { kind: 'buzz' });
+    tfight?.tick(dt);
+    // POWER (wing blade whirl) and the FINISHER stay here (on the ground; Enter / Y the FINISHER). Round 5 integrator: the
+    // whirl is POWER (right click / LT) with ROTOR BLADES picked (else POWER is the spin kick, titanfight.ts); F / X is DASH
+    if (tfight ? controls.hit('special') && INFO.titan.weapon === 'rotor' : controls.hit('grab')) {
+      if (TT.power <= 0 && tfight?.canPower() !== false && gt.play('slash', !!gt.action && gt.action !== 'finisher')) { TT.power = TITAN.powerCd; I.moves.slash++; } else events.emit('ui', { kind: 'buzz' });
     }
     const fin = titanFinReady();
-    if (controls.hit('call') || controls.hit('form')) {
-      if (fin && gt.play('finisher')) { I.moves.finisher++; TT.turnT = 0.9; TT.fin = 0; } else events.emit('ui', { kind: 'buzz' });
+    if (controls.hit('call')) {
+      if (fin && tfight?.canPower() !== false && gt.play('finisher', !!gt.action)) { I.moves.finisher++; TT.turnT = 0.9; TT.fin = 0; } else events.emit('ui', { kind: 'buzz' });
     }
     titan.update(dt);
     // the giant stands on the ground at its centre, inside the arena, and never inside a monster
     level.clampToArena(p);
     for (const e of embers) {
-      if (!live(e) || !e.exposed) continue;
+      if (!live(e) || !e.exposed || (tfight?.height ?? 0) > 9) continue;
       const d = tgtOf(e).closest(tv1.set(p.x, e.pos.y + 4, p.z), tv2), R = 8;
       if (d < R) { const dx = p.x - tv2.x, dz = p.z - tv2.z, l = Math.hypot(dx, dz); if (l > 1e-3) { p.x += (dx / l) * (R - d); p.z += (dz / l) * (R - d); } }
     }
-    p.y += (level.groundY(p.x, p.z) - p.y) * Math.min(1, dt * 8);
+    if (tfight) tfight.post(dt); else p.y += (level.groundY(p.x, p.z) - p.y) * Math.min(1, dt * 8); // R21: jump / flight height
     // CHIMERA's (hidden) pose follows the giant: the Embers hunt it there and the split starts from it
     chimera.pos.copy(p); chimera.yaw = gt.heading;
     if (swarm.alive > 0) swarm.blast(p, 8);
@@ -2677,7 +2802,7 @@ export function createGame(ctx: PlayCtx): GameLike {
       const cy = Math.cos(aim.yaw), sy = Math.sin(aim.yaw);
       const wx = sy * my - cy * mx, wz = cy * my + sy * mx;
       let diff = wrap(Math.atan2(wx, wz) - chimera.yaw);
-      if (Math.abs(diff) > 2.45) { move = -mag * 0.7; diff = wrap(diff - Math.PI); }
+      if (Math.abs(diff) > 2.45 && !TEEN) { move = -mag * 0.7; diff = wrap(diff - Math.PI); } // R20 (TEEN): it turns round, it does not back up
       else move = mag * Math.max(0, Math.cos(Math.min(Math.abs(diff), 1.57)));
       turn = clamp(-diff * 2.5, -1, 1);
     }
@@ -2691,7 +2816,7 @@ export function createGame(ctx: PlayCtx): GameLike {
       if (!taught[`slot${CH.sel}`] && H.wave <= 1) teach(`slot${CH.sel}`, CHIMERA_ROW[CH.sel].why, 3.4); else say(CHIMERA_ROW[CH.sel].label, 0.8);
     }
     strikeCd = Math.max(0, strikeCd - dt); heldT = holdE ? 999 : Math.max(0, heldT - dt);
-    if (TEEN) kidChimera(head);
+    if (TEEN) kidChimera(head, dt);
     else if (controls.down('fire')) useSlot(CH.sel, head);
     if (TEEN) { /* R17: no grab, hold, brace or strike for the kids */ }
     else if (holdE) holdTick(dt);
@@ -2701,36 +2826,20 @@ export function createGame(ctx: PlayCtx): GameLike {
       if (chimera.charging && !biteDone) {
         for (const e of embers) {
           if (!live(e) || !e.exposed) continue;
-          if (Math.hypot(e.pos.x - head.x, e.pos.z - head.z) > RULES.biteRange) continue;
+          if (Math.hypot(e.pos.x - head.x, e.pos.z - head.z) > RULES.tuskRange) continue;
           biteDone = true;
           m1.set(Math.sin(chimera.yaw), 0, Math.cos(chimera.yaw));
           const o = fo0(); o.damage = CHIMERA_ROW[TUSK_I].damage; o.reach = 16; o.scale = 1.6;
           weapons.fire('ram', head, m1, 'CHIMERA', o);
           e.stun?.(1.8); focusOn(e);
-          teach('tusk', `STAGGERED: grab it now (${keyName('grab', controls.device)})`, 2.4);
+          teach('tusk', `STAGGERED: claw it (${keyName('grab', controls.device)}), or hold ${keyName('grab', controls.device)} to pin it`, 2.4);
           break;
         }
       }
-      // grab: a surfaced, staggered or toppled Ridgeback in reach of the jaw
-      if (controls.hit('grab')) {
-        const reach = GRAPPLE.reach + (CH.counterT > 0 ? GRAPPLE.counterReach : 0);
-        let best: EmberLike | null = null, bd = reach, why = 'Nothing in reach: get the jaw within 25 m';
-        for (const e of embers) {
-          if (!live(e)) continue;
-          if (!e.exposed) { if (why.startsWith('Nothing')) why = 'It is underground: brace for the ambush'; continue; }
-          const d = Math.hypot(e.pos.x - head.x, e.pos.z - head.z);
-          if (d > bd) continue;
-          const down = (e.staggered ?? 0) > 0 || (e.toppled ?? 0) > 0 || e === counterE;
-          const wu = e.windup ?? '';
-          if (!down && (e.state === 'breach' || e.state === 'dive')) { why = 'Too slippery while it breaches or dives'; continue; }
-          if (!down && (wu === 'slam' || wu === 'sweep')) { why = `It is winding up: brace (${keyName('brace', controls.device)}) on the hit, then bite`; continue; }
-          best = e; bd = d;
-        }
-        if (best && regrabT > 0) { why = `Shaken loose: grab again in ${Math.ceil(regrabT)} s`; best = null; }
-        if (best) startHold(best, best === counterE && CH.counterT > 0);
-        else { events.emit('ui', { kind: 'buzz' }); say(why, 1.3); }
-      }
+      // R20 (cast=mil): the melee button: claws / tail whip / grapple line, held = paw pin; the pounce (game/milmelee.ts)
+      mel?.tick(dt);
     }
+    mel?.fxTick(dt);
     // horde: it stamps Scuttlers flat
     if (swarm.alive > 0) swarm.blast(chimera.pos, 9);
     if (heldT > 0 && heldE && live(heldE)) ember = heldE;
@@ -2802,7 +2911,7 @@ export function createGame(ctx: PlayCtx): GameLike {
     }
     ember = focusE();
     if (input.hit('m')) { muted = !muted; ctx.audio.setMuted(muted); }
-    if (input.hit('c')) fxcam.cycle();
+    if (input.hit('c') && !TEEN) fxcam.cycle(); // round 5 integrator (TEEN): C toggles the first-person view (fxcam/fpview.ts)
     if (controls.hit('lock')) { aim.lockOn = !aim.lockOn; say(aim.lockOn ? 'Camera locked on the Ridgeback' : 'Lock-on off', 0.9); }
     if (!live(ember)) aim.lockOn = false;
     updateAim(dt);
@@ -2824,6 +2933,7 @@ export function createGame(ctx: PlayCtx): GameLike {
 
     switch (phase) {
       case 'start':
+        if (!teenLoaded) break; // round 5 integrator (TEEN): the start card says "Loading..." until the models are in
         if (controls.hit('call') || controls.hit('hop')) { hud.card(null); setPhase('approach'); checkpoint = 'fight'; }
         break;
       case 'approach':
@@ -2838,7 +2948,8 @@ export function createGame(ctx: PlayCtx): GameLike {
           // fixer 2: the call needs LINK full, the trench dug and the player's machine near the deck (a machine 200 m out
           // could not reach its start pose in the drive and was cut there under a white flash)
           // R16 (TEEN): no call drive, so no distance rule: the call is a cutscene
-          const ready = link >= 1 && (TEEN || level.trenchDone >= 4), far = !TEEN && callFar();
+          // round 5 integrator (TEEN): never TEAM UP before the teen CHIMERA model is in (goto paths skip the start card)
+          const ready = link >= 1 && (TEEN || level.trenchDone >= 4) && teenLoaded, far = !TEEN && callFar();
           if (ready && !far) { if (TEEN) startCutChimera(); else enterCall(); }
           else {
             events.emit('ui', { kind: 'buzz' });
@@ -2961,9 +3072,9 @@ export function createGame(ctx: PlayCtx): GameLike {
       case 'chimera': {
         const T = holdE;
         if (T && (T.coreOpen > 0 || (T.toppled ?? 0) > 0) && strikeCd <= 0) return 'ENTER: BREAKER STRIKE';
-        if (T) return 'HOLD: answer the bucks, wrench the core open, slam or let go';
-        if (CH.counterT > 0) return 'Braced: bite now';
-        return 'Pick a tool and fire, tusk charge, grab it, brace on the hit';
+        if (T) return 'PIN: answer the bucks, wrench the core open, slam or let go';
+        if (CH.counterT > 0) return 'Braced: free whip and line';
+        return 'Pick a tool and fire, tusk charge, melee: tail whip, line, claws; brace on the hit';
       }
       case 'strike': return '';
       case 'win': return '';
@@ -3012,12 +3123,13 @@ export function createGame(ctx: PlayCtx): GameLike {
       case 'chimera': {
         o = H.wave <= 1 && H.kills === 0 ? `Kill it as CHIMERA  |  core ${Math.ceil(100 * (ember.coreHp ?? 0) / (ember.coreMax ?? FIGHT.coreMax))}%  |  Link charge ${Math.ceil(H.charge * 100)}%` : !H.inWave ? `WAVE ${H.wave} CLEARED  |  next wave in ${Math.ceil(Math.max(0, H.breather))} s` : `WAVE ${H.wave}  |  Ridgebacks ${horde.alive()}${H.queue ? ` (+${H.queue})` : ''}  |  Kills ${H.kills}  |  Link charge ${Math.ceil(H.charge * 100)}%`;
         const T = holdE, wu = ember.windup ?? '';
-        if (T) h = T.coreOpen > 0 ? (strikeCd <= 0 ? `Core open in your jaw: ${K('call')} BREAKER STRIKE` : `Core open: keep wrenching (${K('grab')} on the ring), strike in ${Math.ceil(strikeCd)} s`) : `Wrench: ${K('grab')} when the ring is in the band (${CH.wrench}/${GRAPPLE.need}). ${K('special')} slam it, ${K('hop')} let go`;
-        else if (CH.counterT > 0) h = `Braced! It is reeling: ${K('grab')} grab it now`;
+        if (T) h = T.coreOpen > 0 ? (strikeCd <= 0 ? `Core open under your paws: ${K('call')} BREAKER STRIKE` : `Core open: keep wrenching (${K('grab')} on the ring), strike in ${Math.ceil(strikeCd)} s`) : `Wrench: ${K('grab')} when the ring is in the band (${CH.wrench}/${GRAPPLE.need}). ${K('special')} slam it, ${K('hop')} let go`;
+        else if (CH.counterT > 0) h = `Braced! It is reeling: mash ${K('grab')} claws, hold ${K('grab')} to pin it`;
+        else if (CH.mel.combo >= 2) h = `CLAWS x${CH.mel.combo}: keep pressing ${K('grab')}, every fifth swipe is a finisher`;
         else if (wu === 'slam' || wu === 'sweep' || (wu === 'breach' && Math.hypot(ember.target.x - chimera.pos.x, ember.target.z - chimera.pos.z) < 30)) h = `${wu === 'sweep' ? 'Tail whip' : wu === 'breach' ? 'It is coming up under you' : 'Ridge slam'} coming: ${K('brace')} brace just before it lands`;
-        else if (ember.exposed && ((ember.staggered ?? 0) > 0 || (ember.toppled ?? 0) > 0)) h = `It is reeling: ${K('grab')} grab it`;
+        else if (ember.exposed && ((ember.staggered ?? 0) > 0 || (ember.toppled ?? 0) > 0)) h = CH.mel.mode === 'claw' ? `It is reeling: mash ${K('grab')} claws, hold ${K('grab')} to pin it` : `It is reeling: ${K('grab')} line it in, or ${K('dash')} pounce on it`;
         else if (titan?.present && !titanOn) h = `${K('form')}: GRAND TITAN. Or ${K('special')} tusk charge, ${K('grab')} grab, ${K('next')} weapons`;
-        else if (ember.exposed) h = `${K('special')} tusk charge to stagger it, or walk up and ${K('grab')} grab it. ${K('next')} weapons`;
+        else if (ember.exposed) h = CH.mel.mode === 'line' ? `${K('grab')} GRAPPLE LINE: reel it to your claws (${Math.round(CH.mel.lineD)} m). ${K('special')} tusk charge, ${K('next')} weapons` : CH.mel.mode === 'claw' ? `${K('grab')} CLAWS: mash it. Hold ${K('grab')} on a reeling one to pin it` : `${K('grab')} TAIL WHIP in reach, line beyond it (aim at it). ${K('dash')} pounce, ${K('next')} weapons`;
         else h = `It is burrowing: it will come up under you. ${K('brace')} brace when the ground bulges`;
         break;
       }
@@ -3053,12 +3165,13 @@ export function createGame(ctx: PlayCtx): GameLike {
         if (titanOn) {
           const near = (wu === 'slam' || wu === 'sweep') && Math.hypot(ember.pos.x - chimera.pos.x, ember.pos.z - chimera.pos.z) < 50;
           if (near) { g = 'Guard!'; a = 'brace'; break; }
-          g = up ? 'Smash the monster!' : 'Watch the ground!'; a = up ? 'special' : '';
+          g = up ? 'Smash the monster!' : 'Watch the ground!'; a = up ? 'fire' : ''; // R21: PUNCH is on FIRE now
           break;
         }
         if (titan?.present && tmeter >= 1) { g = 'Team up again!'; a = 'call'; break; }
-        g = up ? 'Smash the monster!' : 'Watch the ground!';
-        if (up) a = CH.cd[TUSK_I] <= 0 ? 'special' : 'fire';
+        // R20 (round 5): the main button says what it does now (whip / grab / claw)
+        g = CF_INFO.main === 'claw' ? 'Mash to CLAW!' : CF_INFO.main === 'grab' ? 'Grab it!' : up ? 'Whip the monster!' : 'Watch the ground!';
+        if (up || CF_INFO.main === 'claw' || CF_INFO.main === 'grab') a = 'fire';
         break;
       }
       case 'lose': g = ''; break;
