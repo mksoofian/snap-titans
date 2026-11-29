@@ -21,6 +21,8 @@ export const INFO = {
   tapResult: 0, tapAge: 9,
   /** call (R1): seconds the call drive took, and Enter -> first CHIMERA step (s); -1 until measured */
   callDrive: -1, enterToChimera: -1,
+  /** integrator: call-drive seconds at which each machine parked (diagnostics) */
+  parkAt: {} as Record<string, number>,
   /** AI machines moving near their start poses (LINK >= 80 % and the trench dug) */
   prepos: false,
   /** hop height per machine (m above its ride height) */

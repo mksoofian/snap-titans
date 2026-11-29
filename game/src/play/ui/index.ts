@@ -205,7 +205,8 @@ export function createHud(ctx: PlayCtx): HudLike {
         const kit = units.KITSUNE;
         if ((e.state === 'burrow' || e.state === 'tell') && !kit.disabled && kit.inVehicle) m = marker(m, 'surf', e.state === 'tell' ? 'SURFACING' : 'WILL SURFACE', e.target.x, ctx.level.groundY(e.target.x, e.target.z) + 1, e.target.z);
         if (e.exposed) m = marker(m, 'emb', 'RIDGEBACK', e.pos.x, e.root.position.y + 17, e.pos.z);
-        if (ctx.level.trenchDone < 4) for (const t of ctx.level.trench) if (!t.done) m = marker(m, 'dig', `DIG ${t.side} ${Math.floor(t.progress * 100)}%`, t.pos.x, t.pos.y + 3, t.pos.z);
+        // integrator: no dig markers on the approach (four labels stacked on the deck marker read as clutter)
+        if (phase === 'fight' && ctx.level.trenchDone < 4) for (const t of ctx.level.trench) if (!t.done) m = marker(m, 'dig', `DIG ${t.side} ${Math.floor(t.progress * 100)}%`, t.pos.x, t.pos.y + 3, t.pos.z);
         if (callReady || phase === 'approach') m = marker(m, 'deck', 'DECK', 0, 2, 0);
       } else if (building && e.state !== 'dead') {
         if (e.exposed || e.state === 'tell') m = marker(m, 'emb', e.state === 'tell' ? 'ATTACK' : 'RIDGEBACK', e.exposed ? e.pos.x : e.target.x, (e.exposed ? e.root.position.y + 17 : 2), e.exposed ? e.pos.z : e.target.z);

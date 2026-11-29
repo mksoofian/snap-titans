@@ -112,7 +112,8 @@ export function createCombine(ctx: PlayCtx): CombineLike {
       pa.set(d[o0], d[o0 + 1], d[o0 + 2]); pb.set(d[o1], d[o1 + 1], d[o1 + 2]); pa.lerp(pb, u);
       qa.set(d[o0 + 3], d[o0 + 4], d[o0 + 5], d[o0 + 6]); qb.set(d[o1 + 3], d[o1 + 4], d[o1 + 5], d[o1 + 6]); qa.slerp(qb, u);
       if (blend > 0) { pa.lerp(startPos[i], blend); qa.slerp(startQuat[i], blend); }
-      if (flare > 0 && wingIdx.includes(i)) wingFlare(keys[i], pa, qa, flare);
+      // integrator (R2): only a docked wing flares; mid-flight the flare swept a wing 0.88 m into asp.core#0
+      if (flare > 0 && locked[i] && wingIdx.includes(i)) wingFlare(keys[i], pa, qa, flare);
       ctx.machines.setModulePose(keys[i], pa, qa, d[o0 + 7] + (d[o1 + 7] - d[o0 + 7]) * u);
     }
   }

@@ -36,7 +36,9 @@ const COVER: Record<string, { gap: number; damage: number; speed: number; lob: n
 const COVER_DEFAULT = { gap: 0.5, damage: 6, speed: 120, lob: 0 };
 const BUILD_HIT = 25, BUILD_FLOOR = 200, STAGGER_HITS = 12;
 /** the call drive: target time to park everyone, hard limit (R1 b: 5 s or less), boost top speed (m/s; 0.92 m a step) */
-const CALL_PARK = 2.9, CALL_MAX = 4.9, CALL_TOP = 54;
+const CALL_PARK = 2.4, CALL_MAX = 4.9, CALL_TOP = 62;
+/** integrator (R1): Enter to the first CHIMERA step stays under 16 s: the drive ends by R1_LIMIT - the played build */
+const R1_LIMIT = 15.85;
 
 export function createGame(ctx: PlayCtx): GameLike {
   const { input, events, machines, level, ember, chimera, combine, hud, fxcam } = ctx;
@@ -258,9 +260,40 @@ export function createGame(ctx: PlayCtx): GameLike {
     if (u.id === 'PHOENIX' && phase !== 'call' && phase !== 'build') y += RULES.phoenixAlt;
     return y;
   }
+  /** integrator 28 Nov (R2): a ground machine rides on the HIGHEST ground under its footprint (and a little ahead of it),
+   *  so it bridges the trench cut and rides up over the berm instead of sinking its corners into them. It rises at most
+   *  0.35 m and settles at most 0.3 m per 1/60 s beyond what the ground under it forces. */
+  const rideAt: Record<MachineId, number> = { KITSUNE: NaN, BEHEMOTH: NaN, LADON: NaN, PHOENIX: NaN, ASPIDOCHELONE: NaN };
+  function footY(u: MachineUnit, ahead: number): number {
+    const b = bodies[u.id], p = u.root.position, s = Math.sin(u.yaw), c = Math.cos(u.yaw);
+    // the capsule radius is 0.92 x the half width + 0.3: undo that for the real box footprint, plus a margin
+    const hw0 = (b.r - 0.3) / 0.92, hw = hw0 + 0.35, hlen = b.hl + hw0 + 0.35;
+    let m = -Infinity, lo = Infinity;
+    for (let i = -4; i <= 4; i++) {
+      const lz = b.cz + (i / 4) * hlen + ahead;
+      for (let j = -2; j <= 2; j++) {
+        const lx = b.cx + (j / 2) * hw;
+        const g = level.groundY(p.x + lx * c + lz * s, p.z - lx * s + lz * c);
+        if (g > m) m = g;
+        if (g < lo) lo = g;
+      }
+    }
+    // on uneven ground (berm crest, trench rim) ride a little higher: the crest can fall between two samples
+    return m + 0.18 * Math.min(1, (m - lo) / 0.5);
+  }
+  function groundRide(u: MachineUnit): number {
+    const now = footY(u, 0);
+    const fwd = u.speed > 0.5 ? footY(u, Math.min(6, u.speed * 0.12)) : now;
+    const prev = rideAt[u.id];
+    let y = Number.isFinite(prev) && Math.abs(prev - now) < 6 ? prev + clamp(Math.max(now, fwd) - prev, -0.3, 0.35) : now;
+    if (y < now) y = now;
+    rideAt[u.id] = y;
+    return y;
+  }
   function place(u: MachineUnit): void {
     level.clampToArena(u.root.position);
-    if (phase !== 'call' || u.id !== 'PHOENIX') u.root.position.y = rideY(u);
+    if (u.id !== 'PHOENIX') u.root.position.y = groundRide(u) + INFO.hop[u.id];
+    else if (phase !== 'call') u.root.position.y = rideY(u);
     u.root.rotation.set(0, u.yaw, 0);
   }
   function hopTick(u: MachineUnit, dt: number): void {
@@ -527,6 +560,7 @@ export function createGame(ctx: PlayCtx): GameLike {
     setPhase('call');
     callStartT = time;
     INFO.callDrive = -1; INFO.enterToChimera = -1;
+    for (const k in INFO.parkAt) delete INFO.parkAt[k];
     events.emit('combine.call', { site: site.pos });
     events.emit('ui', { kind: 'ready' });
     keysTurned = 0;
@@ -562,8 +596,10 @@ export function createGame(ctx: PlayCtx): GameLike {
       const yawErr = wrap(c.toYaw - u.yaw);
       if (id === 'PHOENIX') {
         // flies at altitude straight over everything, then settles onto its spot
-        const sp = Math.min(Math.max(SPEED.PHOENIX, (d / left) * 1.3), CALL_TOP, 1 + d * 2.5);
-        const m = Math.min(d, sp * dt);
+        const spGoal = Math.min(Math.max(SPEED.PHOENIX, (d / left) * 1.3), CALL_TOP, 1 + d * 2.5);
+        // integrator (R2): ease the speed (the chassis leans with it; a jump in speed swung the tail 1.5 m in a step)
+        const sp = u.speed + clamp(spGoal - u.speed, -160 * dt, 150 * dt);
+        const m = Math.min(d, Math.max(0, sp) * dt);
         if (d > 1e-3) { p.x += (dx / d) * m; p.z += (dz / d) * m; }
         const travel = d > 2 ? Math.atan2(dx, dz) : c.toYaw;
         const blend = smooth(1 - d / 16);
@@ -574,18 +610,18 @@ export function createGame(ctx: PlayCtx): GameLike {
         const curAlt = p.y - g;
         p.y = g + Math.max(alt, curAlt - 9 * dt); // never drops faster than 9 m/s
         u.speed = sp;
-        if (d < 0.05 && Math.abs(yawErr) < 0.02 && p.y - g < 0.05) { p.set(c.to.x, g, c.to.z); u.yaw = c.toYaw; c.parked = true; }
+        if (d < 0.05 && Math.abs(yawErr) < 0.02 && p.y - g < 0.05) { p.set(c.to.x, g, c.to.z); u.yaw = c.toYaw; c.parked = true; INFO.parkAt[id] = phaseTime; }
         u.root.rotation.set(0, u.yaw, 0);
         continue;
       }
       if (last && d < 3) {
         // docking: slide the last metres and turn onto the start heading (no pop)
-        const k = 1 - Math.exp(-dt * 11);
+        const k = 1 - Math.exp(-dt * 14);
         const m = Math.min(d, Math.max(d * k, 3 * dt));
         if (d > 1e-4) { p.x += (dx / d) * m; p.z += (dz / d) * m; }
         u.yaw = wrap(u.yaw + clamp(yawErr * k * 1.6, -3 * dt, 3 * dt));
         u.speed = m / dt;
-        if (d < 0.04 && Math.abs(yawErr) < 0.02) { p.x = c.to.x; p.z = c.to.z; u.yaw = c.toYaw; c.parked = true; u.speed = 0; }
+        if (d < 0.04 && Math.abs(yawErr) < 0.02) { p.x = c.to.x; p.z = c.to.z; u.yaw = c.toYaw; c.parked = true; u.speed = 0; INFO.parkAt[id] = phaseTime; }
         continue;
       }
       // boosted drive: speed to make the park time, steering with avoidance; the heading turns onto the start
@@ -622,7 +658,9 @@ export function createGame(ctx: PlayCtx): GameLike {
     for (const id of UNIT_ORDER) {
       const u = units[id], c = call[id];
       // any machine not parked by the hard limit is placed (rare; logged in the state for the R2 testers)
-      if (!c.parked) console.warn(`[game] ${id} not parked at the build start (${u.root.position.distanceTo(c.to).toFixed(2)} m)`);
+      // integrator (R1): a machine not parked by the deadline is NOT snapped (a pop): its modules leave from where they
+      // are and the combine's start blend carries them into the plan's first frame. parkAt -1 marks it for testers.
+      if (!c.parked) { INFO.parkAt[id] = -1; u.speed = 0; INFO.hop[id] = 0; u.root.updateMatrixWorld(true); continue; }
       u.root.position.copy(c.to); u.yaw = c.toYaw; u.speed = 0; INFO.hop[id] = 0;
       place(u);
       u.root.updateMatrixWorld(true);
@@ -825,7 +863,7 @@ export function createGame(ctx: PlayCtx): GameLike {
         }
         let parked = 0;
         for (const id of UNIT_ORDER) if (call[id].parked) parked++;
-        if ((parked === 5 && keysTurned >= 5) || phaseTime >= CALL_MAX) startBuild();
+        if ((parked === 5 && keysTurned >= 5) || phaseTime >= Math.min(CALL_MAX, R1_LIMIT - combine.duration)) startBuild();
         break;
       }
       case 'build':

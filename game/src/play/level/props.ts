@@ -327,7 +327,8 @@ export function buildProps(rules: PlaceRules): Props {
   for (let i = 0; i < 8; i++) bspots.push([-RING_OUT - 6, 10 + i * 3.4, (hash01(i, 9) - 0.5) * 0.4]);
   for (let i = 0; i < 9; i++) bspots.push([-30 + i * 3.3, -RING_OUT - 7, Math.PI / 2 + (hash01(i, 10) - 0.5) * 0.3]);
   for (let i = 0; i < 6; i++) bspots.push([20 + i * 3.4, RING_OUT + 7, Math.PI / 2 + (hash01(i, 11) - 0.5) * 0.5]);
-  for (let i = 0; i < 6; i++) bspots.push([-8 + i * 3.2, -128, Math.PI / 2]);
+  // integrator 28 Nov: the checkpoint gate is open (only the two end blocks), so the start road to the deck is clear
+  for (const i of [0, 5]) bspots.push([-8 + i * 3.2, -128, Math.PI / 2]);
   const okB = bspots.filter(([x, z]) => clear(x, z, 1.6));
   const barriers = new THREE.InstancedMesh(bgeo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }), okB.length);
   okB.forEach(([x, z, yaw], i) => {

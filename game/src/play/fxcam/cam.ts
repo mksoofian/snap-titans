@@ -18,7 +18,8 @@ import type { MachineId, PlayCtx, Site } from '../types';
 type Mode = 'chase' | 'call' | 'build' | 'strike' | 'breach' | 'win';
 interface ChaseSpec { back: number; up: number; look: number; fov: number }
 const CHASE: Record<MachineId | 'CHIMERA', ChaseSpec> = {
-  KITSUNE: { back: 13, up: 5, look: 2, fov: 55 },
+  // integrator 28 Nov: higher and further back, so the sight line clears the nine-tail rack (it filled the screen)
+  KITSUNE: { back: 16, up: 9.5, look: 1.5, fov: 55 },
   BEHEMOTH: { back: 16, up: 6.5, look: 2.5, fov: 52 },
   LADON: { back: 17, up: 7, look: 3, fov: 52 },
   PHOENIX: { back: 19, up: 7.5, look: -1.5, fov: 54 },

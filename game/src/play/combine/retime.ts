@@ -21,7 +21,7 @@ export interface Retime {
   toPlan(tau: number): number;
 }
 
-export function buildRetime(plan: BakedPlan, maxPlayed: number, stepLimit = 1.2, rotWeight = 0.5): Retime {
+export function buildRetime(plan: BakedPlan, maxPlayed: number, stepLimit = 1.2, rotWeight = 0.3): Retime {
   const H = plan.header, d = plan.data, n = H.keys.length, S = H.stride, F = H.frames, rate = H.rate;
   const half = new Float64Array(n);
   for (let i = 0; i < n; i++) {
@@ -29,7 +29,7 @@ export function buildRetime(plan: BakedPlan, maxPlayed: number, stepLimit = 1.2,
     half[i] = s ? 0.5 * Math.hypot(s[0], s[1], s[2]) : 1;
   }
   // move per bin interval (m): fastest module centre plus rotWeight x the rotation sweep of its box corner (integrator,
-  // 28 Nov: 0.5 halves the 2-3 m per 1/60 s tip sweeps of the shell wing and rotor the clearance check flagged)
+  // 28 Nov: 0.3 trims the 2-3 m per 1/60 s tip sweeps of the shell wing and rotor the clearance check flagged)
   const move = new Float64Array(Math.max(1, F - 1));
   for (let f = 0; f < F - 1; f++) {
     let m = 0;
