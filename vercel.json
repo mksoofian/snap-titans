@@ -1,0 +1,8 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "cd game && npm ci",
+  "buildCommand": "cd game && npx tsc --noEmit && npx vite build --config vite.pages.config.ts --outDir ../dist-vercel --emptyOutDir",
+  "outputDirectory": "dist-vercel",
+  "redirects": [{ "source": "/", "destination": "/play.html", "permanent": false }]
+}
