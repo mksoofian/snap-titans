@@ -9,7 +9,7 @@ Read this part first; everything below it is the older note from the move of 28 
   grapple, brace counter and a code-built detail kit; standing forms with alternate attacks and melees for all five.
 - Not done: sound pass (owner: later); difficulty tuned against a human (the bot never loses); real mouse and gamepad never tested
   by an agent (headless only); CHIMERA and the standing forms are code-built looks, not Tripo models (the Tripo models are single
-  welded skins and could not be cut: do not try again); a Tripo CHIMERA model (130 credits approved, nothing spent).
+  welded skins and could not be cut: do not try again); CHIMERA now uses a real Tripo model (`public/assets/play/chimera-model.glb`, built by `tools/blender/chimera_model.py` from `art/concept/mythic/models/chimera/tripo/`; 100 of 130 credits spent, balance 1,695; `chimerakit=1` shows the old kit). Open on it: legs telescope at the hip, hind right leg is a mirrored copy, one shield only, a wave-6 vehicle-fight peak of 611k triangles.
 - This Mac: Node 22 in `~/.local/node/bin` (not on PATH), `gh` in `~/.local/bin`, Blender 5.2.5 and Chrome in /Applications.
   Scratch in `.work/round2/`. Check with: `npx tsc --noEmit` and the bot run in `game/docs/play.md`.
 
