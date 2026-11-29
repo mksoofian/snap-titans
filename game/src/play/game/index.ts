@@ -36,6 +36,7 @@ import { createRobotFight, type RobotFight } from './robotfight';
 import { createMilBrawl, type MilBrawl } from './milbrawl';
 import { MIL_GUN_DAMAGE } from '../machines/milstyles';
 import { FP, toggleFp } from '../fxcam/fpview';
+import { createMilTitan, MT_INFO, type MilTitan } from './miltitan';
 
 const wrap = (a: number): number => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
 const clamp = (x: number, a: number, b: number): number => Math.max(a, Math.min(b, x));
@@ -290,11 +291,9 @@ export function createGame(ctx: PlayCtx): GameLike {
   // for both) before the start card lets play begin or a call can start (INFO.loading; the start card says Loading...)
   let teenLoaded = false;
   INFO.kidLoading = TEEN;
-  {
-    const done = (): void => { teenLoaded = true; INFO.kidLoading = false; INFO.loading = false; };
-    if (TEEN) Promise.all([machines.modelsReady, chimera.root.userData.modelReady, titan ? titan.ready : true]).then(done, done);
-    else Promise.resolve(machines.modelsReady).then(done, done);
-  }
+  const gateDone = (): void => { teenLoaded = true; INFO.kidLoading = false; INFO.loading = false; };
+  if (TEEN) Promise.all([machines.modelsReady, chimera.root.userData.modelReady, titan ? titan.ready : true]).then(gateDone, gateDone);
+  // (cast=mil: the gate is set up below, after TITAN (mt) is made: machines.modelsReady then also waits for its model)
   if (titan) {
     titan.gt.on('hit', (e) => titanHit(e));
     titan.gt.on('fire', (e) => titanBolt(e));
@@ -355,7 +354,7 @@ export function createGame(ctx: PlayCtx): GameLike {
     } else if ((phase === 'chimera' || phase === 'strike') && chimera.active) {
       // chimera owner (R9): it fights CHIMERA as an equal (x vsChimera); guard and brace halve; unbraced = knock-back
       const d = Math.hypot(chimera.pos.x - at.x, chimera.pos.z - at.z);
-      if (d <= radius + (titanOn ? 11 : 8)) hurtChimera(amount * (TEEN ? KID.vsChimera : GRAPPLE.vsChimera), at, true);
+      if (d <= radius + (titanOn || mt?.on ? 11 : 8)) hurtChimera(amount * (TEEN ? KID.vsChimera : GRAPPLE.vsChimera), at, true);
     }
   }
   /** a wreck lies across the line from a to b (cover) */
@@ -405,6 +404,7 @@ export function createGame(ctx: PlayCtx): GameLike {
     // horde: LINK empties at the call and fills again from damage, also while CHIMERA fights (at half rate)
     const LD = TEEN ? KID.linkDamage : RULES.linkDamage;
     if (titanOn) tfight?.dealt(amount, kind); // R21: the titan's damage split, melee vs blaster
+    if (mt && from === 'CHIMERA' && phase === 'chimera') mt.dealt(amount, kind); // R21 (cast=mil): the TITAN meter / its damage split
     // round 3 (TEEN): as CHIMERA the damage fills the GRAND TITAN meter instead; as the titan, the finisher meter
     if (phase === 'chimera' && TEEN && titan?.present) { if (titanOn) TT.fin = Math.min(1, TT.fin + amount / TITAN.finDamage); else tmeter = Math.min(1, tmeter + amount / KID.titanDamage); }
     else if (phase === 'chimera') link = Math.min(1, link + (amount / LD) * 0.5);
@@ -1471,6 +1471,7 @@ export function createGame(ctx: PlayCtx): GameLike {
     teenCut?.clear(); chimCarry = 0; wonCall = '';
     rf?.reset(); // R19: no move, dash or knock-back carries over
     brawl?.reset();
+    mt?.reset();
     ember = focusE();
     embers[0].coreMax = FIGHT.coreMax; embers[0].coreHp = FIGHT.coreMax; INFO.coreHp = FIGHT.coreMax; INFO.coreMax = FIGHT.coreMax;
     if (TEEN && embers[0].spawn) {
@@ -2138,6 +2139,7 @@ export function createGame(ctx: PlayCtx): GameLike {
   function onKill(e: EmberLike): void {
     H.kills++; INFO.kills = H.kills;
     if (titanOn) INFO.titan.kills++;
+    if (mt?.on) MT_INFO.kills++;
     if (chimera.active) { CH.killAt.push(CH.fightT); if (holdE === e) releaseHold('dead'); }
     if (H.wave <= 1 && H.kills === 1) { H.firstKill = 3; hud.banner?.(TEEN ? 'YOU DID IT!' : 'FIRST KILL', TEEN ? 'more monsters are coming' : 'more are coming', 3); }
     if (tow.on && tow.ember === e) { weapons.release(tow.id); tow.on = false; }
@@ -2205,6 +2207,7 @@ export function createGame(ctx: PlayCtx): GameLike {
   }
   function split(broken: boolean, landed?: Record<MachineId, { pos: THREE.Vector3; yaw: number }>): void {
     releaseHold('split'); chimera.guard?.(false); slamLand.t = -1; fxcam.hold?.(null); endTitan();
+    mt?.end(); // R21 (cast=mil): TITAN splits back into the five like CHIMERA
     mel?.reset(); // R20 (cast=mil): no line or whip trail left in the air
     if (broken) CH.used.broken = (CH.used.broken ?? 0) + 1;
     if (!landed) ctx.fx.post.flash(1, 0xffffff, 2.5);
@@ -2353,6 +2356,30 @@ export function createGame(ctx: PlayCtx): GameLike {
     focusOn, pin: (e, c) => startHold(e, c), countered: () => (CH.counterT > 0 ? counterE : null),
     say, teach, key: (a) => keyName(a, controls.device),
   });
+  /** R21 / R22 / R23 (cast=mil): the standing giant TITAN, the step after CHIMERA (game/miltitan.ts); TEEN never builds it */
+  const mt: MilTitan | null = TEEN ? null : createMilTitan({
+    ctx, controls, aim: () => aim, embers, live, tgtOf, weapons,
+    claw: (at, dir, damage, reach, scale, hitStop) => {
+      clawHit.e = null;
+      const o = fo0(); o.damage = damage; o.reach = reach; o.scale = scale; o.hitStop = hitStop;
+      weapons.fire('claw', at, dir, 'CHIMERA', o);
+      return clawHit.e as EmberLike | null;
+    },
+    hit: (e, amount, at) => { ember = e; dealToEmber('CHIMERA', amount, at, 'body', 'claw'); ember = focusE(); },
+    fire: (kind, muzzle, a, o) => { const f = fo0(); Object.assign(f, o); return weapons.fire(kind, muzzle, a, 'CHIMERA', f); },
+    focus: () => focusE(), focusOn, groundY: (x, z) => level.groundY(x, z), clampToArena: (p) => { level.clampToArena(p); },
+    split: (broken) => { split(broken); hud.banner?.(broken ? 'TITAN BROKEN' : 'TITAN SPLITS', broken ? 'the machines come back hurt' : 'link spent: back into the five', 2.4); },
+    onStart: () => { releaseHold('titan'); mel?.reset(); chimera.brace(false); braceOn = false; chimera.guard?.(false); CH.on[GUARD_I] = 0; fxcam.hold?.(null); for (const e of embers) if (live(e)) e.setMode('chimera', chimera.pos); },
+    onHurt: (a, at) => { damageTaken += a; INFO.hurtAge = 0; INFO.hurtAmount = a; events.emit('damage', { to: 'CHIMERA', at, amount: a, hp: MT_INFO.hp }); },
+    say, teach, key: (a) => keyName(a, controls.device),
+  });
+  (INFO as unknown as { mtitan: typeof MT_INFO }).mtitan = MT_INFO;
+  // R21 (cast=mil): the start gate also waits for the TITAN model (a missing file settles false: TITAN is not offered);
+  // machines.modelsReady itself includes it, so tests that await it keep working
+  if (!TEEN) {
+    if (mt) machines.modelsReady = Promise.all([machines.modelsReady, mt.ready]).then(() => undefined);
+    Promise.resolve(machines.modelsReady).then(gateDone, gateDone);
+  }
   function resetChim(): void {
     CH.sel = 0; CH.hold = false; CH.holdT = 0; CH.struggle = 1; CH.buck = ''; CH.buckLeft = 0; CH.buckRes = 0; CH.buckAge = 9;
     CH.wrench = 0; CH.wrenchNeed = GRAPPLE.need; CH.ring = 0; CH.ringLo = 0.68; CH.ringHi = 0.92; CH.wrenchRes = 0; CH.wrenchAge = 9; CH.slamCd = 0;
@@ -2369,6 +2396,7 @@ export function createGame(ctx: PlayCtx): GameLike {
   function hurtChimera(amount: number, at: THREE.Vector3, knock: boolean): void {
     if (amount <= 0 || cut.on) return;
     if (titanOn) { hurtTitan(amount, at); return; } // round 3: the giant has its own health
+    if (mt?.on) { mt.hurt(amount, at); return; } // R21 (cast=mil): TITAN's armour, block, dash and air
     let a = amount;
     if (CH.on[GUARD_I] > 0) a *= TEEN ? KID.guardK : 0.5;
     if (chimera.bracing) a *= 0.5;
@@ -2904,6 +2932,8 @@ export function createGame(ctx: PlayCtx): GameLike {
       if (chimera.integrity <= 0) { if (TEEN) requestSplit(true); else split(true); }
       else if (!TEEN && H.charge <= 0) split(false);
       else if (TEEN && chimWaveWon(dt)) requestSplit(false);
+      // R21 (cast=mil): the TITAN meter (time and damage as CHIMERA) and the call (V / L3), not during a pin
+      else if (mt) mt.chimTick(dt, !holdE);
       // R16 third stage (TEEN): from CHIMERA, with the GRAND TITAN meter full, TEAM UP again (Enter / Y, or V / L3)
       else if (TEEN && titan?.present && !titanOn && (controls.hit('call') || controls.hit('form'))) {
         if (tmeter >= 1 && !holdE) startCutTitan(); else events.emit('ui', { kind: 'buzz' });
@@ -2939,6 +2969,7 @@ export function createGame(ctx: PlayCtx): GameLike {
     const chim = phase === 'chimera' || phase === 'strike';
     let w1: WeaponKind | '' = '', w2: WeaponKind | '' = '';
     if (chim && titanOn && titan) { w1 = 'gunpod'; titan.gt.point('dragonMouth', aim.muzzle); }
+    else if (chim && mt?.on) w1 = mt.sight(aim.muzzle); // R21 (cast=mil): fists in reach, else the picked blaster
     else if (chim) { w1 = CHIMERA_WEAPONS[chimeraWeapon]; chimera.headPos(aim.muzzle); }
     else { const mw = standK(active) > 0 ? STAND_WEAPONS[active] : MACHINE_WEAPONS[active]; w1 = mw[0]; w2 = mw[1]; units[active].muzzle(aim.muzzle); }
     resolveAim(ctx, aim, dt, w1, w2, controls.down('fire'));
@@ -2951,6 +2982,8 @@ export function createGame(ctx: PlayCtx): GameLike {
     controls.sample(dt);
     // R16: the world stands still while a transformation cutscene plays
     if (cut.on) { cutFrame(dt); return; }
+    // R21 (cast=mil): the short CHIMERA -> TITAN transition also stands the world still
+    if (mt?.frozen) { mt.cutTick(dt); syncState(); return; }
     // horde: the HUD panel, lock-on and markers follow the focus; Tab / D-pad cycle it; a dead focus moves on
     horde.refocus(units[active].root.position);
     const tstep = (controls.hit('tnext') ? 1 : 0) - (controls.hit('tprev') ? 1 : 0);
@@ -2962,7 +2995,7 @@ export function createGame(ctx: PlayCtx): GameLike {
     if (input.hit('m')) { muted = !muted; ctx.audio.setMuted(muted); }
     // round 5 integrator (TEEN): C toggles the first-person view (fxcam/fpview.ts). R22 (cast=mil): C toggles it while
     // the player's machine stands (or first person is on), else it still steps the chase distance
-    if (input.hit('c') && !TEEN) { if (phase !== 'start' && ((phase === 'approach' || phase === 'fight') && standK(active) > 0 || FP.want)) toggleFp(); else fxcam.cycle(); }
+    if (input.hit('c') && !TEEN) { if (phase !== 'start' && ((phase === 'approach' || phase === 'fight') && standK(active) > 0 || FP.want || mt?.on)) toggleFp(); else fxcam.cycle(); }
     if (controls.hit('lock')) { aim.lockOn = !aim.lockOn; say(aim.lockOn ? 'Camera locked on the Ridgeback' : 'Lock-on off', 0.9); }
     if (!live(ember)) aim.lockOn = false;
     updateAim(dt);
@@ -3033,7 +3066,7 @@ export function createGame(ctx: PlayCtx): GameLike {
         if (combine.done) enterChimera();
         break;
       case 'chimera':
-        if (titanOn) titanPlay(dt); else chimeraPlay(dt);
+        if (titanOn) titanPlay(dt); else if (mt?.on) mt.tick(dt); else chimeraPlay(dt);
         break;
       case 'strike':
         ember = strikeE ?? focusE();
@@ -3069,7 +3102,7 @@ export function createGame(ctx: PlayCtx): GameLike {
         break;
     }
     // R16: the call started a cutscene this tick: from here on the world stands still (no horde, shots or Ember step)
-    if (cut.on) { syncState(); return; }
+    if (cut.on || mt?.frozen) { syncState(); return; }
     if (phase === 'fight' || phase === 'approach' || phase === 'chimera' || phase === 'strike' || phase === 'call' || phase === 'build') hordeTick(dt);
     // the wreck targets follow the wreck meshes (they sink)
     for (let i = 0; i < horde.wrecks.length; i++) {
@@ -3121,6 +3154,7 @@ export function createGame(ctx: PlayCtx): GameLike {
       case 'call': return 'CHIMERA: turning keys';
       case 'build': return 'Hold J: covering fire. K: shell guard. Tap Space on each lock. Hold Enter to skip';
       case 'chimera': {
+        if (mt?.on) return 'TITAN';
         const T = holdE;
         if (T && (T.coreOpen > 0 || (T.toppled ?? 0) > 0) && strikeCd <= 0) return 'ENTER: BREAKER STRIKE';
         if (T) return 'PIN: answer the bucks, wrench the core open, slam or let go';
@@ -3172,6 +3206,7 @@ export function createGame(ctx: PlayCtx): GameLike {
         break;
       }
       case 'chimera': {
+        if (mt?.on) { [o, h] = mt.objective(); break; }
         o = H.wave <= 1 && H.kills === 0 ? `Kill it as CHIMERA  |  core ${Math.ceil(100 * (ember.coreHp ?? 0) / (ember.coreMax ?? FIGHT.coreMax))}%  |  Link charge ${Math.ceil(H.charge * 100)}%` : !H.inWave ? `WAVE ${H.wave} CLEARED  |  next wave in ${Math.ceil(Math.max(0, H.breather))} s` : `WAVE ${H.wave}  |  Ridgebacks ${horde.alive()}${H.queue ? ` (+${H.queue})` : ''}  |  Kills ${H.kills}  |  Link charge ${Math.ceil(H.charge * 100)}%`;
         const T = holdE, wu = ember.windup ?? '';
         if (T) h = T.coreOpen > 0 ? (strikeCd <= 0 ? `Core open under your paws: ${K('call')} BREAKER STRIKE` : `Core open: keep wrenching (${K('grab')} on the ring), strike in ${Math.ceil(strikeCd)} s`) : `Wrench: ${K('grab')} when the ring is in the band (${CH.wrench}/${GRAPPLE.need}). ${K('special')} slam it, ${K('hop')} let go`;
@@ -3179,6 +3214,7 @@ export function createGame(ctx: PlayCtx): GameLike {
         else if (CH.mel.combo >= 2) h = `CLAWS x${CH.mel.combo}: keep pressing ${K('grab')}, every fifth swipe is a finisher`;
         else if (wu === 'slam' || wu === 'sweep' || (wu === 'breach' && Math.hypot(ember.target.x - chimera.pos.x, ember.target.z - chimera.pos.z) < 30)) h = `${wu === 'sweep' ? 'Tail whip' : wu === 'breach' ? 'It is coming up under you' : 'Ridge slam'} coming: ${K('brace')} brace just before it lands`;
         else if (ember.exposed && ((ember.staggered ?? 0) > 0 || (ember.toppled ?? 0) > 0)) h = CH.mel.mode === 'claw' ? `It is reeling: mash ${K('grab')} claws, hold ${K('grab')} to pin it` : `It is reeling: ${K('grab')} line it in, or ${K('dash')} pounce on it`;
+        else if (mt?.present && MT_INFO.meter >= 1) h = `TITAN READY: ${K('form')} stands CHIMERA up as TITAN (fists, spin kick, rotor blades, flight)`;
         else if (titan?.present && !titanOn) h = `${K('form')}: GRAND TITAN. Or ${K('special')} tusk charge, ${K('grab')} grab, ${K('next')} weapons`;
         else if (ember.exposed) h = CH.mel.mode === 'line' ? `${K('grab')} GRAPPLE LINE: reel it to your claws (${Math.round(CH.mel.lineD)} m). ${K('special')} tusk charge, ${K('next')} weapons` : CH.mel.mode === 'claw' ? `${K('grab')} CLAWS: mash it. Hold ${K('grab')} on a reeling one to pin it` : `${K('grab')} TAIL WHIP in reach, line beyond it (aim at it). ${K('dash')} pounce, ${K('next')} weapons`;
         else h = `It is burrowing: it will come up under you. ${K('brace')} brace when the ground bulges`;
@@ -3293,14 +3329,15 @@ export function createGame(ctx: PlayCtx): GameLike {
       if (name === 'chimera' || name === 'strike') { syncState(); return; }
       // round 3 (tests): 'titan' = CHIMERA with the GRAND TITAN meter full, the titan cutscene starting now
       // round 4: also from the URL (phase=titan), before the giant's file has loaded: the meter is full either way
-      if (name === 'titan') { if (TEEN) { tmeter = 1; INFO.titan.meter = 1; } syncState(); return; }
+      // R21 (cast=mil): phase=titan starts as TITAN (as soon as its model is in; no transition)
+      if (name === 'titan') { if (TEEN) { tmeter = 1; INFO.titan.meter = 1; } else mt?.request(); syncState(); return; }
       if (name === 'win') { ember.kill(); win(); syncState(); return; }
       if (name === 'lose') { lose('CHIMERA has fallen.'); syncState(); return; }
       syncState();
     },
     restart() { api.goto('approach'); },
     bot(on) { botOn = on; if (!on) input.setVirtual({}); syncState(); },
-    get frozen() { return cut.on; },
+    get frozen() { return cut.on || !!mt?.frozen; },
   };
   return api;
 }

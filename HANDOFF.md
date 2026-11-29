@@ -25,6 +25,14 @@ Read this part first; everything below it is the older note from the move of 28 
 - Not done: no person has played it; gamepad labels unseen; sound pass; no teen picture or model of the beast form (CHIMERA is the
   29 Nov model); crane truck far side lumpy; Grand Titan ankle/elbow seams and shoulder guard grazing the wing in the finisher;
   monster reads small and dark next to the giant; `scratch in .work/round3/`.
+- MILITARY game (`?cast=mil`, "Strike Force"), 29 Nov evening, owner's seventh note = rulings R19 to R23 in `game/docs/play-round2.md`:
+  faster movement and dash; CHIMERA bite replaced by tail whip, grapple pull, claw mash, paw pin (`game/milmelee.ts`); standing-form
+  brawling with five move sets and first person (`game/milbrawl.ts`, `machines/milstyles.ts`); TITAN, the standing giant after CHIMERA,
+  from a real Tripo model (`public/assets/play/titan-model.glb`, `tools/blender/titan_model.py`, source in
+  `art/concept/mythic/models/titan/tripo/`; code `src/play/miltitan/`, `game/miltitan.ts`): spin double kick, forearm rotor saw, flight,
+  five blasters. Tripo balance 1,095; no approved credits left. Open: nobody has played it by hand or with a pad; first person is hard
+  to read (hit flash fills the view); kicks are washed out by effects; standing forms have no elbows or knees; night scene is dark.
+  Two sessions share this checkout (teen and military): tell the other before long edits to game/index.ts, fxcam, ui.
 - This Mac: Node 22 in `~/.local/node/bin` (not on PATH), `gh` in `~/.local/bin`, Blender 5.2.5 and Chrome in /Applications.
   Scratch in `.work/round2/`. Check with: `npx tsc --noEmit` and the bot run in `game/docs/play.md`.
 

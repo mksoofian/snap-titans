@@ -1170,3 +1170,103 @@ through the weapons module's `claw` (and `crusher` for the clamps), its stagger 
   rigid pieces (no elbows / knees), so punches are straight-arm swings and kicks straight-leg swings. The other four
   machines' first-person eyes are untested guesses (Aspidochelone's is on its head 7.7 m forward of its body).
   Whiffs: about 1 in 4 bot presses (the monster walks or dives away mid-chain; a held chain keeps swinging).
+
+## TITAN, military (R21) (TITAN owner, 29 Nov; `cast=mil` only, the teen cast untouched by this section)
+Ruling: play-round2.md R21 (with R22 / R23 as they apply to it). Code: `src/play/miltitan/` (`rig.ts` the rig on the real
+model, `moves.ts` key poses, `bot.ts` the bot as TITAN, `hud.ts` the blaster row), `src/play/game/miltitan.ts` (the
+controller: meter, call, transition, moves, flight, blasters, numbers in `MTR`, test object `MT_INFO`). Small `!TEEN` /
+`mt?.` hooks in `game/index.ts` (built only when `!TEEN`: `mt`), `game/bot.ts`, `ui/index.ts`, `ui/prompts.ts` (start /
+pause sheet rows), `fxcam/fpview.ts` (first person allowed for TITAN in `cast=mil`). Grand Titan files (`grandtitan/*`,
+`game/titanfight.ts`, `game/titan.ts`, `ui/kid.ts`) are not edited.
+- Model: `public/assets/play/titan-model.glb` + `titan-model.json` (29 m, 78,068 triangles, 15 meshes, 5.3 MB). The glTF
+  node tree has the pivots at the node origins and identity rotations, so the rig turns the nodes themselves (15 draw
+  calls, one shared cel `ModelMaterial`; two extra blur discs only while a rotor spins). Legs: two-bone IK per leg in its
+  sagittal plane with the sole as the effector (the boots are part of the shins). The shield is set upright in the world
+  every frame (its world turn = body yaw + torso yaw + arm yaw). The arm nodes ride out and up as they rise (sinking
+  shoulders). Missing / broken file: `MT_INFO.present` false, no meter, no key, the game is as before.
+- Ladder: as CHIMERA the TITAN meter fills (40 s of CHIMERA time; damage dealt adds up to half of it, 1600 for that half,
+  so about 20 s at the soonest) and keeps its progress between calls. Full: `V` / pad L3 or D-pad up (refused during a
+  paw pin). The call: a frozen-world transition (`mt.frozen`, `game.frozen`): CHIMERA rears up and glows (0.8 s), a
+  white flash, five machine-colour rings and lights, TITAN rises from one knee to a hero pose and the name card "TITAN"
+  (2.6 s; skip with Space / Enter / fire / V after 0.25 s). TITAN lasts its link charge (75 s) or until its armour
+  (650) runs out, then splits back into the five (the game's split: "TITAN SPLITS" / "TITAN BROKEN"). `phase=titan` (or
+  `__play.goto('titan')`) starts as TITAN as soon as the model is in, no transition.
+- Keys (TITAN; both layouts on the start / pause sheet):
+  | slot | keys + mouse | pad | what |
+  | --- | --- | --- | --- |
+  | LIGHT | left button / J | RT | a body in front within 26 m: the chain hook punch -> shield fist -> knee (mash or hold; a press after a hit's chainAt cuts into the next); ROTOR BLADES: saw swings forehand / backhand / overhead, HOLD on a body = grind; out of reach: the picked blaster |
+  | HEAVY | right button / K | LT | the crane hammer (ground ring); ROTOR BLADES: overhead saw; in the air: DIVE KICK |
+  | SPIN KICK | G or Enter | Y | MEGA SPIN DOUBLE KICK (2.5 s refill), also from a light hit |
+  | GRAB | F | X | grab + throw with the crane hook (6 s refill) |
+  | BLOCK | Shift (hold) | B | the shield across the front (80 deg, x0.2); raised under 0.3 s before the hit = PERFECT: no damage, the attacker staggers and a counter bash fires; LIGHT while blocking = SHIELD BASH; flying: sink |
+  | JUMP / FLY | Space | A | jump; again in the air or held 0.25 s = flight on the rotor pack; flying: held = climb |
+  | DASH | X | D-pad down | side-step / dash (0.3 s safe); LIGHT during it or 0.3 s after = shield-charge bash |
+  | ROTOR BLADES | V | L3 / D-pad up | the rotor blade groups move onto the crane forearm as a saw and back (not in the air) |
+  | BLASTER | Q / E | LB / RB | pick: rotary cannon, tail salvo, hook shot, mortar rain, shield beam |
+  | VIEW | C | View / Back | first person on / off (TITAN's eye 2.6 m in front of and 1.4 m over its eyes) |
+- Moves (raw damage before the core rules; hits go through the weapons module's `claw` contact, with a direct hit when
+  the contact ray misses a body that is in reach; a lunge assist turns onto the body in front within 34 m and closes to
+  6.5 m in about 0.2 s):
+  | move | s | hit at | damage, reaction |
+  | --- | --- | --- | --- |
+  | hook punch / shield fist / knee | 0.42 / 0.42 / 0.56 | 0.17 / 0.17 / 0.24 | 40 / 42 / 62 + stagger 0.6, shove 3 (chain about 144 in 1.4 s, about 100 a second) |
+  | hammer (HEAVY) | 0.95 | 0.55 | 110 + stagger 1.2; ring r 12: 40 to the others, Scuttlers die |
+  | grab + throw | 1.45 | clamp 0.3, throw 1.08 | 30, then 95 + knock-down (tossed 22 m) |
+  | shield bash / counter bash | 0.6 | 0.22 | 70 + stagger 0.8, shove 6 / 120 + stagger 1.4 |
+  | MEGA SPIN DOUBLE KICK | 1.3 | 0.45, 0.86 | a hop and two turns; 70 + stagger 0.5, then 130 + knock-down (tossed 20 m), hit-stop 7, a gold ring, a short flash, radial blur, camera shake, a trail off the kicking foot |
+  | saw swing / overhead saw | 0.4 / 0.55 | 0.14 + 0.2 / 0.3 | 26 per cut / 60 + stagger 0.8 (sparks, trail) |
+  | grind (LIGHT held on a body, ROTOR BLADES) | held | every 0.1 s | 9 (90 a second), sparks, a rasp every 0.3 s |
+  | DIVE KICK (HEAVY in the air) | to impact | landing | at the focus within 90 m (else the sight) at 62 m/s: 140 + stagger 1.2, ring r 12: 50 |
+  Reactions: a flinch on every hit, a stagger (3.5 s gap per monster) and a knock-down (7 s gap), as the mil brawl.
+- Blasters (out of reach; each with its own sight via `aim`):
+  | blaster | weapon kind / sight | from | numbers | raw dps |
+  | --- | --- | --- | --- | --- |
+  | rotary cannon (hold) | `gunpod` / cross | `cannonMuzzle` on the left fist | 5 every 0.1 s; 4 s of fire overheats it for 2 s | 50 |
+  | tail salvo | `salvo` / lock box | the nine tubes (eight fan tips + the middle) | 9 x 15, homing with 3+ locks, 7 s | 19 |
+  | hook shot | `hook` / line | `hookTip` (crane hook) on its cable | 25; a Ridgeback is yanked off balance (stagger 1.4, pulled 10 m, head knocked, plate lifted); Scuttlers within 9 m of the aim point are reeled to the feet; 4 s | - |
+  | mortar rain | `mortar` / ring + arc | the two engine pods by the rotor hubs | 6 shells round the aim point (9 m), 22 each, 4 s | 33 |
+  | shield beam (hold) | `lance` / cross | the shield face | 7 every 0.15 s, 3 s then 3 s to recharge | 47 |
+- Mobility (R19 feel, `MTR`): 16 m/s, from rest to top in about 0.25 s (70 m/s^2), stops in about 0.2 s, faces the sight at
+  7 rad/s (strafe x0.9, back-step x0.8, blocking x0.35); dash 38 m/s for 0.28 s (0.9 s refill); jump 21 m/s (about 5 m);
+  flight 28 m/s, climb 13, sink 15, ceiling 45 m, 10 s of fuel (refills on the ground in about 4.5 s), high (12 m+)
+  the monsters' hits do 0.4. Gait (`GAIT` in rig.ts): walk -> run blend, stride 5.6 -> 7.2 m, nearly straight knees.
+- HUD (mil, `ui/index.ts` + `miltitan/hud.ts`): as CHIMERA a key slot "TITAN 63%" / "TITAN READY" on V; as TITAN eight
+  key slots that say what a press does now (punch step, saw, gun name, DIVE KICK in the air, refills), the blaster row
+  (picked raised, cooldowns, cannon heat, beam charge), "FISTS / OUT OF REACH: GUN / FLYING · ROTOR BLADES · BLOCK"
+  above it, the panel shows armour, fuel and link charge, the objective and hint lines say the keys. One-time lessons
+  on the first call, the first rotor stance and the first flight.
+- Tests: `__gameInfo.mtitan` (= `MT_INFO`: present, on, cut, meter, calls, starts, hp, charge, fightT, kills, weapon,
+  mode ('fists' | 'gun'), reachD, fuel, flying, air, rotor, block, act, step, cds, heat, moves{}, hits{}, kicks, kick1Hits,
+  kick2Hits, launches, flights, flightT, dives, diveHits, dashes, dodges, jumps, rotorToggles, sawHits, grindTicks,
+  blocks, blocked, perfect, counters, grabs, throws, shots{cannon, salvo, hook, mortar, beam}, hookYanks,
+  scuttlersPulled, staggers, knockdowns, whiffs, splits, broken, skips, cutLen, dmgMelee, dmgBlaster, tris, meshes,
+  bytes); `window.__mtitan` {rig, MTR, I, S, fill(), start()}. URL `botnotitan=1` keeps the mil bot as CHIMERA. Scripts
+  and stills: `.work/round2/titan-game/` (`smoke.js`, `bot_mil.js` + `botrun.sh`, `budget.js`, `setup.js` +
+  `stills.sh`, `stills/`).
+- Measured 29 Nov (headless 960x540, `manual=1`, no console errors in any run):
+  - Cold `cast=mil` bot from the start card, 300 s of loop (`bot-mil-3.txt`): CHIMERA 58.0 s, TITAN 80.1 s (22 s after
+    CHIMERA, a breaker strike in between), back into the five at 155.4 s (link spent, armour 539 / 650), TITAN again at
+    205.6 s; wave 3, 3 kills (1 as TITAN), 153 s as TITAN. As TITAN: 31 hook punches, 26 shield fists, 25 knees, 14
+    spin kicks (13 first-kick hits, 13 launches), 9 grabs / 9 throws, 6 dash bashes, 4 flights (7.7 s flying), 4 dive
+    kicks (4 hits), 7 dashes (1 hit dodged), 4 jumps, 10 rotor toggles, 8 saw hits, 78 grind ticks, 9 blocks (3 hits
+    blocked, 0 perfect), shots cannon 34 / salvo 4 / hook 3 (2 yanks) / mortar 4 / beam 22; 13 staggers, 13 knock-downs,
+    6 whiffs; raw damage melee 6444 : blaster 507 (93 % hand to hand).
+  - Budget: TITAN out with three Ridgebacks up (`budget.js`, phase=titan, the two free slots spawned, 40 s of bot): peak
+    203 draw calls / 495k triangles (shadow pass included). Main-pass tally at that peak: level 120k, TITAN 78k, Ridgeback
+    debris 48k, Ridgebacks 19k + 7k + 7k, fx 12k; the five machines and CHIMERA are not drawn. The cold bot run: 177 /
+    519k while TITAN was out (two Ridgebacks), 222 / 525k over the whole run. TITAN casts its shadow with the full mesh
+    (the shadow LOD in machines/lod.ts is TEEN-only).
+  - Teen bot 150 s (`play.html?manual=1`): boots and plays (wave 3, 4 kills, 3 cutscenes, a Grand Titan call),
+    `__mtitan` undefined, `__gameInfo.mtitan.present` false. Not compared against a run from before this change.
+  - `npx tsc --noEmit` 0; `npx vite build --config vite.pages.config.ts` ok.
+- Stills (`.work/round2/titan-game/stills/s3-*`, looked at): `stand-front`, `stand-side`, `stand-play`, `kick1`, `kick2`,
+  `kick2-play`, `saw-on`, `saw-swing`, `saw-play`, `saw-grind`, `fly`, `fly-play`, `dive`, `bash`, `bash-hit`, `w-cannon`,
+  `w-salvo`, `w-hook`, `w-mortar`, `w-beam`, `fp`; contact sheets `sheet-s3a.png` (and the earlier rounds s1 / s2).
+- Not done / wrong: no human has played it, no pad was used. The kick frames are washed out by the hit glints, the flash
+  and the radial blur at the moment of the second kick, and the kicking leg is hard to read from the chase camera (the
+  Ridgeback is in front of it); the boots tilt with the shins (no ankle in the model) and the planted feet were not
+  measured for sliding; the arms are rigid pieces (the crane forearm is 14 m long: punches are pitch swings of the whole
+  arm); no voxel clash check of the new poses (the shoulders, the shield and the saw were only looked at in stills); the
+  saw's blur disc is a flat gold ring; the hook's head does not leave the crane arm (a separate projectile on the cable);
+  the mortar shells come from the rotor hubs' engine pods; the bot never landed a perfect block; the first-person eye is
+  only checked in one still (the left arm and shield are out of frame).

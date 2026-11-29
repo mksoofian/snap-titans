@@ -305,6 +305,11 @@ must play exactly as before unless a line says otherwise: both versions are kept
   grab-and-throw; a shield bash. Blasters are a short weapon row of four or more distinct types (shoulder cannons,
   mortar rain, tail-launcher salvo, hook shot, beam), useful but weaker per second than the fists.
 - Nimble: side-step, jump, and FLIGHT on a button (rotor pack: lift off, fly and strafe, dive kick on landing; a fuel bar).
+- Done (cast=mil, 29 Nov): TITAN on the real model (titan-model.glb) after CHIMERA (V / L3 when its meter is full; a 2.6 s
+  skippable transition), fists first (hook punch / shield fist / knee, hammer, grab + throw, shield bash, block with a
+  perfect-block counter, dash, jump), MEGA SPIN DOUBLE KICK (G / Enter / Y), ROTOR BLADES saw stance (V), flight with fuel and
+  the dive kick, five blasters (rotary cannon, tail salvo, hook shot, mortar rain, shield beam); first person on C; see
+  play.md "TITAN, military (R21)". Not yet played by a human.
 
 ### R22 Hand to hand first; first person
 - Every standing form and both giants are built to brawl: light attack chains (3 hits), a heavy, a launcher or grab, a

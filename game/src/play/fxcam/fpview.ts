@@ -116,7 +116,7 @@ export class FpView {
   pose(kind: FpKind, target: THREE.Object3D, yaw: number, pitch: number, dt: number, P: THREE.Vector3, Lk: THREE.Vector3, standK: number): number {
     const ctx = this.ctx, S = (!TEEN && MIL_SPEC[kind]) || SPEC[kind];
     const mech = kind !== 'CHIMERA' && kind !== 'TITAN';
-    let ok = FP.want && (TEEN || mech); // R22 (cast=mil): the five standing forms only
+    let ok = FP.want && (TEEN || mech || kind === 'TITAN'); // R22 (cast=mil): the five standing forms; R21: and TITAN
     if (ok && mech) {
       const id = kind as MachineId, m = ctx.machines;
       ok = !!m.cockpit && standK > 0.9 && (m.formK?.(id) ?? 0) >= 0.999 && (m.formBusy?.(id) ?? 0) <= 0 && !!m.cockpit(id, this.eye, this.dir);

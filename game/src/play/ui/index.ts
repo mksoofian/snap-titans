@@ -15,6 +15,8 @@ import { HUD_CSS } from './style';
 import { createSights } from './sights';
 import { keyName, LAYOUT } from './prompts';
 import { TEEN } from '../cast';
+import { MT_INFO } from '../game/miltitan';
+import { createMtHud } from '../miltitan/hud';
 import { FP } from '../fxcam/fpview';
 import { createKidHud, glyph, KID_CSS, kidControls } from './kid';
 
@@ -141,6 +143,8 @@ export function createHud(ctx: PlayCtx): HudLike {
     c.append(b, l, a, f); el.wrow.appendChild(c);
     return { c, a, f };
   });
+  // R21 (cast=mil): TITAN's blaster row (miltitan/hud.ts)
+  const mtHud = TEEN ? null : createMtHud(root);
   // world markers: a small pool
   const MK = 8;
   const marks: HTMLElement[] = [];
@@ -316,7 +320,14 @@ export function createHud(ctx: PlayCtx): HudLike {
       const building = phase === 'build';
       const chim = phase === 'chimera' || phase === 'strike';
       show(el.bld, building || chim);
-      if (building || chim) {
+      // R21 (cast=mil): as TITAN the panel shows its armour, fuel and link charge
+      const mtOn = !TEEN && chim && MT_INFO.on;
+      if (mtOn) {
+        txt(el.iv, `${MT_INFO.hp} / ${MT_INFO.max}`); sty(el.ibar, 'width', pct(MT_INFO.hp / MT_INFO.max));
+        txt(el.bl, 'Fuel'); txt(el.bv, `${Math.round(MT_INFO.fuel * 100)}%`); sty(el.bbar, 'width', pct(MT_INFO.fuel));
+        txt(el.bld.firstChild as HTMLElement, 'TITAN');
+        show(el.chw, true); txt(el.cgv, `${Math.ceil(MT_INFO.charge * 100)}%`); sty(el.cgb, 'width', pct(MT_INFO.charge));
+      } else if (building || chim) {
         const integ = building ? INFO.buildIntegrity : ctx.chimera.integrity;
         txt(el.iv, `${Math.ceil(integ)} / 300`);
         sty(el.ibar, 'width', pct(integ / 300));
@@ -365,6 +376,9 @@ export function createHud(ctx: PlayCtx): HudLike {
         keySlot(n++, K('hop'), 'lock tap', 0, 0);
         keySlot(n++, K('skip'), 'skip', 0, 0, INFO.skipHold > 0);
         sty(keyEls[n - 1].fill, 'width', pct(INFO.skipHold)); // fixer 2: the hold shows as a filling bar
+      } else if (phase === 'chimera' && mtOn) {
+        // R21 (cast=mil): TITAN's buttons say what a press does now (game/miltitan.ts fills MT_INFO.slots)
+        for (const S of MT_INFO.slots) if (n < keyEls.length) keySlot(n++, K(S.a), S.label, S.cd, S.max, S.hot);
       } else if (phase === 'chimera') {
         const C = INFO.chim, ti = 4, gi = 5;
         if (C.hold) {
@@ -385,11 +399,14 @@ export function createHud(ctx: PlayCtx): HudLike {
         keySlot(n++, K('call'), 'strike', 0, 0, s.prompt === 'ENTER: BREAKER STRIKE');
         // R16 third stage: the Grand Titan call shows only when its model is present
         if (INFO.titan.present && !INFO.titan.on && n < keyEls.length) keySlot(n++, K('form'), 'GRAND TITAN', 0, 0, false);
+        // R21 (cast=mil): the TITAN meter on the call key (V / L3)
+        if (!TEEN && MT_INFO.present && n < keyEls.length) keySlot(n++, K('form'), MT_INFO.meter >= 1 ? 'TITAN READY' : `TITAN ${Math.floor(MT_INFO.meter * 100)}%`, MT_INFO.meter >= 1 ? 0 : 1 - MT_INFO.meter, 1, MT_INFO.meter >= 1);
       }
       // the weapon row (R9)
       const chimRow = phase === 'chimera' || phase === 'strike';
-      show(el.wrow, chimRow, 'flex');
-      if (chimRow) {
+      show(el.wrow, chimRow && !mtOn, 'flex');
+      mtHud?.update(mtOn);
+      if (chimRow && !mtOn) {
         const C = INFO.chim;
         for (let i = 0; i < wcells.length; i++) {
           const w = wcells[i], S = CHIMERA_ROW[i];

@@ -12,6 +12,8 @@ import { CF_INFO } from './chimerafight';
 import { TEEN } from '../cast';
 import { buildGrid, findPath } from './nav';
 import { RF_HUD } from './robotfight';
+import { MT_INFO } from './miltitan';
+import { milTitanBot } from '../miltitan/bot';
 
 const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), goal = new THREE.Vector3(), lead = new THREE.Vector3(), lastEmber = new THREE.Vector3(), emberVel = new THREE.Vector3();
 let emberHas = false;
@@ -249,7 +251,7 @@ export function botTick(ctx: PlayCtx, game: GameLike, dt: number): void {
     lastEmber.copy(ember.pos); emberHas = true;
   } else { emberHas = false; emberVel.set(0, 0, 0); }
   // R16: a transformation cutscene plays with the world frozen: the bot waits (no press, so it never skips it)
-  if (INFO.cut.on) { input.setVirtual(keys); return; }
+  if (INFO.cut.on || MT_INFO.cut) { input.setVirtual(keys); return; } // R21 (cast=mil): the TITAN transition too
   switch (game.phase) {
     case 'start':
       gridT = -1; path = []; formTapT = -9; mashI = -1; pinHold = false; pinT = -99;
@@ -316,6 +318,9 @@ export function botTick(ctx: PlayCtx, game: GameLike, dt: number): void {
       if (TEEN && INFO.titan.on) { titanBot(ctx); break; }
       // round 5: URL botnotitan=1 keeps the bot as CHIMERA (tests of CHIMERA's fighting)
       if (TEEN) { kidChimeraBot(ctx, head); if (INFO.titan.present && INFO.titan.meter >= 1 && ctx.flags.get('botnotitan') !== '1') input.tap('enter'); break; }
+      // R21 (cast=mil): TITAN fights hand to hand (miltitan/bot.ts); it is called as soon as its meter is full
+      if (MT_INFO.on) { milTitanBot(ctx, { keys, steer: (to, stopAt) => steer(chimera.pos, chimera.yaw, to, stopAt), aimAt: (t, sp, from) => aimAt(ctx, t, sp, from) }); break; }
+      if (MT_INFO.present && MT_INFO.meter >= 1 && !INFO.chim.hold && ctx.flags.get('botnotitan') !== '1') input.tap('v');
       const list = ctx.embers ?? [ember];
       const live = (e: typeof ember): boolean => e.spawned !== false && e.state !== 'dead';
       if (!bad && !C.hold) {
