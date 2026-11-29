@@ -15,7 +15,9 @@ import * as THREE from 'three';
 import type { MachineId } from '../types';
 
 export type Role = 'body' | 'base' | 'legL' | 'legR' | 'armL' | 'armR' | 'head' | 'tail';
-export interface Seat { pos: [number, number, number]; rot: [number, number, number]; knee?: number; role: Role }
+/** scale: the module shrinks to it while standing (the standing form's own detail does the rest); hide: the module is
+ *  hidden once seated (its job is taken by the standing detail) */
+export interface Seat { pos: [number, number, number]; rot: [number, number, number]; knee?: number; role: Role; scale?: number; hide?: boolean }
 export interface FormDef {
   seats: Record<string, Seat>;
   /** hip centre (body pivot), hips of the legs, shoulders / neck / tail root (chassis frame) */
@@ -29,83 +31,95 @@ export interface FormDef {
   rest?: Partial<Pose>;
 }
 
-const R = (pos: [number, number, number], rot: [number, number, number], role: Role, knee?: number): Seat => ({ pos, rot, role, knee });
+const R = (pos: [number, number, number], rot: [number, number, number], role: Role, knee?: number, scale?: number, hide?: boolean): Seat => ({ pos, rot, role, knee, scale, hide });
 
 export const FORMS: Record<MachineId, FormDef> = {
-  // upright fox: bogies as digitigrade legs (wheel feet, knee back), the hull as the chest (the wedge nose up and
-  // forward), the mask as the head with its ears up, the nine tails fanned behind on their one rack
+  // upright fox (art pass 29 Nov): bogies as digitigrade legs (wheel calves), the hull shrunk and stood up as the back
+  // plate behind a purpose-built chest, the roof mask as a shoulder cannon, a fox head on a neck, clawed arms, the nine
+  // tails fanned up behind the shoulders on their one rack like a fan
   KITSUNE: {
     seats: {
-      'kit.bogie#0': R([-2, 2.5, -0.2], [-95, 0, 0], 'legR', 38),
-      'kit.bogie#1': R([2, 2.5, -0.2], [-95, 0, 0], 'legL', 38),
-      'kit.core#0': R([0, 6.0, 1.0], [-30, 0, 0], 'body'),
-      'kit.mask#0': R([0, 8.45, 4.05], [-4, 0, 0], 'head'),
-      'kit.tail#0': R([0, 6.45, -1.55], [20, 0, 0], 'tail'),
+      'kit.bogie#0': R([-1.85, 2.45, -0.35], [-97, 0, 4], 'legR', 40),
+      'kit.bogie#1': R([1.85, 2.45, -0.35], [-97, 0, -4], 'legL', 40),
+      'kit.core#0': R([0, 7.35, -1.05], [-82, 180, 0], 'body', 0, 0.68),
+      'kit.mask#0': R([2.45, 9.75, -0.35], [0, 0, -8], 'body', 0, 0.55),
+      'kit.tail#0': R([0, 8.9, -2.0], [52, 0, 0], 'tail', 0, 0.9),
     },
-    hip: [0, 4.5, 1.1], pivots: { legL: [2, 4.5, 1.1], legR: [-2, 4.5, 1.1], head: [0, 7.9, 3.4], tail: [0, 6.3, -1.5] },
+    hip: [0, 4.7, 0.6], pivots: { legL: [1.85, 4.7, 0.9], legR: [-1.85, 4.7, 0.9], armL: [2.3, 8.7, 0.45], armR: [-2.3, 8.7, 0.45], head: [0, 9.25, 0.75], tail: [0, 8.6, -1.7] },
+    rest: { bp: 9, al: -14, ar: -22, alr: -6, arr: 6, hp: -8, ll: -8, lr: 7 },
     swing: 22, bob: 0.3, sway: 3, mid: 6.5,
   },
-  // horned brawler: the tracks fold into L legs (boot forward, shin up), the hull is the chest, the blades hang as
-  // forearm shields, the horns curve up off the brow, the stack mortars sit on the shoulders pointing ahead
+  // horned brawler (art pass 29 Nov): hunched gorilla stance. The tracks are the legs (knee bent, standing detail
+  // adds thigh armour and dozer-toe feet), the hull shrunk and stood up as a barrel chest, a low bull head between the
+  // shoulders with the two horn rams curving up and out, the blades as forearm shields down the outside of huge
+  // fists, the stack mortars upright on the shoulders as twin exhaust stacks
   BEHEMOTH: {
     seats: {
-      'beh.track#0': R([-4, 1.25, -1.8], [0, 180, 0], 'legR', -90),
-      'beh.track#1': R([4, 1.25, -1.8], [0, 180, 0], 'legL', -90),
-      'beh.core#0': R([0, 6.25, -0.9], [8, 0, 0], 'body'),
-      'beh.blade#0': R([-3.65, 5.6, 1.1], [0, 90, 90], 'armR'),
-      'beh.blade#1': R([3.65, 5.6, 1.1], [0, 90, 90], 'armL'),
-      'beh.horn#0': R([-1.5, 8.55, 1.15], [-42, 0, 0], 'head'),
-      'beh.horn#1': R([1.5, 8.55, 1.15], [-42, 0, 0], 'head'),
-      'beh.mortar#0': R([-2.35, 8.55, -1.9], [90, 0, 0], 'body'),
-      'beh.mortar#1': R([2.35, 8.55, -1.9], [90, 0, 0], 'body'),
+      'beh.track#0': R([-2.55, 2.8, -0.6], [-98, 0, 5], 'legR', 34, 0.62),
+      'beh.track#1': R([2.55, 2.8, -0.6], [-98, 0, -5], 'legL', 34, 0.62),
+      'beh.core#0': R([0, 7.05, -0.7], [-78, 180, 0], 'body', 0, 0.7),
+      'beh.blade#0': R([-3.95, 5.15, 1.25], [0, 90, 64], 'armR', 0, 0.85),
+      'beh.blade#1': R([3.95, 5.15, 1.25], [0, 90, 64], 'armL', 0, 0.85),
+      'beh.horn#0': R([-0.95, 9.55, 2.0], [-38, -24, 0], 'head', 0, 0.85),
+      'beh.horn#1': R([0.95, 9.55, 2.0], [-38, 24, 0], 'head', 0, 0.85),
+      'beh.mortar#0': R([-2.25, 10.0, -1.35], [-8, 0, 6], 'body', 0, 0.8),
+      'beh.mortar#1': R([2.25, 10.0, -1.35], [-8, 0, -6], 'body', 0, 0.8),
     },
-    hip: [0, 4.6, -0.6], pivots: { legL: [4, 4.5, -0.6], legR: [-4, 4.5, -0.6], armL: [3.65, 7.2, 1.0], armR: [-3.65, 7.2, 1.0], head: [0, 7.8, 1.2] },
-    rest: { al: -28, ar: -28, bp: 6 },
+    hip: [0, 4.8, -0.3], pivots: { legL: [2.4, 4.8, -0.3], legR: [-2.4, 4.8, -0.3], armL: [3.3, 8.6, 0.2], armR: [-3.3, 8.6, 0.2], head: [0, 8.7, 1.0] },
+    rest: { bp: 12, al: -10, ar: -16, alr: -4, arr: 4, hp: -10, ll: -6, lr: 8 },
     swing: 14, bob: 0.35, sway: 4, mid: 6,
   },
-  // long-armed crane giant: the carriage across as two wheeled feet, the outriggers as shins, the cab and winch stood
-  // up as the torso (cab on top as the head), the boom raised as the long right arm, the grab arm as the left
+  // long-armed crane giant (art pass 29 Nov): the cab and winch shrunk and stood up as the torso under a broad shoulder
+  // yoke, the boom as the huge right arm hanging forward with the grab as its hand (knuckles near the ground), a
+  // short left arm ending in a crane hook, the outriggers as the shins of thick legs on outrigger pad feet, the
+  // carriage stood up on the back as a wheeled back plate, a crane-cab head with a visor
   LADON: {
     seats: {
-      'lad.carriage#0': R([0, 0.6, -0.4], [0, 90, 0], 'base'),
-      'lad.stab#0': R([-2.6, 2.95, -0.4], [-90, 0, 0], 'legR'),
-      'lad.stab#1': R([2.6, 2.95, -0.4], [-90, 0, 0], 'legL'),
-      'lad.core#0': R([0, 8.1, -0.4], [-90, 180, 0], 'body'),
-      'lad.boom#0': R([-2.45, 12.0, 3.4], [-22, 0, 0], 'armR'),
-      'lad.grab#0': R([2.3, 8.5, 2.0], [36, 0, 0], 'armL'),
+      'lad.carriage#0': R([0, 7.0, -1.75], [-90, 0, 0], 'body', 0, 0.62),
+      'lad.stab#0': R([-1.9, 1.75, 0.3], [113, 0, 0], 'legR', 0, 0.62),
+      'lad.stab#1': R([1.9, 1.75, 0.3], [113, 0, 0], 'legL', 0, 0.62),
+      'lad.core#0': R([0, 7.3, -0.35], [-90, 180, 0], 'body', 0, 0.66),
+      'lad.boom#0': R([-3.0, 7.0, 2.2], [45, 0, 0], 'armR', 0, 0.7),
+      'lad.grab#0': R([-3.0, 3.15, 5.2], [66, 0, 0], 'armR', 0, 0.62),
     },
-    hip: [0, 4.6, -0.4], pivots: { legL: [2.6, 4.6, -0.4], legR: [-2.6, 4.6, -0.4], armL: [2.3, 10.2, -0.4], armR: [-2.45, 10.4, -0.4], head: [0, 10.5, -0.4] },
+    hip: [0, 4.6, 0], pivots: { legL: [1.7, 4.6, 0], legR: [-1.7, 4.6, 0], armL: [2.85, 9.2, -0.1], armR: [-2.95, 9.4, -0.1], head: [0, 10.0, -0.1] },
+    rest: { bp: 7, ar: 6, al: -16, alr: -8, hp: -4 },
     swing: 10, bob: 0.25, sway: 2.5, mid: 7,
   },
-  // winged walker: the fan pods as the feet, the cockpit pod stood up and leaning forward (beak up as the head), the
-  // rotor folded in line across the shoulders as the wings, the tail boom down behind as a bird's tail, chin gun on the chest
+  // winged walker (art pass 29 Nov): bird legs with talons (standing detail), the fan pods as hip engines, the cockpit
+  // pod shrunk and leaning forward as the torso behind a gold breast plate, an eagle head with a hooked beak, the rotor
+  // folded across the back as the wing bar with feather plates hanging off it, the tail boom down behind as the tail
   PHOENIX: {
     seats: {
-      'phx.fan#0': R([-0.95, 0.8, 0.2], [-90, 0, 0], 'legR'),
-      'phx.fan#1': R([0.95, 0.8, 0.2], [-90, 0, 0], 'legL'),
-      'phx.core#0': R([0, 4.4, 0.9], [-62, 180, 0], 'body'),
-      'phx.gun#0': R([0, 3.3, 2.1], [-6, 0, 0], 'body'),
-      'phx.rotor#0': R([0, 6.0, -1.15], [14, 0, 0], 'armL'),
-      'phx.tail#0': R([0, 1.55, -3.9], [-20, 0, 0], 'tail'),
+      'phx.fan#0': R([-1.55, 3.75, -0.1], [-15, 0, 0], 'legR', 0, 0.85),
+      'phx.fan#1': R([1.55, 3.75, -0.1], [-15, 0, 0], 'legL', 0, 0.85),
+      'phx.core#0': R([0, 5.3, 0.05], [-58, 0, 0], 'body', 0, 0.62),
+      'phx.gun#0': R([0, 4.45, 1.55], [-4, 0, 0], 'body', 0, 0.8),
+      'phx.rotor#0': R([0, 6.75, -0.95], [16, 0, 0], 'armL', 0, 0.78),
+      'phx.tail#0': R([0, 3.0, -2.6], [-28, 0, 0], 'tail', 0, 0.72),
     },
-    hip: [0, 1.7, 0.2], pivots: { legL: [0.95, 1.6, 0.2], legR: [-0.95, 1.6, 0.2], armL: [0, 6.0, -1.0], tail: [0, 2.6, -0.6], head: [0, 6.5, 1.2] },
-    swing: 26, bob: 0.22, sway: 5, mid: 4.5,
+    hip: [0, 3.6, 0.2], pivots: { legL: [1.0, 3.6, 0.2], legR: [-1.0, 3.6, 0.2], armL: [0, 6.75, -0.95], tail: [0, 3.6, -0.9], head: [0, 7.0, 1.25] },
+    rest: { bp: 6, hp: -6 },
+    swing: 26, bob: 0.22, sway: 5, mid: 5,
   },
-  // shell-backed turtle on four legs: the cradle beams splay out as the front legs, the stern pods stand as the hind
-  // legs, the hull is the body, the two shell wings close over it as a peaked carapace, the bow cannon is the head
+  // shell-backed turtle (art pass 29 Nov): the hull shrunk as the body, the shell wings closed over it as a peaked
+  // carapace, four sturdy legs: the cradle halves stood up as the forelegs, the stern pods as the hind legs (driven as
+  // the 'arm' roles so the gait trots diagonally), standing detail adds thighs, plated elephant feet, a beaked head
+  // around the bow cannon on a ringed neck, and a short tail
   ASPIDOCHELONE: {
     seats: {
-      'asp.cradle#0': R([-5.6, 2.15, 3.8], [35, -90, 0], 'legR'),
-      'asp.cradle#1': R([5.6, 2.15, 3.8], [35, 90, 0], 'legL'),
-      'asp.core#0': R([0, 4.7, 0], [-3, 0, 0], 'body'),
-      'asp.gun#0': R([0, 5.1, 7.7], [-10, 0, 0], 'head'),
-      'asp.gun#1': R([0, 9.55, -2.6], [0, 0, 0], 'body'),
-      'asp.stern#0': R([-1.9, 1.5, -4.4], [-90, 0, 0], 'legL'),
-      'asp.stern#1': R([1.9, 1.5, -4.4], [-90, 0, 0], 'legR'),
-      'asp.wing#0': R([-2.25, 7.6, -0.4], [0, 0, 27], 'body'),
-      'asp.wing#1': R([2.25, 7.6, -0.4], [0, 0, -27], 'body'),
+      'asp.cradle#0': R([-2.85, 2.25, 3.0], [-90, 0, 6], 'legR', 0, 0.5),
+      'asp.cradle#1': R([2.85, 2.25, 3.0], [-90, 0, -6], 'legL', 0, 0.5),
+      'asp.core#0': R([0, 4.6, 0], [-4, 0, 0], 'body', 0, 0.8),
+      'asp.gun#0': R([0, 4.55, 6.75], [-8, 0, 0], 'head', 0, 0.85),
+      'asp.gun#1': R([0, 9.0, -1.4], [0, 0, 0], 'body', 0, 0.75),
+      'asp.stern#0': R([-2.7, 1.45, -3.4], [-90, 0, 6], 'armR', 0, 0.85),
+      'asp.stern#1': R([2.7, 1.45, -3.4], [-90, 0, -6], 'armL', 0, 0.85),
+      'asp.wing#0': R([-2.0, 7.05, -0.3], [0, 0, 30], 'body', 0, 0.92),
+      'asp.wing#1': R([2.0, 7.05, -0.3], [0, 0, -30], 'body', 0, 0.92),
     },
-    hip: [0, 4.4, 0], pivots: { legL: [4, 4.2, 0], legR: [-4, 4.2, 0], head: [0, 5, 6] },
+    hip: [0, 4.4, 0], pivots: { legL: [2.85, 4.1, 3.0], legR: [-2.85, 4.1, 3.0], armL: [2.7, 3.6, -3.4], armR: [-2.7, 3.6, -3.4], head: [0, 4.6, 4.6], tail: [0, 3.8, -4.8] },
+    rest: { bp: -2, hp: -4 },
     swing: 12, bob: 0.2, sway: 2, mid: 5,
   },
 };
@@ -119,10 +133,11 @@ type Key = [number, Partial<Pose>];
 /** melee (kind 0) and alternate attack recoil (kind 2) key frames per machine, u 0..1 */
 export const POSES: Record<MachineId, { melee: Key[]; alt: Key[] }> = {
   KITSUNE: {
-    // crouch, pounce (body flies forward and down), three rakes (twist right, left, right), spring back clear
-    melee: [[0, {}], [0.2, { bp: -12, dy: -1.0, ll: -20, lr: -20, hp: 10 }], [0.32, { bp: 34, dz: 2.5, dy: 0.4, hp: -10, ll: 30, lr: 30 }],
-      [0.4, { bp: 30, by: -28, br: -8, dz: 2.6, hp: -14 }], [0.52, { bp: 32, by: 30, br: 8, dz: 2.6 }], [0.64, { bp: 36, by: -26, dz: 2.8, hp: -18 }],
-      [0.78, { bp: -18, dy: 1.6, dz: -1.5, ll: -34, lr: -34, tp: -12 }], [1, {}]],
+    // crouch, pounce (body flies forward and down, both claws up), three rakes: right claw down through, left, right
+    // (the hits at u 0.4 / 0.52 / 0.64), spring back clear
+    melee: [[0, {}], [0.2, { bp: -12, dy: -1.0, ll: -20, lr: -20, hp: 10, al: -60, ar: -60 }], [0.32, { bp: 30, dz: 2.5, dy: 0.4, hp: -10, ll: 30, lr: 30, al: -150, ar: -160, alr: -20, arr: 20 }],
+      [0.4, { bp: 30, by: -28, br: -8, dz: 2.6, hp: -14, ar: 25, arr: -25, al: -150 }], [0.52, { bp: 32, by: 30, br: 8, dz: 2.6, al: 25, alr: 25, ar: -150 }], [0.64, { bp: 36, by: -26, dz: 2.8, hp: -18, ar: 35, arr: -30, al: -40 }],
+      [0.78, { bp: -18, dy: 1.6, dz: -1.5, ll: -34, lr: -34, tp: -12, al: -30, ar: -30 }], [1, {}]],
     alt: [[0, {}], [0.15, { tp: -10, bp: -4 }], [1, {}]],
   },
   BEHEMOTH: {
@@ -132,14 +147,14 @@ export const POSES: Record<MachineId, { melee: Key[]; alt: Key[] }> = {
     alt: [[0, {}], [0.1, { bp: -8, dz: -0.8 }], [1, {}]],
   },
   LADON: {
-    // the grab arm reaches out, clamps, squeezes, then the whole torso heaves back and tears the plate off
-    melee: [[0, {}], [0.2, { al: -55, bp: 14, dz: 1.2 }], [0.3, { al: -62, bp: 16, dz: 1.4 }], [0.48, { al: -58, bp: 12, alr: 6 }],
-      [0.7, { al: -10, bp: -16, by: 20, dz: -1.4, ar: 10 }], [0.85, { al: 10, bp: -6 }], [1, {}]],
-    alt: [[0, {}], [0.12, { al: 40, bp: -6 }], [0.35, { al: -70, bp: 12, dz: 0.8 }], [1, {}]],
+    // the long grab arm (right) swings up and out, clamps, squeezes, then the whole torso heaves back and tears the plate off
+    melee: [[0, {}], [0.2, { ar: -62, bp: 14, dz: 1.2, by: -10 }], [0.3, { ar: -70, bp: 16, dz: 1.4, by: -12 }], [0.48, { ar: -66, bp: 12, arr: -6 }],
+      [0.7, { ar: -18, bp: -16, by: 22, dz: -1.4, al: 20 }], [0.85, { ar: 6, bp: -6 }], [1, {}]],
+    alt: [[0, {}], [0.12, { ar: 40, bp: -6 }], [0.35, { ar: -80, bp: 12, dz: 0.8 }], [1, {}]],
   },
   PHOENIX: {
     // up (the game hops it), DIVE KICK (body tips back, feet drive forward), then the WING SLASH (a full turn)
-    melee: [[0, {}], [0.18, { bp: -10, dy: 0.6, al: -8 }], [0.4, { bp: -40, ll: 70, lr: 60, dz: 1.5, al: 10 }], [0.52, { bp: 6, ll: 0, lr: 0 }],
+    melee: [[0, {}], [0.18, { bp: -10, dy: 0.6, al: -8 }], [0.4, { bp: -40, ll: -75, lr: -55, dz: 1.5, al: 10 }], [0.52, { bp: 6, ll: 0, lr: 0 }],
       [0.7, { by: 200, br: -10, alr: 18, al: -6 }], [0.82, { by: 330, alr: -10 }], [1, { by: 360 }]],
     alt: [[0, {}], [0.08, { bp: -6, dz: -0.4 }], [1, {}]],
   },
@@ -193,8 +208,20 @@ export function samplePose(keys: Key[], u: number, out: Pose): Pose {
 }
 
 const DEG = Math.PI / 180;
+/** a point given in a module's piece frame, where it sits in the standing seat (chassis frame, no animation); half 'b'
+ *  is the far half of a hinged piece, bent at the seat's knee */
+export function seatPoint(id: MachineId, key: string, size: readonly number[], p: [number, number, number], half: 'a' | 'b' = 'a'): [number, number, number] {
+  const s = FORMS[id].seats[key];
+  const v = new THREE.Vector3(...p);
+  if (half === 'b' && s.knee) {
+    const py = s.knee >= 0 ? size[1] / 2 : -size[1] / 2;
+    v.y -= py; v.applyAxisAngle(new THREE.Vector3(1, 0, 0), s.knee * DEG); v.y += py;
+  }
+  v.multiplyScalar(s.scale ?? 1).applyEuler(new THREE.Euler(s.rot[0] * DEG, s.rot[1] * DEG, s.rot[2] * DEG, 'YXZ')).add(new THREE.Vector3(...s.pos));
+  return [v.x, v.y, v.z];
+}
 /** precomputed seat in THREE objects */
-export interface SeatRt { key: string; pos: THREE.Vector3; quat: THREE.Quaternion; knee: number; role: Role; order: number }
+export interface SeatRt { key: string; pos: THREE.Vector3; quat: THREE.Quaternion; knee: number; role: Role; order: number; scale: number; hide: boolean }
 export function seatsOf(id: MachineId): SeatRt[] {
   const def = FORMS[id];
   const out: SeatRt[] = [];
@@ -204,7 +231,7 @@ export function seatsOf(id: MachineId): SeatRt[] {
   const keys = Object.keys(def.seats).sort((a, b) => rank[def.seats[a].role] - rank[def.seats[b].role]);
   for (const key of keys) {
     const s = def.seats[key];
-    out.push({ key, pos: new THREE.Vector3(...s.pos), quat: new THREE.Quaternion().setFromEuler(new THREE.Euler(s.rot[0] * DEG, s.rot[1] * DEG, s.rot[2] * DEG, 'YXZ')), knee: s.knee ?? 0, role: s.role, order: order++ });
+    out.push({ key, pos: new THREE.Vector3(...s.pos), quat: new THREE.Quaternion().setFromEuler(new THREE.Euler(s.rot[0] * DEG, s.rot[1] * DEG, s.rot[2] * DEG, 'YXZ')), knee: s.knee ?? 0, role: s.role, order: order++, scale: s.scale ?? 1, hide: !!s.hide });
   }
   return out;
 }

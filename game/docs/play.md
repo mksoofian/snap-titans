@@ -131,6 +131,9 @@
   its flank and strikes, fires the alternate attack on the way, back to the vehicle past 75 m or when it burrows. Squad
   rows: MELEE while striking, CHANGING, STANDING. Everyone is sent back to the vehicle at the call (the change plays
   during the drive). Taught once in wave 1: "V: stand up. Slower, tougher, and it can hit".
+- Art pass (29 Nov): each standing form also draws its own detail (heads with eyes in the machine's colour, arms with
+  claws / fists / hook, thighs, knees, feet, pistons, armour): `src/play/machines/standkit.ts`, one merged mesh per role,
+  grown in over the second half of the change; seats may shrink a module (`scale`). Idle breathing, head on the sight.
 - Tests: `__gameInfo.forms[id]` {stand, k, melee, cd, hits, alts, changes, melees}; URL `form=stand` starts every machine
   standing and keeps the AI standing (stills); `play-machines.html?view=one&id=X&form=stand` (or `form=0.5` mid-change,
   `melee=<u>`, `alt=<u>`, `walk=<rad>`). Ridgeback: `torn`, `tearPlate(at)`, `liftPlate(s)`, `knockHead(side, k)`.

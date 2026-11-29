@@ -24,7 +24,8 @@ import { ladBoom, ladCarriage, ladCore, ladGrab, ladStab } from './ladon';
 import { phxCore, phxFan, phxGun, phxRotor, phxTail } from './phoenix';
 import { aspCore, aspCradle, aspGun, aspStern, aspWing } from './aspidochelone';
 import { loadWhole, WHOLE_SPOTS, type WholeModel } from './whole';
-import { FORMS, POSES, ZERO, samplePose, seatsOf, type Pose, type SeatRt } from './forms';
+import { FORMS, POSES, ZERO, samplePose, seatsOf, type Pose, type Role, type SeatRt } from './forms';
+import { buildStandKit } from './standkit';
 
 const DEG = Math.PI / 180;
 const BUILD: Record<string, (s: ModuleSpec) => void> = {
@@ -65,7 +66,9 @@ interface UnitLife {
   wAnchors: Record<string, THREE.Vector3>;
   /** R13 standing form: s 0 vehicle .. 1 standing, the target, seats (change order), per-seat last blend (clanks),
    *  animation inputs from the game */
-  form: { s: number; want: number; seats: SeatRt[]; refs: ModuleRef[]; last: number[]; wp: number; wa: number; kind: number; u: number; twist: number; stepSin: number; dirty: boolean };
+  form: { s: number; want: number; seats: SeatRt[]; refs: ModuleRef[]; last: number[]; wp: number; wa: number; kind: number; u: number; twist: number; stepSin: number; dirty: boolean;
+    /** the standing form's own detail meshes (one per role, chassis frame), idle clock, head look (deg) */
+    det: { role: Role; mesh: THREE.Mesh; c: THREE.Vector3 }[]; t: number; lookY: number; lookP: number };
 }
 const FORM_DUR = 1.0;
 
@@ -94,7 +97,7 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
     const L: UnitLife = {
       mat, chassis, rigs: [], dist: 0, rotorAng: 0, rotorFold: 0, sag: 0, smokeT: 0,
       whole: null, wholeOn: false, foot, wMuzzle: new THREE.Vector3(...sp.muzzle).add(foot), wAnchors,
-      form: { s: 0, want: 0, seats: seatsOf(id), refs: [], last: [], wp: 0, wa: 0, kind: -1, u: 0, twist: 0, stepSin: 0, dirty: false },
+      form: { s: 0, want: 0, seats: seatsOf(id), refs: [], last: [], wp: 0, wa: 0, kind: -1, u: 0, twist: 0, stepSin: 0, dirty: false, det: [], t: 0, lookY: 0, lookP: 0 },
     };
     life[id] = L;
     for (const pl of VEHICLES[id]) {
@@ -115,6 +118,19 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
       meshes += 1 + (rig.bodyB ? 1 : 0) + (rig.extra ? 1 : 0) + rig.wheels.length + rig.treads.length + rig.spinners.length;
     }
     for (const st of L.form.seats) { L.form.refs.push(modules[st.key]); L.form.last.push(0); }
+    // the standing form's detail: one merged mesh per role, hidden in the vehicle
+    const parts = buildStandKit(id, (pid) => PIECE_BY_ID[pid].size, BASE[id]);
+    for (const role in parts) {
+      const r = role as Role, b = parts[r]!;
+      if (!b.count) continue;
+      const mesh = b.bake(mat, `stand:${id}:${r}`);
+      mesh.visible = false; mesh.castShadow = true; mesh.matrixAutoUpdate = true;
+      chassis.add(mesh);
+      const pv = r === 'body' ? FORMS[id].hip : FORMS[id].pivots[r] ?? FORMS[id].hip;
+      L.form.det.push({ role: r, mesh, c: new THREE.Vector3(pv[0], pv[1], pv[2]) });
+      tris += (mesh.geometry.index ? mesh.geometry.index.count : mesh.geometry.attributes.position.count) / 3;
+      meshes += 1;
+    }
     const mainRig = rigs[MAIN_KEY[id]];
     const mainLocal = (mainRig.muzzle ?? mainRig.anchors.jaw ?? new THREE.Vector3()).clone();
     const isPhx = id === 'PHOENIX';
@@ -228,12 +244,28 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
   }
   function homeForm(id: MachineId): void {
     const F = life[id].form;
-    for (const m of F.refs) { m.obj.position.copy(m.homePos); m.obj.quaternion.copy(m.homeQuat); if (m.knee !== 0) setKnee(m.key, 0); }
+    for (const m of F.refs) { m.obj.position.copy(m.homePos); m.obj.quaternion.copy(m.homeQuat); m.obj.scale.setScalar(1); m.obj.visible = true; if (m.knee !== 0) setKnee(m.key, 0); const r = rigs[m.key]; if (r.extra) r.extra.visible = true; }
+    for (const d of F.det) d.mesh.visible = false;
   }
   function formTick(id: MachineId, dt: number): void {
     const L = life[id], F = L.form;
     if (F.s === F.want && !F.dirty && F.s === 0) return;
     const prev = F.s;
+    F.t += dt;
+    // head look: toward the sight for the player's machine, toward the nearest Ember for the others (deg, eased)
+    {
+      const u = units[id], gm = ctx.game as unknown as { active?: string } | undefined;
+      const tgt = gm && gm.active === id && ctx.aim ? ctx.aim.point : (ctx.ember ? ctx.ember.pos : null);
+      let ly = 0, lp = 0;
+      if (tgt && F.s > 0.5) {
+        const dx = tgt.x - u.root.position.x, dz = tgt.z - u.root.position.z;
+        let a = Math.atan2(dx, dz) - u.yaw; a = Math.atan2(Math.sin(a), Math.cos(a));
+        ly = Math.max(-40, Math.min(40, a / DEG));
+        lp = Math.max(-18, Math.min(14, -Math.atan2(tgt.y - u.root.position.y - FORMS[id].mid, Math.hypot(dx, dz) + 1) / DEG));
+      }
+      const k = 1 - Math.exp(-dt * 5);
+      F.lookY += (ly - F.lookY) * k; F.lookP += (lp - F.lookP) * k;
+    }
     if (F.s < F.want) F.s = Math.min(F.want, F.s + dt / FORM_DUR);
     else if (F.s > F.want) F.s = Math.max(F.want, F.s - dt / FORM_DUR);
     F.dirty = false;
@@ -283,42 +315,70 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
     P.dy += D.bob * Math.abs(Math.cos(F.wp)) * F.wa - D.bob * 0.5 * F.wa;
     P.br += D.sway * sw; P.al -= D.swing * 0.6 * sw; P.ar += D.swing * 0.6 * sw;
     P.by += F.twist;
+    // Phoenix: the rotor stays folded in line while it stands (the wing bar)
+    if (id === 'PHOENIX' && F.s > 0.3) { L.rotorFold = 1; L.rotorAng = Math.round(L.rotorAng / Math.PI) * Math.PI; for (const r of L.rigs) for (const sp of r.spinners) if (sp.kind === 'rotorA' || sp.kind === 'rotorB') sp.obj.rotation.y = L.rotorAng; }
+    // idle life: breathing, the head on the sight, tails / wings swaying
+    const br = Math.sin(F.t * 2.1), sw2 = Math.sin(F.t * 1.3 + 0.7);
+    P.dy += 0.07 * br * (1 - F.wa); P.bp += 0.8 * br;
+    P.al += 2.5 * br; P.ar += 2.5 * br; P.alr += 2 * sw2 * (id === 'PHOENIX' ? 3 : 1); P.tp += 4 * sw2;
+    P.hy += F.lookY; P.hp += F.lookP;
     hipV.set(D.hip[0], D.hip[1], D.hip[2]);
     rot(bq, P.bp, P.by, P.br);
     for (let i = 0; i < F.seats.length; i++) {
       const st = F.seats[i], m = F.refs[i];
       fp.copy(st.pos); fq.copy(st.quat);
-      const pv = D.pivots[st.role];
-      let lp = 0, ly = 0, lr = 0;
-      switch (st.role) {
-        case 'legL': lp = P.ll; break;
-        case 'legR': lp = P.lr; break;
-        case 'armL': lp = P.al; lr = P.alr; break;
-        case 'armR': lp = P.ar; lr = P.arr; break;
-        case 'head': lp = P.hp; ly = P.hy; break;
-        case 'tail': lp = P.tp; break;
-        default: break;
-      }
-      if (pv && (lp !== 0 || ly !== 0 || lr !== 0)) {
-        piv.set(pv[0], pv[1], pv[2]);
-        rot(rq, lp, ly, lr);
-        fp.sub(piv).applyQuaternion(rq).add(piv);
-        fq.premultiply(rq);
-      }
-      if (st.role !== 'legL' && st.role !== 'legR' && st.role !== 'base') {
-        fp.sub(hipV).applyQuaternion(bq).add(hipV);
-        fq.premultiply(bq);
-        fp.y += P.dy;
-        fp.z += P.dz;
-      }
+      roleXf(D, P, st.role, fp, fq);
       const b = seatBlend(F, i);
       m.obj.position.lerpVectors(m.homePos, fp, b);
       m.obj.position.y += Math.sin(Math.PI * Math.max(0, Math.min(1, b))) * (1.2 + 0.08 * m.piece.mass_t);
       m.obj.quaternion.slerpQuaternions(m.homeQuat, fq, b);
+      if (st.scale !== 1) m.obj.scale.setScalar(1 + (st.scale - 1) * Math.max(0, Math.min(1, b)));
+      if (st.hide) m.obj.visible = b < 0.9;
+      const r = rigs[m.key];
+      if (r.extra) r.extra.visible = b < 0.5;
       const kn = st.knee * Math.max(0, Math.min(1.08, b));
       if (st.knee !== 0 && kn !== m.knee) setKnee(m.key, kn);
     }
+    // the detail: grows out of its pivot over the second half of the change
+    let g = Math.max(0, Math.min(1, (F.s - 0.45) / 0.55)); g = g * g * (3 - 2 * g);
+    for (const d of F.det) {
+      d.mesh.visible = g > 0.02;
+      if (!d.mesh.visible) continue;
+      fp.set(0, 0, 0); fq.identity();
+      roleXf(D, P, d.role, fp, fq);
+      // x -> g * q x + q c (1 - g) + t: scaled about the pivot c
+      piv.copy(d.c).applyQuaternion(fq).multiplyScalar(1 - g);
+      d.mesh.position.copy(fp).add(piv);
+      d.mesh.quaternion.copy(fq);
+      d.mesh.scale.setScalar(Math.max(0.001, g));
+    }
     void poseB;
+  }
+  /** a role's animated transform applied to (pos, quat): the limb about its pivot, then the upper body about the hip */
+  function roleXf(D: (typeof FORMS)[MachineId], P: Pose, role: Role, pos: THREE.Vector3, q: THREE.Quaternion): void {
+    const pv = D.pivots[role];
+    let lp = 0, ly = 0, lr = 0;
+    switch (role) {
+      case 'legL': lp = P.ll; break;
+      case 'legR': lp = P.lr; break;
+      case 'armL': lp = P.al; lr = P.alr; break;
+      case 'armR': lp = P.ar; lr = P.arr; break;
+      case 'head': lp = P.hp; ly = P.hy; break;
+      case 'tail': lp = P.tp; break;
+      default: break;
+    }
+    if (pv && (lp !== 0 || ly !== 0 || lr !== 0)) {
+      piv.set(pv[0], pv[1], pv[2]);
+      rot(rq, lp, ly, lr);
+      pos.sub(piv).applyQuaternion(rq).add(piv);
+      q.premultiply(rq);
+    }
+    if (role !== 'legL' && role !== 'legR' && role !== 'base') {
+      pos.sub(hipV).applyQuaternion(bq).add(hipV);
+      q.premultiply(bq);
+      pos.y += P.dy;
+      pos.z += P.dz;
+    }
   }
 
   const api: MachinesLike = {

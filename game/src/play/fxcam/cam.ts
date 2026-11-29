@@ -33,9 +33,9 @@ const CHASE: Record<MachineId | 'CHIMERA', ChaseSpec> = {
 };
 const FAR = [1, 1.45];
 /** R13: how much higher the body of a standing machine is than its vehicle (m): the orbit centre rises by this */
-const STAND_MID: Record<MachineId, number> = { KITSUNE: 3.0, BEHEMOTH: 2.6, LADON: 3.8, PHOENIX: 1.2, ASPIDOCHELONE: 1.4 };
-/** R13: orbit distance factor when standing (closer for the low wide ones, a little further for the tall Kitsune) */
-const STAND_BACK: Record<MachineId, number> = { KITSUNE: 1.2, BEHEMOTH: 0.92, LADON: 1.0, PHOENIX: 0.62, ASPIDOCHELONE: 0.9 };
+const STAND_MID: Record<MachineId, number> = { KITSUNE: 3.4, BEHEMOTH: 2.8, LADON: 3.8, PHOENIX: 2.2, ASPIDOCHELONE: 1.6 };
+/** R13: orbit distance factor when standing (art pass: far enough that the walker sits in the lower third and never hides its shots) */
+const STAND_BACK: Record<MachineId, number> = { KITSUNE: 1.55, BEHEMOTH: 1.3, LADON: 1.4, PHOENIX: 1.5, ASPIDOCHELONE: 1.1 };
 const PITCH_MIN = -1.05, PITCH_MAX = 0.42;
 /** seconds without look input before the camera eases back behind a moving machine */
 const RECENTRE_AFTER = 1.2;
@@ -408,7 +408,7 @@ export class PlayCam {
     const px = this.pivot.x, py = this.pivot.y + S.mid + this.standK * STAND_MID[this.kind === 'CHIMERA' ? 'KITSUNE' : this.kind], pz = this.pivot.z;
     // the line from the camera to the machine is the sight line turned down by alpha: the machine stays at the same
     // screen spot (lower third) at any pitch; right of the camera = (-cos yaw, 0, sin yaw)
-    const pd = Math.max(-1.2, this.camPitch - S.alpha * (1 - 0.35 * this.standK)), cd = Math.cos(pd), sd = Math.sin(pd);
+    const pd = Math.max(-1.2, this.camPitch - S.alpha * (1 + 0.2 * this.standK)), cd = Math.cos(pd), sd = Math.sin(pd);
     P.set(px - sy * cd * back - cy * S.side * far * sideK, py - sd * back, pz - cy * cd * back + sy * S.side * far * sideK);
     // lean: rise a touch during a nearby tell
     this.leanT = Math.max(0, this.leanT - dt);
