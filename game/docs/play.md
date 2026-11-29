@@ -104,6 +104,12 @@
   hurt, x0.6 health): the way to lose as CHIMERA.
 - Rig for the model swap: `chimera.rig` (types.ts `ChimeraRig`): root, body, head, jaw, tail, foreLegL/R, hindLegL/R,
   carapaceL/R, gunMounts[4]; every pose goes through these groups (pivots at the joints, identity at rest).
+- Art pass (29 Nov): `chimera/kit.ts` is the beast's own detail (fox head + biting jaw, collar, one torso, dorsal hump
+  with the rotor as crest, shaped legs with dozer-blade paws and clawed hind feet, hex shell shields, tail spine, a
+  nine-arm tail fan); one mesh per rig group, grown in over LOCK and RISE (fxcam calls `root.userData.kitTick`), and
+  the 17 modules it encloses are hidden until the split. Budget: `machines/lod.ts` far versions (vertex clustering at
+  load) of the whole vehicles (> 50 m) and the Ridgeback parts (> 70 m, or all but the closest with three up); wheels,
+  treads and spinners cast no shadow. Dev stills: `await import('/src/play/dev/chimshot.ts'); __cs.view('threeq')`.
 - Tests: `__gameInfo.chim` (sel, cd, ammo, hold, struggle, buck, wrench, ring, brace, counterT, used{...}, fightT,
   killAt[]). URL `botbad=1` (the bot walks in on gun pods only: never braces or grapples), `botguns=1` (no grapple).
 

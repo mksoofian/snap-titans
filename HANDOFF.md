@@ -1,3 +1,20 @@
+# Snap Titans: current state (29 Nov 2026, on the "homehub" Mac)
+
+Read this part first; everything below it is the older note from the move of 28 Nov and is kept for the setup facts.
+
+- Live build: https://snap-titans.vercel.app (auto-deploys from `main` of github.com/mksoofian/snap-titans; `vercel.json`).
+- The brief with the owner's playtest words and rulings R4 to R15: `game/docs/play-round2.md`. How to run, keys, flags, test API: `game/docs/play.md`.
+- In the game now: gamepad/mouse controls with per-weapon sights and no auto-aim; 13+ distinct weapons with fireballs and wounds;
+  real Tripo models for the five vehicles; Ridgeback core health, hook tow and topple; horde waves; CHIMERA with a six-weapon row,
+  grapple, brace counter and a code-built detail kit; standing forms with alternate attacks and melees for all five.
+- Not done: sound pass (owner: later); difficulty tuned against a human (the bot never loses); real mouse and gamepad never tested
+  by an agent (headless only); CHIMERA and the standing forms are code-built looks, not Tripo models (the Tripo models are single
+  welded skins and could not be cut: do not try again); a Tripo CHIMERA model (130 credits approved, nothing spent).
+- This Mac: Node 22 in `~/.local/node/bin` (not on PATH), `gh` in `~/.local/bin`, Blender 5.2.5 and Chrome in /Applications.
+  Scratch in `.work/round2/`. Check with: `npx tsc --noEmit` and the bot run in `game/docs/play.md`.
+
+---
+
 # Snap Titans: moving the work to another computer
 
 Written 2026-11-28 by the Claude session on the laptop. Everything the project needs is on this SSD.

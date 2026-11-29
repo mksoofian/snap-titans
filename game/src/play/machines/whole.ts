@@ -17,6 +17,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { CelUniforms } from '../../gfx/materials';
 import { ModelMaterial } from '../../gfx/modelMaterial';
 import type { MachineId } from '../types';
+import { addLod } from './lod';
 
 type V3 = readonly [number, number, number];
 export interface WholeSpots {
@@ -76,6 +77,7 @@ export async function loadWhole(file: string, id: MachineId, cel: CelUniforms): 
     m.name = `whole:${id}`;
     m.castShadow = true; m.receiveShadow = true;
     group.add(m);
+    addLod(m, 0.32, 50, 'machine', group); // budget pass 29 Nov: a far version (machines/lod.ts)
     tris += (g.index ? g.index.count : g.attributes.position.count) / 3;
   });
   if (!mat || !group.children.length) return null;

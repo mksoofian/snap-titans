@@ -15,6 +15,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { PartBuilder, chamferBoxGeometry, type V2 } from '../../gfx/build';
 import { RigMaterial, rampTexture } from '../../gfx/materials';
 import { Rng } from '../../core/rng';
+import { addLod } from '../machines/lod';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Shape numbers (code body). Body mound: length along z, half-ellipse cross sections.
@@ -456,8 +457,10 @@ function splitGlb(src: THREE.BufferGeometry, mat: THREE.Material, P: Parts, core
 // ---------------------------------------------------------------------------------------------------------------
 let BASE_RIG: RidgebackRig | null = null;
 export function makeRig(): RidgebackRig {
-  if (!BASE_RIG) { BASE_RIG = buildRidgeback(); return BASE_RIG; }
-  return cloneRig(BASE_RIG);
+  const rig = BASE_RIG ? cloneRig(BASE_RIG) : (BASE_RIG = buildRidgeback());
+  // budget pass 29 Nov: a far version of each split GLB part (machines/lod.ts), swapped in by camera distance
+  rig.pose.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && m.name.startsWith('glb-')) addLod(m, 0.7, 70, 'ember'); });
+  return rig;
 }
 function cloneRig(b: RidgebackRig): RidgebackRig {
   const pose = b.pose.clone(true) as THREE.Group;

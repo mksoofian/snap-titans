@@ -12,6 +12,7 @@ import type { SfxCue, SfxOpts } from '../../core/types';
 import type { TrailHandle } from '../../fx/ribbons';
 import type { FxCamLike, MachineId, PlayCtx, Site } from '../types';
 import { PlayCam } from './cam';
+import { updateLods } from '../machines/lod';
 
 /** effect colours per machine (no orange: Behemoth is a cold red, Phoenix a yellow gold) */
 export const UNIT_FX: Record<MachineId, number> = {
@@ -380,11 +381,12 @@ export function createFxCam(ctx: PlayCtx): FxCamLike {
   E.on('strike.hit', (e) => {
     ctx.chimera.headPos(v2);
     fx.arc(v2, e.at, { color: 0xd8ecff, life: 0.55, jitter: 0.35, width: 1.1, branches: 3, intensity: 6 });
-    fx.post.flash(0.9, 0xeaf4ff, 4);
-    fx.ring(e.at, { radius: 30, color: 0xdfefff, life: 0.8, intensity: 3.5, width: 4 });
-    fx.ring(groundAt(e.at, v3), { ground: true, radius: 40, color: 0xb8c8e0, life: 1.0, width: 4, intensity: 1.6 });
-    fx.light(e.at, { color: 0xdfefff, intensity: 220, range: 60, life: 0.5 });
-    fx.post.chroma(1); fx.post.radial(0.6, e.at);
+    // art pass 29 Nov: the hit frame was washed out white; a short cold flash keeps the lunge and the pulse readable
+    fx.post.flash(0.3, 0xcfe0ff, 7);
+    fx.ring(e.at, { radius: 30, color: 0xcfe4ff, life: 0.8, intensity: 2.2, width: 4 });
+    fx.ring(groundAt(e.at, v3), { ground: true, radius: 40, color: 0xb8c8e0, life: 1.0, width: 4, intensity: 1.2 });
+    fx.light(e.at, { color: 0xcfe4ff, intensity: 120, range: 50, life: 0.45 });
+    fx.post.chroma(0.5); fx.post.radial(0.4, e.at);
     snd('pl.crack', e.at);
     shake(1.2, null); hitStop(0.07);
   });
@@ -497,6 +499,12 @@ export function createFxCam(ctx: PlayCtx): FxCamLike {
       bedTick -= dt;
       if (bedTick <= 0) { bedTick = 0.1; beds(); }
       cam.update(dt);
+      // CHIMERA art pass (29 Nov): the beast's detail kit follows the build (grows in over LOCK and RISE) and breathes
+      (ctx.chimera?.root.userData.kitTick as ((dt: number) => void) | undefined)?.(dt);
+      // dev stills only: window.__camPin = { pos: [x,y,z], look: [x,y,z] } holds the camera there (manual mode)
+      const pin = manual ? (window as unknown as { __camPin?: { pos: number[]; look: number[] } }).__camPin : undefined;
+      if (pin) { ctx.camera.position.set(pin.pos[0], pin.pos[1], pin.pos[2]); ctx.camera.lookAt(pin.look[0], pin.look[1], pin.look[2]); ctx.camera.updateMatrixWorld(); }
+      updateLods(ctx.camera); // budget pass: far versions of the whole vehicles and the Ridgebacks
       void lastPhase;
     },
     reset() {

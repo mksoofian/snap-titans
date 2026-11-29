@@ -106,6 +106,11 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
       const spec = new ModuleSpec(piece, BASE[id]);
       BUILD[piece.id](spec);
       const rig = makeModule(spec, mat, key);
+      // budget pass 29 Nov: wheels, tread loops and spinners cast no shadow (they sit in the body's own shadow; about a
+      // third of a module's triangles, drawn again in the shadow pass for nothing)
+      for (const w of rig.wheels) w.traverse((o) => { o.castShadow = false; });
+      for (const t of rig.treads) t.traverse((o) => { o.castShadow = false; });
+      for (const sp of rig.spinners) sp.obj.traverse((o) => { o.castShadow = false; });
       const homePos = new THREE.Vector3(pl.pos[0], pl.pos[1], pl.pos[2]);
       const homeQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(pl.rot[0] * DEG, pl.rot[1] * DEG, pl.rot[2] * DEG, 'YXZ'));
       rig.obj.position.copy(homePos);

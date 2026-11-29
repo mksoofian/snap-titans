@@ -21,6 +21,8 @@ import { COMBOS } from '../../sandbox/data';
 import { boxDepth, placeForm, worldBoxes, worldCorners, type WorldPiece } from '../../sandbox/measure';
 import type { Mat3 } from '../../sandbox/math';
 import type { ChimeraLike, ChimeraRig, ModuleKey, PlayCtx } from '../types';
+import { RigMaterial } from '../../gfx/materials';
+import { KIT_HIDE, KIT_PARTS, buildChimeraKit, type KitPart } from './kit';
 
 const DEG = Math.PI / 180;
 export const CHIMERA = {
@@ -161,6 +163,117 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
   const special = new Set<ModuleKey>([...Object.keys(recoil), ...wingKeys, ...hornKeys, 'kit.tail#0']);
   for (const L of legs) { special.add(L.leg.key); special.add(L.foot.key); }
   const plainKeys = keys.filter((k) => !special.has(k));
+
+  // ---- art pass 29 Nov: the detail kit (chimera/kit.ts), one merged mesh per part, each in its rig group at minus the
+  // group's rest pivot (groups rest at identity), so every animation below drives it. It grows in over LOCK and RISE
+  // (kitTick, called by fxcam each frame) and hides the modules it encloses (KIT_HIDE) until the split.
+  const fanGroup = new THREE.Group(); fanGroup.name = 'chimera-fan'; tail.add(fanGroup);
+  const fanL = new THREE.Group(), fanR = new THREE.Group(); fanGroup.add(fanL, fanR);
+  const kitMat = new RigMaterial(0xdfe9ff); kitMat.setGlow(1);
+  const shellMat = new RigMaterial(0xc59bff); shellMat.setGlow(0.3);
+  const kitGroup: Record<KitPart, THREE.Object3D> = {
+    body, head, jaw, tail, fanL, fanC: fanGroup, fanR, LF: legG('LF'), RF: legG('RF'), LH: legG('LH'), RH: legG('RH'), carL: carapaceL, carR: carapaceR,
+  };
+  const kitParts = buildChimeraKit({ box: (k) => { const wp = wps.find((w) => w.key === k); return wp ? worldBoxes(wp) : undefined; } });
+  interface KitMesh { part: KitPart; mesh: THREE.Mesh; piv: THREE.Vector3; a: number; b: number; g: number }
+  const kit: KitMesh[] = [];
+  /** grow windows (fraction of the kit's build window): legs first, the body, shells, tail, the head last */
+  const WIN: Record<KitPart, [number, number]> = {
+    LF: [0, 0.45], RF: [0.05, 0.5], LH: [0.1, 0.55], RH: [0.15, 0.6], body: [0.2, 0.7], carL: [0.35, 0.8], carR: [0.35, 0.8],
+    tail: [0.4, 0.85], fanL: [0.5, 0.92], fanC: [0.45, 0.9], fanR: [0.5, 0.92], head: [0.55, 1], jaw: [0.6, 1],
+  };
+  let kitTris = 0;
+  for (const part of KIT_PARTS) {
+    const pb = kitParts[part];
+    if (!pb.count) continue;
+    const mesh = pb.bake(part === 'carL' || part === 'carR' ? shellMat : kitMat, `chimera-kit:${part}`);
+    const grp = kitGroup[part];
+    const fanPart = part === 'fanL' || part === 'fanC' || part === 'fanR';
+    const piv = fanPart || grp === body ? new THREE.Vector3() : pivotOf.get(grp)!.clone();
+    mesh.position.copy(piv).negate();
+    if (part.startsWith('fan')) mesh.castShadow = false; // thin arms: the shadow pass is not worth it
+    grp.add(mesh);
+    kit.push({ part, mesh, piv, a: WIN[part][0], b: WIN[part][1], g: 1 });
+    kitTris += mesh.geometry.attributes.position.count / 3;
+  }
+  const hideKeys = Object.keys(KIT_HIDE).filter(has);
+  const bodyKit = kit.find((k) => k.part === 'body') ?? null;
+  let kitShown = false, kitBuild = false, fanFlare = 0, guardGlow = 0, snapT = 0, sweepT = -1, breathe = 0;
+  const fanRest = { pos: (has('kit.tail#0') ? rest['kit.tail#0'].pos : new THREE.Vector3()).clone(), quat: (has('kit.tail#0') ? rest['kit.tail#0'].quat : new THREE.Quaternion()).clone() };
+  fanGroup.position.copy(fanRest.pos).sub(tailPivot); fanGroup.quaternion.copy(fanRest.quat);
+  root.userData.kit = { tris: kitTris, meshes: kit.length, hides: hideKeys.length };
+  function setKitGrow(part: KitMesh, g: number): void {
+    part.g = g;
+    const s = Math.max(0.001, g);
+    part.mesh.visible = g > 0.01;
+    part.mesh.scale.setScalar(s);
+    part.mesh.position.copy(part.piv).multiplyScalar(-s);
+  }
+  function hideModules(on: boolean, onlyPart?: KitPart): void {
+    for (const k of hideKeys) {
+      if (onlyPart && KIT_HIDE[k] !== onlyPart) continue;
+      const m = ctx.machines.modules[k];
+      if (m) m.obj.visible = !on;
+    }
+  }
+  const mA = new THREE.Matrix4(), mB = new THREE.Matrix4(), mC = new THREE.Matrix4(), sc1 = new THREE.Vector3();
+  /** build mode: put a rig group where its anchor module is now (parent already placed) */
+  function seatGroup(g: THREE.Object3D, key: ModuleKey, lp: THREE.Vector3, lq: THREE.Quaternion): void {
+    const m = ctx.machines.modules[key];
+    if (!m) return;
+    m.obj.updateWorldMatrix(true, false);
+    mB.compose(lp, lq, sc1.set(1, 1, 1)).invert();
+    mA.multiplyMatrices(m.obj.matrixWorld, mB); // the group's world matrix
+    if (g.parent) { g.parent.updateWorldMatrix(true, false); mC.copy(g.parent.matrixWorld).invert(); mA.premultiply(mC); }
+    mA.decompose(g.position, g.quaternion, sc1);
+    g.updateMatrixWorld(true);
+  }
+  function kitTick(dt: number): void {
+    const ph = ctx.game?.phase;
+    const cb = ctx.combine;
+    if (!active && ph === 'build' && cb && (cb.running || cb.done) && has('asp.core#0')) {
+      // the beast forms: groups follow their anchor modules, the kit grows in over the last part of the build
+      if (!kitBuild) { kitBuild = true; for (const k of kit) setKitGrow(k, 0); hideModules(false); }
+      root.visible = true;
+      body.position.set(0, 0, 0); body.quaternion.identity();
+      seatGroup(root, 'asp.core#0', local['asp.core#0'].pos, local['asp.core#0'].quat);
+      if (has('kit.core#0')) seatGroup(head, 'kit.core#0', local['kit.core#0'].pos, local['kit.core#0'].quat);
+      if (has('lad.grab#0')) seatGroup(jaw, 'lad.grab#0', local['lad.grab#0'].pos, local['lad.grab#0'].quat);
+      if (has('lad.boom#0')) seatGroup(tail, 'lad.boom#0', local['lad.boom#0'].pos, local['lad.boom#0'].quat);
+      if (has('kit.tail#0')) seatGroup(fanGroup, 'kit.tail#0', new THREE.Vector3(), new THREE.Quaternion());
+      for (const L of legs) seatGroup(L.group, L.leg.key, local[L.leg.key].pos, local[L.leg.key].quat);
+      for (const k of wingKeys) seatGroup(wingGroup.get(k)!, k, local[k].pos, local[k].quat);
+      const lock = ctx.planInfo?.beats.find((b) => b.name === 'LOCK')?.t ?? cb.duration * 0.92;
+      const t0 = Math.max(0, lock - 1.2), t1 = Math.max(t0 + 0.5, cb.duration);
+      const w = cb.done ? 1 : THREE.MathUtils.clamp((cb.time - t0) / (t1 - t0), 0, 1);
+      for (const k of kit) {
+        const u = THREE.MathUtils.clamp((w - k.a) / (k.b - k.a), 0, 1);
+        const g = u * u * (3 - 2 * u);
+        if (g !== k.g) setKitGrow(k, g);
+        if (g >= 0.98) hideModules(true, k.part);
+      }
+      // a cold power line runs up the seams as the plates close
+      kitMat.setPowerFront(root.position.y - 1 + 15 * w, w > 0 && w < 1 ? 1 : 0);
+      kitShown = true;
+      return;
+    }
+    if (kitBuild) { kitBuild = false; kitMat.setPowerFront(-1e5, 0); }
+    if (!active) {
+      if (kitShown) { kitShown = false; hideModules(false); root.visible = false; }
+      return;
+    }
+    // ---- life while CHIMERA walks (visual only): power sweeps, the shell glow, breathing
+    if (!kitShown) { kitShown = true; for (const k of kit) setKitGrow(k, 1); hideModules(true); }
+    guardGlow += ((guardOn ? 1 : 0) - guardGlow) * Math.min(1, dt * (guardOn ? 12 : 3));
+    shellMat.setGlow(0.3 + guardGlow * (1.3 + 0.35 * Math.sin(t * 11)));
+    if (sweepT >= 0) {
+      sweepT += dt;
+      kitMat.setPowerFront(root.position.y - 1 + sweepT * 60, sweepT < 0.3 ? 1 - sweepT / 0.3 : 0);
+      if (sweepT > 0.3) { sweepT = -1; kitMat.setPowerFront(-1e5, 0); }
+    }
+    void dt;
+  }
+  root.userData.kitTick = kitTick;
 
   // ---- fixer 29 Nov: leg clearance limits (owner complaint: a walking CHIMERA passed through itself up to 0.6 m).
   // At load (never per frame) each leg is swept through its hip pitch with the swing lift and the brace crouch, its
@@ -439,15 +552,21 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
     const slamRoll = slamU >= 0 ? slamSide * 7 * DEG * Math.sin(Math.PI * slamU) : 0;
     body.rotation.set((-1.5 * chargeK * DEG + (strikeT >= CHIMERA.strikeWind ? 2.5 * DEG : 0) + 2 * DEG * gripK + 3 * DEG * wrenchK) * w, 0, (roll + lean + slamRoll + jolt) * w);
     // head: turn toward the Ridgeback (limited), low for the charge and the lunge
-    let yawGoal = 0;
-    if (ctx.ember && ctx.ember.state !== 'dead') {
-      ctx.ember.aimPoint(tmp); root.worldToLocal(tmp);
-      yawGoal = THREE.MathUtils.clamp(Math.atan2(tmp.x, Math.max(1, tmp.z - 8)), -10 * DEG, 10 * DEG);
+    let yawGoal = 0, lookP = 0;
+    // art pass: the head follows the player's sight (CHIMERA is always the player's), else the nearest live Ember
+    let look: THREE.Vector3 | null = null;
+    if (ctx.aim?.point) look = tmp.copy(ctx.aim.point);
+    else if (ctx.ember && ctx.ember.state !== 'dead') { ctx.ember.aimPoint(tmp); look = tmp; }
+    if (look) {
+      root.worldToLocal(tmp);
+      yawGoal = THREE.MathUtils.clamp(Math.atan2(tmp.x, Math.max(1, tmp.z - 8)), -18 * DEG, 18 * DEG);
+      lookP = THREE.MathUtils.clamp(-Math.atan2(tmp.y - 6.5, Math.max(4, tmp.z - 8)), -8 * DEG, 7 * DEG);
     }
     // the slam: the head hauls the Ridgeback round and down to one side
     if (slamU >= 0) yawGoal = slamSide * 24 * DEG * Math.sin(Math.PI * Math.min(1, slamU * 1.3));
     headYaw += (yawGoal - headYaw) * Math.min(1, dt * (slamU >= 0 ? 9 : 2.5));
-    const pitchGoal = 10 * gripK * DEG - 9 * DEG * wrenchK + (slamU >= 0 ? 14 * DEG * Math.sin(Math.PI * slamU) : 0) + 8 * chargeK * DEG + (strikeT >= CHIMERA.strikeWind ? 6 * DEG : 0) + 1.2 * DEG * moving * Math.sin(4 * Math.PI * phase + 0.6);
+    breathe = Math.sin(t * 1.6);
+    const pitchGoal = lookP * (1 - gripK) + 0.8 * DEG * breathe * (1 - moving) + (gripK > 0.5 ? 0.7 * DEG * Math.sin(t * 31) : 0) + 10 * gripK * DEG - 9 * DEG * wrenchK + (slamU >= 0 ? 14 * DEG * Math.sin(Math.PI * slamU) : 0) + 8 * chargeK * DEG + (strikeT >= CHIMERA.strikeWind ? 6 * DEG : 0) + 1.2 * DEG * moving * Math.sin(4 * Math.PI * phase + 0.6);
     headPitch += (pitchGoal - headPitch) * Math.min(1, dt * 6);
     // the neck slides forward a little as the head turns, so the head's back corners never cut into the hull
     const hw = has('kit.core#0') ? 1.6 : 1.5;
@@ -456,25 +575,41 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
     head.quaternion.copy(q1).multiply(q2);
     // jaw: open while charging or lunging, clamps on a bite
     biteT = Math.max(0, biteT - dt);
-    const jawGoal = biteT > 0 || gripK > 0.5 ? 0 : (chargeT > 0 || (strikeT >= 0 && strikeT < CHIMERA.strikeWind + 0.25)) ? 20 * DEG : 2 * DEG * (0.5 + 0.5 * Math.sin(t * 0.7));
-    jawOpen += (jawGoal - jawOpen) * Math.min(1, dt * (jawGoal < jawOpen ? 10 : 6)); // fixer 2: 18 popped the chin gun 1.21 m a step in a charge bite
+    // art pass: the bite snaps (wide, then shut) and a hold clenches the jaw a little past shut
+    snapT = Math.max(0, snapT - dt);
+    const jawGoal = snapT > 0.16 ? 26 * DEG : biteT > 0 || gripK > 0.5 ? -1.5 * DEG : (chargeT > 0 || (strikeT >= 0 && strikeT < CHIMERA.strikeWind + 0.25)) ? 22 * DEG : 2 * DEG * (0.5 + 0.5 * Math.sin(t * 0.7));
+    jawOpen += (jawGoal - jawOpen) * Math.min(1, dt * (snapT > 0 ? 22 : jawGoal < jawOpen ? 10 : 6)); // fixer 2: 18 popped the chin gun 1.21 m a step in a charge bite
     jaw.quaternion.setFromAxisAngle(X, jawOpen * w);
     // tail: yaw sway only (the boom, the balance tail and the fan touch the deck and rotor on flat faces by design)
     const sway = (2.5 * DEG * Math.sin(t * 0.9) + 4 * DEG * moving * Math.sin(2 * Math.PI * phase + 1.2) - turnRate * 0.15) * w;
     tail.quaternion.setFromAxisAngle(Y, THREE.MathUtils.clamp(sway, -6 * DEG, 6 * DEG));
     for (let i = 0; i < plainKeys.length; i++) restPose(plainKeys[i]);
+    // breathing: the torso plates swell a little (about the chest centre)
+    if (bodyKit && bodyKit.g >= 1) {
+      const sb = 1 + 0.012 * breathe * w;
+      bodyKit.mesh.scale.set(sb, 1 + 0.016 * breathe * w, 1);
+      bodyKit.mesh.position.set(0, 6 * (1 - bodyKit.mesh.scale.y), 0);
+    }
     // nine-tail fan: a slow roll sway about its own length
     if (has('kit.tail#0')) {
       q1.setFromAxisAngle(Z, (3 * DEG * Math.sin(t * 1.4 + 0.5) + 3 * DEG * moving * Math.sin(2 * Math.PI * phase)) * w);
       quat.copy(local['kit.tail#0'].quat).multiply(q1);
       pose('kit.tail#0', lpos('kit.tail#0', lp), quat);
+      // the kit's fan rides the rack; a salvo flares it (arms spread, the fan rears back), then it settles
+      fanFlare = Math.max(0, fanFlare - dt * 0.9);
+      const ff = fanFlare > 0.75 ? (1 - fanFlare) / 0.25 : fanFlare / 0.75;
+      fanGroup.position.copy(lpos('kit.tail#0', lp));
+      q2.setFromAxisAngle(X, -14 * DEG * ff); fanGroup.quaternion.copy(quat).multiply(q2);
+      const spread = (12 * ff + 1.5 * Math.sin(t * 1.1)) * DEG;
+      fanL.rotation.set(0, 0, 0); fanL.rotateOnAxis(tmp2.set(0, Math.cos(58 * DEG), Math.sin(58 * DEG)), spread);
+      fanR.rotation.set(0, 0, 0); fanR.rotateOnAxis(tmp2.set(0, Math.cos(58 * DEG), Math.sin(58 * DEG)), -spread);
     }
     // carapace: breathe about the inner edge (outer edge up only, away from the guns below)
     // the shell guard flares both wings up (outer edges high, a wall over the flanks)
-    flare += ((guardOn ? 1 : 0) - flare) * Math.min(1, dt * (guardOn ? 10 : 3));
+    flare += ((guardOn ? 1.08 : 0) - flare) * Math.min(1, dt * (guardOn ? 14 : 3));
     for (const k of wingKeys) {
       const side = wingSide.get(k)!;
-      const a = (1.2 + 1.2 * Math.sin(t * 1.1 + (side > 0 ? 0 : 1.7)) + 1.5 * moving * (0.5 + 0.5 * Math.sin(4 * Math.PI * phase)) + 26 * flare) * DEG * w;
+      const a = (1.2 + 1.2 * Math.sin(t * 1.1 + (side > 0 ? 0 : 1.7)) + 1.5 * moving * (0.5 + 0.5 * Math.sin(4 * Math.PI * phase)) + 40 * flare) * DEG * w;
       wingGroup.get(k)!.quaternion.setFromAxisAngle(wingAxis.get(k)!, -side * a);
       restPose(k);
     }
@@ -640,8 +775,12 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
       guardOn = false; flare = 0; gripping = false; gripK = 0; slamT = -1; knockT = 0; wrenchK = 0; lean = 0; jolt = 0;
       carapaceL.quaternion.identity(); carapaceR.quaternion.identity();
       for (const g of gunMounts) g.position.copy(pivotOf.get(g)!);
+      // the kit is complete from the first CHIMERA frame (takeModule may have shown the modules again)
+      kitBuild = false; kitShown = true; kitMat.setPowerFront(-1e5, 0);
+      for (const k of kit) setKitGrow(k, 1);
+      hideModules(true);
     },
-    end() { active = false; root.visible = false; },
+    end() { active = false; root.visible = false; if (kitShown) { kitShown = false; hideModules(false); } },
     update(dt, input) {
       if (!active) return;
       t += dt;
@@ -702,13 +841,15 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
     },
     rig: { root, body, head, jaw, tail, foreLegL: legG('LF'), foreLegR: legG('RF'), hindLegL: legG('LH'), hindLegR: legG('RH'), carapaceL, carapaceR, gunMounts } as ChimeraRig,
     guard(on) { if (on === guardOn) return; guardOn = on; ctx.events.emit('chimera.guard', { on, at: root.position }); },
-    grip(on) { gripping = on; if (on) { chargeT = 0; biteT = 0.8; } },
+    grip(on) { if (on && !gripping) snapT = 0.32; gripping = on; if (on) { chargeT = 0; biteT = 0.8; } },
     slam(side) { slamT = 0; slamSide = side >= 0 ? 1 : -1; },
     knock(dx, dz, k) { knockV.set(dx, 0, dz); knockT = 0.45; jolt += 0.06 * k * (dx * Math.cos(api.yaw) - dz * Math.sin(api.yaw) >= 0 ? 1 : -1); },
     wrench(good) { wrenchK = good ? 1 : 0.4; jolt += good ? 0.025 : -0.02; },
   };
   // the bite clamps the jaw shut
   ctx.events.on('chimera.pin', () => { biteT = 0.8; });
+  ctx.events.on('weapon.fire', (e) => { if (active && e.owner === 'CHIMERA' && e.kind === 'salvo') fanFlare = 1; });
+  ctx.events.on('strike.pulse', () => { if (active) sweepT = 0; });
   return api;
 }
 
