@@ -18,7 +18,8 @@
  */
 import * as THREE from 'three';
 import { COMBOS } from '../../sandbox/data';
-import { placeForm, worldCorners } from '../../sandbox/measure';
+import { boxDepth, placeForm, worldBoxes, worldCorners, type WorldPiece } from '../../sandbox/measure';
+import type { Mat3 } from '../../sandbox/math';
 import type { ChimeraLike, ModuleKey, PlayCtx } from '../types';
 
 const DEG = Math.PI / 180;
@@ -40,6 +41,8 @@ interface Leg {
   footRest: THREE.Vector3; // body frame
   planted: THREE.Vector3;  // world
   swingFrom: THREE.Vector3; swinging: boolean; s: number; cur: THREE.Vector3; lift: number; rise: number; swingTo: THREE.Vector3; aimLocked: boolean;
+  /** fixer 2: last tick's hip pitch, roll and slide (rate limits) and the leg's reach from the hip (m) */
+  pth: number; pph: number; psl: number; reach: number;
 }
 
 export function createChimera(ctx: PlayCtx): ChimeraLike {
@@ -95,10 +98,16 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
       name, group, hip, foot: rest[footKey], leg: rest[legKey], offset,
       footRest: rest[footKey].pos.clone(), planted: new THREE.Vector3(), swingFrom: new THREE.Vector3(),
       swinging: false, s: 0, cur: new THREE.Vector3(), lift: 0, rise: 0, swingTo: new THREE.Vector3(), aimLocked: false,
+      pth: 0, pph: 0, psl: 0, reach: 1,
     });
   };
   addLeg(feet.front[0], true); addLeg(feet.front[1], true); addLeg(feet.hind[0], false); addLeg(feet.hind[1], false);
 
+  for (const L of legs) {
+    let r = 1;
+    for (const k of [L.leg.key, L.foot.key]) for (const c of corners[k]) r = Math.max(r, c.distanceTo(L.hip));
+    L.reach = r;
+  }
   const head = new THREE.Group(); head.name = 'chimera-head'; body.add(head);
   const headPivot = has('kit.core#0') ? new THREE.Vector3(0, minY('kit.core#0'), minZ('kit.core#0')) : new THREE.Vector3(0, 5.2, 6.84);
   head.position.copy(headPivot); pivotOf.set(head, headPivot.clone());
@@ -131,8 +140,148 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
   for (const L of legs) { special.add(L.leg.key); special.add(L.foot.key); }
   const plainKeys = keys.filter((k) => !special.has(k));
 
+  // ---- fixer 29 Nov: leg clearance limits (owner complaint: a walking CHIMERA passed through itself up to 0.6 m).
+  // At load (never per frame) each leg is swept through its hip pitch with the swing lift and the brace crouch, its
+  // leg and paw boxes tested against every other module at rest (oriented boxes, SAT); the pitch interval round 0
+  // where no pair goes deeper than max(0.08 m, its rest depth + 0.01) is kept. solveLeg clamps to it and the gait's
+  // stroke and stance centre are fitted inside it, so the paws still land where the body expects them.
+  const wpByKey: Record<string, WorldPiece> = {};
+  for (const wp of wps) wpByKey[wp.key] = wp;
+  const mat3Of = (q: THREE.Quaternion): Mat3 => {
+    const e = new THREE.Matrix4().makeRotationFromQuaternion(q).elements;
+    return [e[0], e[4], e[8], e[1], e[5], e[9], e[2], e[6], e[10]];
+  };
+  const placed = (k: ModuleKey, p: THREE.Vector3, q: THREE.Quaternion): WorldPiece => ({ ...wpByKey[k], pos: [p.x, p.y, p.z], m: mat3Of(q) });
+  const limits = new Map<Leg, { lo: number; hi: number; zLo: number; zHi: number }>();
+  /** the hip slide (shoulder in its socket) range, modelled in the sweep and clamped at run time */
+  const SLIDE_UP = 0.3, SLIDE_DN = 0.6;
+  /** body-frame offsets of the modules a swinging leg would cut through (tusks, rotor fan, mortars): found at load,
+   *  eased in with `wake` so the hand-over has no jump */
+  const offs = new Map<ModuleKey, THREE.Vector3>();
+  /** paws ride their leg rigidly (the paw and the track touch over a large face; counter-turning the paw cut 0.11 m
+   *  into the track per degree). Their tilt is lifted out of the ground by the hip slide (pawLift). */
+  const pawHalf = new Map<Leg, number>();
+  {
+    type WB = ReturnType<typeof worldBoxes>;
+    const legKeys = new Set<ModuleKey>(); for (const L of legs) { legKeys.add(L.leg.key); legKeys.add(L.foot.key); }
+    const boxesAt = (k: ModuleKey, off?: THREE.Vector3): WB => {
+      if (!off) return worldBoxes(wpByKey[k]);
+      return worldBoxes({ ...wpByKey[k], pos: [wpByKey[k].pos[0] + off.x, wpByKey[k].pos[1] + off.y, wpByKey[k].pos[2] + off.z] });
+    };
+    const restBoxes = new Map<ModuleKey, WB>();
+    for (const k of keys) restBoxes.set(k, boxesAt(k));
+    const depthOf = (A: WB, B: WB): number => {
+      let d = -Infinity;
+      for (const a of A) for (const b of B) { const x = boxDepth(a, b); if (x > d) d = x; }
+      return d;
+    };
+    const AX = new THREE.Vector3(1, 0, 0), AZ = new THREE.Vector3(0, 0, 1);
+    const R = new THREE.Quaternion(), qa = new THREE.Quaternion(), qb = new THREE.Quaternion(), v = new THREE.Vector3(), q = new THREE.Quaternion();
+    const legRig = legs.map((L) => {
+      const dx = L.footRest.x - L.hip.x, dy = L.footRest.y - L.hip.y, dz0 = L.footRest.z - L.hip.z;
+      const rho = Math.hypot(dx, dy);
+      const phFor = (lift: number): number => {
+        const y2 = THREE.MathUtils.clamp(dy + lift, -0.98 * rho, 0.98 * rho);
+        const x2 = Math.sign(dx || 1) * Math.sqrt(Math.max(1e-6, rho * rho - y2 * y2));
+        return Math.atan2(y2, x2) - Math.atan2(dy, dx);
+      };
+      const at = (th: number, ph: number, sl = 0): WB => {
+        qa.setFromAxisAngle(AZ, ph); qb.setFromAxisAngle(AX, th); R.copy(qa).multiply(qb);
+        v.copy(local[L.leg.key].pos).applyQuaternion(R).add(L.hip); v.y += sl; q.copy(R).multiply(local[L.leg.key].quat);
+        const lb = worldBoxes(placed(L.leg.key, v, q));
+        v.copy(local[L.foot.key].pos).applyQuaternion(R).add(L.hip); v.y += sl; q.copy(R).multiply(local[L.foot.key].quat);
+        return lb.concat(worldBoxes(placed(L.foot.key, v, q)));
+      };
+      return { L, dx, dy, dz0, phs: [0, phFor(CHIMERA.lift), phFor(0.55)], at };
+    });
+    // 1) obstacles: a non-leg module that a leg cuts deeper than 0.08 m (or its rest touch + 0.01) anywhere in a
+    //    +-12 deg pitch with the lift or crouch roll is moved by the smallest offset that clears every leg and no
+    //    other module (up, out, forward, back; at most 0.9 m)
+    const SW = [-12, -8, -4, 0, 4, 8, 12].map((d) => d * DEG);
+    const legPoses = legRig.map((r) => { const o: WB[] = []; for (const th of SW) for (const ph of r.phs) for (const sl of [-SLIDE_DN, 0, SLIDE_UP]) o.push(r.at(th, ph, sl)); return { r, o, rest: r.at(0, 0) }; });
+    const clearOf = (k: ModuleKey, B: WB): boolean => {
+      for (const lp of legPoses) {
+        const allow = Math.max(0.08, depthOf(lp.rest, restBoxes.get(k)!) + 0.01);
+        for (const P of lp.o) if (depthOf(P, B) > allow) return false;
+      }
+      return true;
+    };
+    for (const k of keys) {
+      if (legKeys.has(k) || clearOf(k, restBoxes.get(k)!)) continue;
+      const sx = Math.sign(rest[k].pos.x) || 1, sz = rest[k].pos.z >= 0 ? 1 : -1;
+      const dirs = [new THREE.Vector3(0, 1, 0), new THREE.Vector3(sx, 0, 0), new THREE.Vector3(0, 0, sz), new THREE.Vector3(sx, 1, 0).normalize(), new THREE.Vector3(0, 1, sz).normalize()];
+      let found: THREE.Vector3 | null = null;
+      for (let m = 0.1; m <= 1.2 + 1e-6 && !found; m += 0.1) {
+        for (const d of dirs) {
+          const off = d.clone().multiplyScalar(m), B = boxesAt(k, off);
+          if (!clearOf(k, B)) continue;
+          let okOthers = true;
+          for (const o of keys) {
+            if (o === k || legKeys.has(o)) continue;
+            if (depthOf(B, restBoxes.get(o)!) > Math.max(0.08, depthOf(restBoxes.get(k)!, restBoxes.get(o)!) + 0.01)) { okOthers = false; break; }
+          }
+          if (okOthers) { found = off; break; }
+        }
+      }
+      if (found) { offs.set(k, found); restBoxes.set(k, boxesAt(k, found)); }
+    }
+    // 2) the pitch interval round 0 where the leg (paw riding it) stays clear of every other module, per roll
+    for (const r of legRig) {
+      const L = r.L;
+      const others = keys.filter((k) => k !== L.leg.key && k !== L.foot.key);
+      const bases = r.phs.map((ph) => { const P = r.at(0, ph); return others.map((k) => depthOf(P, restBoxes.get(k)!)); });
+      const fails: string[] = [];
+      const ok = (th: number, log = false): boolean => {
+        let good = true;
+        for (let i = 0; i < r.phs.length; i++) {
+          for (const sl of [-SLIDE_DN, 0, SLIDE_UP]) {
+          const P = r.at(th, r.phs[i], sl);
+          for (let j = 0; j < others.length; j++) {
+            const d = depthOf(P, restBoxes.get(others[j])!);
+            if (d > Math.max(0.08, bases[i][j] + 0.01)) { good = false; if (log) fails.push(`${(th / DEG).toFixed(1)} ph${i} sl${sl} ${others[j]} ${d.toFixed(2)} base ${bases[i][j].toFixed(2)}`); else return false; }
+          }
+          }
+        }
+        return good;
+      };
+      const step = 0.5 * DEG, maxA = 30 * DEG;
+      let hi = 0, lo = 0;
+      while (hi + step <= maxA && ok(hi + step)) hi += step;
+      while (lo - step >= -maxA && ok(lo - step)) lo -= step;
+      ok(hi + step, true); ok(lo - step, true);
+      L.group.userData.fails = fails.slice(0, 6);
+      const zAt = (th: number): number => r.dy * Math.sin(th) + r.dz0 * Math.cos(th) - r.dz0;
+      const za = zAt(lo), zb = zAt(hi);
+      limits.set(L, { lo, hi, zLo: Math.min(za, zb), zHi: Math.max(za, zb) });
+      const fs = ctx.machines.modules[L.foot.key]?.piece.size ?? wpByKey[L.foot.key].piece.size;
+      pawHalf.set(L, fs[2] / 2);
+    }
+  }
+  const lpos = (k: ModuleKey, out: THREE.Vector3): THREE.Vector3 => {
+    out.copy(local[k].pos);
+    const o = offs.get(k);
+    if (o) out.addScaledVector(o, Math.min(1, wake * 4)); // fixer 2: clear of the legs before they move
+    return out;
+  };
+  const lp = new THREE.Vector3();
+  // one stroke for all four legs (the planted paws drift back by the stroke over a stance), centred in each leg's range
+  let strideFit: number = CHIMERA.stroke;
+  for (const L of legs) { const m = limits.get(L)!; strideFit = Math.min(strideFit, (m.zHi - m.zLo) / 1.3); }
+  strideFit = Math.max(1.2, strideFit);
+  root.userData.gait = { offs: [...offs].map(([k, o]) => [k, +o.x.toFixed(2), +o.y.toFixed(2), +o.z.toFixed(2)]), stride: strideFit, legs: legs.map((L) => { const m = limits.get(L)!; return { name: L.name, fails: L.group.userData.fails, lo: m.lo / DEG, hi: m.hi / DEG, zLo: m.zLo, zHi: m.zHi }; }) };
+  const centreOf = (L: Leg): number => { const m = limits.get(L)!; return (m.zHi + m.zLo) / 2; };
+  /** belly: the lowest corner of everything that is not a leg or a paw (body frame), for the ground clearance */
+  let belly = Infinity;
+  for (const k of keys) if (parentOf[k] === body || parentOf[k] === head || parentOf[k] === tail) belly = Math.min(belly, minY(k));
+  if (!Number.isFinite(belly)) belly = 3;
+  let zFore = 0, zHind = 0, nF = 0, nH = 0;
+  for (const L of legs) { if (L.name.endsWith('F')) { zFore += L.footRest.z; nF++; } else { zHind += L.footRest.z; nH++; } }
+  zFore = nF ? zFore / nF : 8; zHind = nH ? zHind / nH : -8;
+
   // ---- state
-  let active = false, wake = 0, t = 0;
+  let active = false, wake = 0, t = 0, stepK = 1, lift = 0, chargeS = 0, rootPitch = 0;
+  const LEG_STEP = 0.5;
+  const cv = new THREE.Vector3();
   let fireCd = 0, chargeT = 0, chargeCd = 0, bracing = false, strikeT = -1, gunTurn = 0;
   let phase = 0, speed = 0, turnRate = 0, frozen = true;
   let headYaw = 0, headPitch = 0, jawOpen = 0, biteT = 0, crouch = 0, lunge = 0, tusk = 0;
@@ -146,7 +295,7 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
   function pose(k: ModuleKey, p: THREE.Vector3, q: THREE.Quaternion): void {
     ctx.machines.setModulePose(k, p, q, rest[k].knee);
   }
-  function restPose(k: ModuleKey): void { pose(k, local[k].pos, local[k].quat); }
+  function restPose(k: ModuleKey): void { pose(k, lpos(k, lp), local[k].quat); }
 
   /** solve a leg's pitch (about X) then roll (about Z) at the hip so its foot reaches `target` (body frame) */
   function solveLeg(L: Leg, target: THREE.Vector3): void {
@@ -154,31 +303,38 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
     const r = Math.hypot(dy, dz0);
     const z1 = THREE.MathUtils.clamp(target.z - L.hip.z, -0.92 * r, 0.92 * r);
     const y1 = -Math.sqrt(Math.max(1e-6, r * r - z1 * z1));
-    const th = Math.atan2(z1, y1) - Math.atan2(dz0, dy);
+    const lim = limits.get(L);
+    let th = wrapPi(Math.atan2(z1, y1) - Math.atan2(dz0, dy));
+    if (lim) th = THREE.MathUtils.clamp(th, lim.lo, lim.hi);
+    // fixer 2 (R2 pops): the leg's far end moves at most LEG_STEP m per 1/60 s relative to the body
+    const mA = (LEG_STEP / L.reach) * stepK;
+    th = L.pth + THREE.MathUtils.clamp(wrapPi(th - L.pth), -mA, mA); L.pth = th;
+    const y1c = dz0 * Math.sin(-th) + dy * Math.cos(th); // the hip-frame foot height at the clamped pitch
     // roll (about Z at the hip) carries only the swing lift and the crouch, both slow or airborne, so a planted paw
     // never slides sideways; the rest of the height (the pitch's rise, the body's dip) is a small slide of the hip
     // along the body's vertical (a shoulder in its socket), which moves the paw straight up or down only
     const rho = Math.hypot(dx, dy);
-    const y2 = THREE.MathUtils.clamp(dy + L.lift + crouch * wake, -0.98 * rho, 0.98 * rho);
+    const y2 = THREE.MathUtils.clamp(dy + L.lift * wake + crouch * wake, -0.98 * rho, 0.98 * rho);
     const x2 = Math.sign(dx || 1) * Math.sqrt(Math.max(1e-6, rho * rho - y2 * y2));
-    const ph = Math.atan2(y2, x2) - Math.atan2(dy, dx);
-    const yFinal = dx * Math.sin(ph) + y1 * Math.cos(ph);
-    L.rise = y1 - dy;
+    let ph = Math.atan2(y2, x2) - Math.atan2(dy, dx);
+    ph = L.pph + THREE.MathUtils.clamp(wrapPi(ph - L.pph), -mA, mA); L.pph = ph;
+    const yFinal = dx * Math.sin(ph) + y1c * Math.cos(ph);
+    L.rise = y1c - dy;
     qx.setFromAxisAngle(X, wrapPi(th));
     qz.setFromAxisAngle(Z, wrapPi(ph));
     L.group.quaternion.copy(qz).multiply(qx);
-    L.group.position.set(L.hip.x, L.hip.y + THREE.MathUtils.clamp(target.y - L.hip.y - yFinal, -0.6, 0.35), L.hip.z);
+    const pawLift = (pawHalf.get(L) ?? 1) * Math.abs(Math.sin(th)); // the tilted paw's low end kept out of the ground
+    let sl = THREE.MathUtils.clamp(target.y - L.hip.y - yFinal + pawLift, -SLIDE_DN, SLIDE_UP);
+    sl = L.psl + THREE.MathUtils.clamp(sl - L.psl, -0.25 * stepK, 0.25 * stepK); L.psl = sl;
+    L.group.position.set(L.hip.x, L.hip.y + sl, L.hip.z);
     // the leg module rides the group; the paw is counter-turned so it stays level on the ground
     restPose(L.leg.key);
-    q1.copy(L.group.quaternion).invert();
-    tmp3.copy(local[L.foot.key].pos);
-    q2.copy(q1).multiply(local[L.foot.key].quat);
-    pose(L.foot.key, tmp3, q2);
+    restPose(L.foot.key); // the paw rides the leg rigidly (fixer 29 Nov)
   }
 
   function gait(dt: number): void {
     const travel = Math.abs(speed) * dt + Math.abs(turnRate) * dt * 7;
-    const D = CHIMERA.stroke / CHIMERA.duty;
+    const D = strideFit / CHIMERA.duty;
     // settle at rest: keep stepping until every planted foot is near its stance point and no paw is mid-air
     let worst = 0, airborne = false;
     for (const L of legs) {
@@ -202,7 +358,7 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
         // landing point: the stance point ahead by half a stroke in the direction of travel (now, as the body moves)
         // it follows the body until 60 % of the swing, then stays put so the paw comes down on one spot (no skid)
         if (L.s < 0.6 || !L.aimLocked) {
-          tmp.copy(L.footRest); tmp.z += dir * moving * CHIMERA.stroke * 0.5; root.localToWorld(tmp);
+          tmp.copy(L.footRest); tmp.z += moving * (centreOf(L) + dir * strideFit * 0.5); root.localToWorld(tmp);
           L.swingTo.copy(tmp); L.aimLocked = L.s >= 0.6;
         }
         tmp.copy(L.swingTo);
@@ -243,11 +399,12 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
     for (const L of legs) rise += L.rise;
     const bob = (legs.length ? -0.85 * (rise / legs.length) : 0) + 0.05 * Math.sin(t * 1.3) * (1 - moving);
     const roll = 0; // no body roll: it would swing the hips sideways over planted paws (a visible slide)
-    const chargeK = chargeT > 0 ? 1 : 0;
+    chargeS += ((chargeT > 0 ? 1 : 0) - chargeS) * Math.min(1, dt * 6); // fixer 2: eased (a step tipped the tail 0.4 m)
+    const chargeK = chargeS;
     crouch += ((bracing ? 0.55 : 0) + (strikeT >= 0 && strikeT < CHIMERA.strikeWind ? 0.12 * Math.ceil((strikeT / CHIMERA.strikeWind) * 5) : 0) - crouch) * Math.min(1, dt * 7);
     const lungeGoal = strikeT >= CHIMERA.strikeWind ? 1.2 : 0;
     lunge += (lungeGoal - lunge) * Math.min(1, dt * (lungeGoal > lunge ? 14 : 4));
-    body.position.set(0, (bob - crouch) * w, lunge * w);
+    body.position.set(0, (bob - crouch) * w + lift, lunge * w);
     body.rotation.set((-1.5 * chargeK * DEG + (strikeT >= CHIMERA.strikeWind ? 2.5 * DEG : 0)) * w, 0, roll * w);
     // head: turn toward the Ridgeback (limited), low for the charge and the lunge
     let yawGoal = 0;
@@ -256,7 +413,7 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
       yawGoal = THREE.MathUtils.clamp(Math.atan2(tmp.x, Math.max(1, tmp.z - 8)), -10 * DEG, 10 * DEG);
     }
     headYaw += (yawGoal - headYaw) * Math.min(1, dt * 2.5);
-    const pitchGoal = (chargeK ? 8 : 0) * DEG + (strikeT >= CHIMERA.strikeWind ? 6 * DEG : 0) + 1.2 * DEG * moving * Math.sin(4 * Math.PI * phase + 0.6);
+    const pitchGoal = 8 * chargeK * DEG + (strikeT >= CHIMERA.strikeWind ? 6 * DEG : 0) + 1.2 * DEG * moving * Math.sin(4 * Math.PI * phase + 0.6);
     headPitch += (pitchGoal - headPitch) * Math.min(1, dt * 6);
     // the neck slides forward a little as the head turns, so the head's back corners never cut into the hull
     const hw = has('kit.core#0') ? 1.6 : 1.5;
@@ -265,8 +422,8 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
     head.quaternion.copy(q1).multiply(q2);
     // jaw: open while charging or lunging, clamps on a bite
     biteT = Math.max(0, biteT - dt);
-    const jawGoal = biteT > 0 ? 0 : (chargeK || (strikeT >= 0 && strikeT < CHIMERA.strikeWind + 0.25)) ? 20 * DEG : 2 * DEG * (0.5 + 0.5 * Math.sin(t * 0.7));
-    jawOpen += (jawGoal - jawOpen) * Math.min(1, dt * (jawGoal < jawOpen ? 18 : 6));
+    const jawGoal = biteT > 0 ? 0 : (chargeT > 0 || (strikeT >= 0 && strikeT < CHIMERA.strikeWind + 0.25)) ? 20 * DEG : 2 * DEG * (0.5 + 0.5 * Math.sin(t * 0.7));
+    jawOpen += (jawGoal - jawOpen) * Math.min(1, dt * (jawGoal < jawOpen ? 10 : 6)); // fixer 2: 18 popped the chin gun 1.21 m a step in a charge bite
     jaw.quaternion.setFromAxisAngle(X, jawOpen * w);
     // tail: yaw sway only (the boom, the balance tail and the fan touch the deck and rotor on flat faces by design)
     const sway = (2.5 * DEG * Math.sin(t * 0.9) + 4 * DEG * moving * Math.sin(2 * Math.PI * phase + 1.2) - turnRate * 0.15) * w;
@@ -276,7 +433,7 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
     if (has('kit.tail#0')) {
       q1.setFromAxisAngle(Z, (3 * DEG * Math.sin(t * 1.4 + 0.5) + 3 * DEG * moving * Math.sin(2 * Math.PI * phase)) * w);
       quat.copy(local['kit.tail#0'].quat).multiply(q1);
-      pose('kit.tail#0', local['kit.tail#0'].pos, quat);
+      pose('kit.tail#0', lpos('kit.tail#0', lp), quat);
     }
     // carapace: breathe about the inner edge (outer edge up only, away from the guns below)
     for (const k of wingKeys) {
@@ -286,7 +443,7 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
       q1.setFromAxisAngle(Z, -side * a);
       tmp.set(side * size[0] / 2, -size[1] / 2, 0);
       tmp2.copy(tmp).applyQuaternion(q1).sub(tmp).negate().applyQuaternion(local[k].quat);
-      pos.copy(local[k].pos).add(tmp2);
+      lpos(k, pos).add(tmp2);
       quat.copy(local[k].quat).multiply(q1);
       pose(k, pos, quat);
     }
@@ -297,7 +454,7 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
       q1.setFromAxisAngle(X, -12 * DEG * tusk * w);
       tmp.set(0, 0, -len / 2);
       tmp2.copy(tmp).applyQuaternion(q1).sub(tmp).negate().applyQuaternion(local[k].quat);
-      pos.copy(local[k].pos).add(tmp2);
+      lpos(k, pos).add(tmp2);
       quat.copy(local[k].quat).multiply(q1);
       pose(k, pos, quat);
     }
@@ -305,9 +462,48 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
     for (const k in recoil) {
       recoil[k] = Math.max(0, recoil[k] - dt * 3);
       const r = recoil[k] * recoil[k];
-      pos.copy(local[k].pos);
+      lpos(k, pos);
       if (k.startsWith('beh.mortar')) pos.y += 0.12 * r; else { tmp.set(0, 0, -0.3 * r).applyQuaternion(local[k].quat); pos.add(tmp); }
       pose(k, pos, local[k].quat);
+    }
+  }
+
+  /** fixer 2 (R2 sink): after the legs are placed, the lowest corner of every leg and paw box (the hinged leg as its
+   *  two halves) is measured against the ground under it; if any is below, the whole body is lifted by that much in the
+   *  same tick (so nothing ever shows in the ground), and the lift bleeds off slowly (0.5 m/s) when it is not needed. */
+  function groundFix(dt: number): void {
+    lift = Math.max(0, lift - 0.5 * dt);
+    root.updateMatrixWorld(true);
+    let need = 0;
+    for (const L of legs) {
+      for (let n = 0; n < 2; n++) {
+        const m = ctx.machines.modules[n ? L.leg.key : L.foot.key];
+        if (!m) continue;
+        const [sx, sy, sz] = m.piece.size;
+        const knee = (n ? L.leg.knee : L.foot.knee) * DEG;
+        const halves = m.piece.hinge === 'mid' && Math.abs(knee) > 1e-4 ? 2 : 1;
+        for (let h = 0; h < halves; h++) {
+          for (let i = 0; i < 8; i++) {
+            const ex = (i & 1 ? 0.5 : -0.5) * sx, ey = (i & 2 ? 0.5 : -0.5) * sy;
+            if (halves === 1) cv.set(ex, ey, (i & 4 ? 0.5 : -0.5) * sz);
+            else if (h === 0) cv.set(ex, ey, (i & 4 ? 0 : -0.5) * sz);
+            else {
+              // half b: turned by the knee about X on the outer face of the bend (sandbox rule)
+              const ay = knee > 0 ? sy / 2 : -sy / 2, ez = (i & 4 ? 0.5 : 0) * sz;
+              const c = Math.cos(knee), s2 = Math.sin(knee), yy = ey - ay;
+              cv.set(ex, ay + c * yy - s2 * ez, s2 * yy + c * ez);
+            }
+            cv.applyMatrix4(m.obj.matrixWorld);
+            const d = ctx.level.groundY(cv.x, cv.z) + 0.03 - cv.y; // 3 cm margin (the record showed 0.046 m at a berm)
+            if (d > need) need = d;
+          }
+        }
+      }
+    }
+    if (need > 0) {
+      lift += need;
+      body.position.y += need;
+      root.updateMatrixWorld(true);
     }
   }
 
@@ -337,9 +533,26 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
     root.position.x += Math.sin(api.yaw) * speed * dt;
     root.position.z += Math.cos(api.yaw) * speed * dt;
     ctx.level.clampToArena(root.position);
-    root.position.y = ctx.level.groundY(root.position.x, root.position.z);
-    root.rotation.set(0, api.yaw, 0);
+    groundRoot();
     root.updateMatrixWorld(true);
+  }
+  /** fixer 29 Nov: root height and pitch from the ground under the fore and hind paws (the charge buried the forelegs
+   *  in the berm with the root at y = 0), and the belly kept clear of the ground under the body's middle */
+  function groundRoot(): void {
+    const s = Math.sin(api.yaw), c = Math.cos(api.yaw), x = root.position.x, z = root.position.z, g = ctx.level;
+    const yF = g.groundY(x + s * zFore, z + c * zFore), yH = g.groundY(x + s * zHind, z + c * zHind);
+    let y = (yF + yH) / 2;
+    const pitch = THREE.MathUtils.clamp(Math.atan2(yF - yH, zFore - zHind), -14 * DEG, 14 * DEG);
+    for (let i = 0; i <= 6; i++) {
+      const zz = zHind - 3 + ((CHIMERA.head[2] + 3 - zHind + 3) * i) / 6; // hind feet to beyond the jaw
+      const lift = g.groundY(x + s * zz, z + c * zz) - (y + Math.tan(pitch) * (zz - (zFore + zHind) / 2)) - (belly - 0.3);
+      if (lift > 0) y += lift;
+    }
+    // fixer 2 (R2 pops): the tail is 14 m from the root, so the ground pitch turns at most 0.8 deg a step
+    rootPitch += THREE.MathUtils.clamp(pitch - rootPitch, -0.8 * DEG * stepK, 0.8 * DEG * stepK);
+    // fixer 2: the root height follows the ground at most 0.3 m a step (crossing the berm it jumped 0.75 m a step)
+    root.position.y += THREE.MathUtils.clamp(y - root.position.y, -0.3 * stepK, 0.3 * stepK);
+    root.rotation.set(-rootPitch, api.yaw, 0, 'YXZ');
   }
 
   const api: ChimeraLike = {
@@ -355,10 +568,11 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
       root.position.copy(site.pos);
       root.position.y = ctx.level.groundY(site.pos.x, site.pos.z);
       api.yaw = site.yaw;
-      root.rotation.set(0, site.yaw, 0);
+      root.rotation.set(0, site.yaw, 0, 'YXZ');
       // every group at rest, so attach keeps each module exactly where the combine left it
       body.position.set(0, 0, 0); body.quaternion.identity();
-      for (const L of legs) { L.group.quaternion.identity(); L.group.position.copy(L.hip); L.rise = 0; L.lift = 0; }
+      for (const L of legs) { L.group.quaternion.identity(); L.group.position.copy(L.hip); L.rise = 0; L.lift = 0; L.pth = 0; L.pph = 0; L.psl = 0; }
+      lift = 0; chargeS = 0; rootPitch = 0;
       head.position.copy(headPivot); head.quaternion.identity(); jaw.quaternion.identity(); tail.quaternion.identity();
       root.updateMatrixWorld(true);
       for (const k of keys) {
@@ -377,6 +591,7 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
     update(dt, input) {
       if (!active) return;
       t += dt;
+      stepK = dt * 60;
       wake = Math.min(1, wake + dt / CHIMERA.wake);
       fireCd = Math.max(0, fireCd - dt);
       chargeCd = Math.max(0, chargeCd - dt);
@@ -384,6 +599,7 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
       gait(dt);
       animate(dt);
       placeLegs();
+      groundFix(dt);
     },
     headPos(out) {
       const [x, y, z] = CHIMERA.head;

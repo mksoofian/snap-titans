@@ -31,4 +31,6 @@ export const INFO = {
   hurtAge: 9, hurtAmount: 0,
   /** the Ridgeback's last tell kind for the HUD ('breach' | 'slam' | '') and seconds left in it */
   tellKind: '' as string, tellLeft: 0,
+  /** fixer 2: hold-Enter skip progress 0..1 during the build (the HUD draws a ring on the skip prompt) */
+  skipHold: 0,
 };

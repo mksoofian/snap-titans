@@ -68,7 +68,8 @@ export class PlayCam {
   /** the first 'wide' framing: fixed three-quarter for the call and the build (R3 h) */
   private widePose(outPos: THREE.Vector3, outLook: THREE.Vector3): number {
     const r = Math.max(46, this.ctx.planInfo.site.radius);
-    outPos.set(this.site.x - r * 1.25, this.site.y + r * 0.95, this.site.z - r * 1.45);
+    // fixer 2: about 60 m from the site (was 98 m: the beast was 80 px tall), high enough to look over the parked Ladon
+    outPos.set(this.site.x - r * 0.7, this.site.y + r * 0.75, this.site.z - r * 0.82);
     outLook.set(this.site.x, this.site.y + 4, this.site.z);
     return 50;
   }
@@ -200,13 +201,16 @@ export class PlayCam {
         const head = this.ctx.chimera.headPos(this.v1);
         let dx = F.x - head.x, dz = F.z - head.z; const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
         if (this.orbitA < 0) {
+          // fixer 2: beside the head (about 18 m off the head-core line, 6 m up), aimed between head and core, so the
+          // lens is never inside the carapace and the five-bank pulse and the core read in one frame
           const k = smooth(this.clock / 1.4);
-          const back = 30 - 12 * k, side = 22 - 6 * k;
-          P.set(F.x - dx * back + dz * side, F.y + 9 - 3 * k, F.z - dz * back - dx * side);
-          Lk.set(F.x, F.y + 1, F.z); fov = 46 - 8 * k;
+          const mx = (head.x + F.x) / 2, mz = (head.z + F.z) / 2, side = 21 - 3 * k;
+          P.set(mx + dz * side - dx * 3, head.y + 6 - 1 * k, mz - dx * side - dz * 3);
+          Lk.set(mx, (head.y + F.y) / 2, mz); fov = 50 - 6 * k;
         } else {
-          const a0 = Math.atan2(-dx * 18 + dz * 16, -dz * 18 - dx * 16), s = this.clock - this.orbitA;
-          const a = a0 + s * 0.35, r = 26 + s * 3;
+          // the orbit starts on that side and swings round the front of the core, away from the beast's body
+          const a0 = Math.atan2(dz, -dx), s = this.clock - this.orbitA;
+          const a = a0 - s * 0.35, r = 30 + s * 3;
           P.set(F.x + Math.sin(a) * r, F.y + 8 + s * 1.2, F.z + Math.cos(a) * r);
           Lk.set(F.x, F.y - 1, F.z); fov = 44;
         }
@@ -305,6 +309,9 @@ export class PlayCam {
       case 'track': return this.twoShot(sh.side, 14 + 4 * k, 0.85, -0.25 + 0.4 * k, P, Lk);
       case 'crane': return this.twoShot(sh.side, 30 + 10 * k, 1.0, 0.15 - 0.2 * k, P, Lk);
       case 'close': {
+        // fixer 2 (R3 f): never a close shot while the Ridgeback attacks: hold a wide two-shot of the beast and the Ember
+        const es = this.ctx.ember.state;
+        if (es === 'tell' || es === 'breach' || es === 'slam') return this.twoShot(sh.side, 22, 1.0, 0, P, Lk);
         // 0.8 s on the locking modules, from the site-facing side, a small push
         // the camera stays OUTSIDE the forming body (the beast is about 34 m long): on the lock's side of the site,
         // at least 30 m from its centre, a little above the lock, pushing in 3 m

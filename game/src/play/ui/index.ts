@@ -32,7 +32,7 @@ export function createHud(ctx: PlayCtx): HudLike {
   <div class="link panel"><div class="lt"><span>LINK</span><b class="lv mono"></b></div><div class="bar"><i></i><s></s></div>
     <div class="pips"><b>TRENCH</b><span></span><span></span><span></span><span></span></div></div>
   <div class="bld panel"><h3>CHIMERA forming</h3><div class="lt"><span>Integrity</span><b class="iv mono"></b></div><div class="bar integ"><i></i><s></s></div>
-    <div class="lt"><span>Build</span><b class="bv mono"></b></div><div class="bar prog"><i></i></div></div>
+    <div class="lt"><span class="bl">Build</span><b class="bv mono"></b></div><div class="bar prog"><i></i></div></div>
   <div class="prompt"></div>
   <div class="call"><kbd>ENTER</kbd>CALL CHIMERA</div>
   <div class="keys"></div>
@@ -55,8 +55,14 @@ export function createHud(ctx: PlayCtx): HudLike {
     squad: q('.squad'), bld: q('.bld'), iv: q('.iv'), ibar: q('.integ i'), bv: q('.bv'), bbar: q('.prog i'),
     prompt: q('.prompt'), call: q('.call'), keys: q('.keys'), ring: q('.ring'), ringO: q('.ring .o'), tapres: q('.tapres'),
     strike: q('.strike'), msg: q('.msg'), name: q('.name'), card: q('.card'), start: q('.start'), pause: q('.pause'), mks: q('.mks'),
-    emb: q('.emb'),
+    emb: q('.emb'), bl: q('.bl'),
   };
+  // fixer 2: cam=wide is the pass-through check view: no ring or lock text over the forming beast
+  const wideCam = ctx.flags.get('cam') === 'wide';
+  /** HUD panel rectangles (px, root frame) markers keep out of; re-read when the size changes */
+  const panelRects: number[][] = [[0, 0, 0, 0], [0, 0, 0, 0]];
+  let rectW = -1, rectH = -1, em = 14, rectTick = 0;
+  const placed: number[] = [];
   const rowEls = UNIT_ORDER.map((id) => {
     const r = root.querySelector(`.row[data-id="${id}"]`) as HTMLElement;
     return { r, bar: r.querySelector('.bar i') as HTMLElement, cd: r.querySelector('.cd') as HTMLElement, n: r.querySelector('.n') as HTMLElement };
@@ -100,8 +106,22 @@ export function createHud(ctx: PlayCtx): HudLike {
       if (behind && Math.abs(sx) < 0.92 && Math.abs(sy) < 0.86) sy = -0.86;
     }
     const W = root.clientWidth, H = root.clientHeight;
+    let px = (sx * 0.5 + 0.5) * W, py = (-sy * 0.5 + 0.5) * H;
+    // fixer 2: a marker (drawn above its point, about 7 em wide and 2.4 em tall) never sits under a HUD panel: it is
+    // pushed just below the panel; and markers that would stack are spread down the screen
+    for (let pass = 0; pass < 2; pass++) {
+      for (const r of panelRects) {
+        if (r[2] <= r[0]) continue;
+        if (px + 3.5 * em > r[0] && px - 3.5 * em < r[2] && py > r[1] && py - 2.4 * em < r[3]) py = r[3] + 2.6 * em;
+      }
+      for (let j = 0; j < placed.length; j += 2) {
+        if (Math.abs(placed[j] - px) < 6 * em && Math.abs(placed[j + 1] - py) < 2.2 * em) py = placed[j + 1] + 2.4 * em;
+      }
+    }
+    py = Math.min(py, H - 0.5 * em);
+    placed.push(px, py);
     sty(m, 'display', 'block');
-    sty(m, 'transform', `translate(${((sx * 0.5 + 0.5) * W).toFixed(0)}px, ${((-sy * 0.5 + 0.5) * H).toFixed(0)}px) translate(-50%, -100%)`);
+    sty(m, 'transform', `translate(${px.toFixed(0)}px, ${py.toFixed(0)}px) translate(-50%, -100%)`);
     m.className = `mk ${kind}${off ? ' ar' : ''}`;
     if (off) m.style.setProperty('--r', `${(Math.atan2(sx, sy) * 180 / Math.PI).toFixed(0)}deg`);
     txt(m.firstChild as HTMLElement, label);
@@ -162,6 +182,7 @@ export function createHud(ctx: PlayCtx): HudLike {
         const integ = building ? INFO.buildIntegrity : ctx.chimera.integrity;
         txt(el.iv, `${Math.ceil(integ)} / 300`);
         sty(el.ibar, 'width', pct(integ / 300));
+        txt(el.bl, building ? 'Build' : 'Locks');
         txt(el.bv, building ? `${Math.floor(s.combine.progress * 100)}%` : `Perfect ${s.combine.perfects}`);
         sty(el.bbar, 'width', building ? pct(s.combine.progress) : '100%');
         txt(el.bld.firstChild as HTMLElement, building ? 'CHIMERA forming' : 'CHIMERA');
@@ -178,7 +199,8 @@ export function createHud(ctx: PlayCtx): HudLike {
         keySlot(n++, 'Hold J', 'covering fire', 0, 0, INFO.covering);
         keySlot(n++, 'K', INFO.guardT > 0 ? `shell guard ON ${INFO.guardT.toFixed(1)}` : INFO.guardCd > 0 ? `shell guard ${INFO.guardCd.toFixed(1)} s` : 'shell guard', INFO.guardT > 0 ? 0 : INFO.guardCd, INFO.guardMax, INFO.guardT > 0);
         keySlot(n++, 'Space', 'lock tap', 0, 0);
-        keySlot(n++, 'Hold Enter', 'skip', 0, 0);
+        keySlot(n++, 'Hold Enter', 'skip', 0, 0, INFO.skipHold > 0);
+        sty(keyEls[n - 1].fill, 'width', pct(INFO.skipHold)); // fixer 2: the hold shows as a filling bar
       } else if (phase === 'chimera') {
         keySlot(n++, 'J', 'cannons', 0, 0, ctx.input.down('j'));
         keySlot(n++, 'K', 'charge / bite', ctx.chimera.chargeCd, 6);
@@ -190,17 +212,27 @@ export function createHud(ctx: PlayCtx): HudLike {
       const callReady = s.prompt === 'Enter: call CHIMERA';
       show(el.call, callReady);
       show(el.strike, s.prompt === 'ENTER: BREAKER STRIKE');
-      txt(el.prompt, phase === 'call' ? 'CHIMERA: machines to start poses, keys turning' : '');
+      txt(el.prompt, ''); // fixer 2: the call line said the same as the hint above
       // tap ring (R3 d): closes onto the lock
       const nt = ctx.combine.nextTap;
-      const ringOn = building && nt > 0 && nt < 1.0;
+      const ringOn = building && !wideCam && nt > 0 && nt < 1.0;
       show(el.ring, ringOn);
       if (ringOn) sty(el.ringO, 'transform', `scale(${(0.37 + nt * 1.6).toFixed(3)})`);
       const ta = INFO.tapAge;
-      sty(el.tapres, 'opacity', building && ta < 0.7 ? (1 - ta / 0.7).toFixed(2) : '0');
+      sty(el.tapres, 'opacity', building && !wideCam && ta < 0.7 ? (1 - ta / 0.7).toFixed(2) : '0');
+      cls(el.keys, 'kb', building);
       txt(el.tapres, INFO.tapResult > 0 ? 'PERFECT LOCK  x2 FIRE' : 'LOCK');
       // markers
       let m = 0;
+      placed.length = 0;
+      // panels are hidden in some phases, so the rectangles are re-read twice a second as well as on a resize
+      if (root.clientWidth !== rectW || root.clientHeight !== rectH || ++rectTick >= 30) {
+        rectTick = 0;
+        rectW = root.clientWidth; rectH = root.clientHeight;
+        em = parseFloat(getComputedStyle(root).fontSize) || 14;
+        const rb = root.getBoundingClientRect();
+        [el.squad, el.emb].forEach((pe, i) => { const r = pe.getBoundingClientRect(); const R4 = panelRects[i]; R4[0] = r.left - rb.left; R4[1] = r.top - rb.top; R4[2] = r.right - rb.left; R4[3] = r.bottom - rb.top; });
+      }
       if (phase === 'fight' || phase === 'approach') {
         const kit = units.KITSUNE;
         if ((e.state === 'burrow' || e.state === 'tell') && !kit.disabled && kit.inVehicle) m = marker(m, 'surf', e.state === 'tell' ? 'SURFACING' : 'WILL SURFACE', e.target.x, ctx.level.groundY(e.target.x, e.target.z) + 1, e.target.z);
@@ -225,12 +257,14 @@ export function createHud(ctx: PlayCtx): HudLike {
       nameT = Math.max(0, nameT - dt);
       const na = nameT > 0 ? Math.min(1, (RULES.nameCard - nameT) / 0.25, nameT / 0.5) : 0;
       sty(el.name, 'opacity', na.toFixed(2));
+      show(el.name, na > 0); // fixer 2: a hidden name card no longer sits in the page text
       cls(el.card, 'bad', cardBad);
     },
     message(text, seconds = 2) { txt(el.msg, text); msgT = seconds; },
     card(title, lines = []) {
       if (!title) { el.card.style.display = 'none'; el.card.textContent = ''; return; }
       cardBad = title === 'The line broke';
+      nameT = 0; // fixer 2: no CHIMERA name card ghosting behind a card
       el.card.style.display = 'block';
       el.card.innerHTML = '';
       const h = document.createElement('h1'); h.textContent = title; el.card.appendChild(h);

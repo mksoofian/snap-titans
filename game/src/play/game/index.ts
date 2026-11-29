@@ -17,7 +17,7 @@ import { LEVEL, UNIT_ORDER, type GameLike, type GotoName, type LevelSolid, type 
 import { GRAVITY, HANDLING, HOP_COOLDOWN, KEY_NAMES, RULES, SLOTS, SPECIAL, SPEED, WEAPON } from './rules';
 import { botTick } from './bot';
 import { createShots, type Shot } from './shots';
-import { bodySeg, fitBodies, segSeg } from './bodies';
+import { bodySeg, fitBodies, rectDepth, segSeg } from './bodies';
 import { INFO } from './info';
 import { buildGrid, findPath } from './nav';
 
@@ -39,6 +39,11 @@ const BUILD_HIT = 25, BUILD_FLOOR = 200, STAGGER_HITS = 12;
 const CALL_PARK = 2.4, CALL_MAX = 4.9, CALL_TOP = 62;
 /** integrator (R1): Enter to the first CHIMERA step stays under 16 s: the drive ends by R1_LIMIT - the played build */
 const R1_LIMIT = 15.85;
+/** fixer 2: the call needs the player's machine within this distance (m) of its start pose */
+const CALL_FAR = 120;
+/** fixer 2: footprint guard pad (m, per side): -0.04 lets two footprints touch up to 0.08 m deep (R2 allows 0.10);
+ *  some start poses sit closer than 0.1 m apart, and a positive pad kept the last machine from ever parking */
+const GUARD_PAD = -0.04;
 
 export function createGame(ctx: PlayCtx): GameLike {
   const { input, events, machines, level, ember, chimera, combine, hud, fxcam } = ctx;
@@ -47,14 +52,46 @@ export function createGame(ctx: PlayCtx): GameLike {
   const rng = ctx.rng.fork('game');
   const bodies = fitBodies(ctx);
   let phase: Phase = 'start', time = 0, phaseTime = 0, active: MachineId = 'KITSUNE', link = 0, botOn = false, paused = false;
+  let winCard = false;
+  const winLines: string[] = ['', '', '', ''];
   let result: 'none' | 'win' | 'lose' = 'none', linkFull = false, damageTaken = 0, winTime = 0, muted = false;
   let checkpoint: GotoName = 'fight', strikeAt = 0, struck = false, pulses = 0, biteDone = false, keysTurned = 0, shellT = 0;
-  let callStartT = 0, tellCancelled = false;
+  let callStartT = 0, tellCancelled = false, skipArmed = false;
   const ck = { link: 0, trench: [false, false, false, false] };
   const fireCd: Record<MachineId, number> = { KITSUNE: 0, BEHEMOTH: 0, LADON: 0, PHOENIX: 0, ASPIDOCHELONE: 0 };
   const hopV: Record<MachineId, number> = { KITSUNE: 0, BEHEMOTH: 0, LADON: 0, PHOENIX: 0, ASPIDOCHELONE: 0 };
   const hopCd: Record<MachineId, number> = { KITSUNE: 0, BEHEMOTH: 0, LADON: 0, PHOENIX: 0, ASPIDOCHELONE: 0 };
   const coverCd: Record<string, number> = {};
+  /** fixer 29 Nov: AI stuck detector. Every 2 s an AI unit that made under 2 m of progress while its goal is more than
+   *  12 m away plans an A* route round the solids (nav.ts) and follows it (the Behemoth wedged in a barrier pocket after
+   *  goto('fight') / a retry and never dug). Paths are planned only on a stuck event, never per frame. */
+  const aiNav: Record<MachineId, { t: number; x: number; z: number; path: number[] | null; wp: number; age: number }> = {
+    KITSUNE: { t: 0, x: 0, z: 0, path: null, wp: 0, age: 0 }, BEHEMOTH: { t: 0, x: 0, z: 0, path: null, wp: 0, age: 0 },
+    LADON: { t: 0, x: 0, z: 0, path: null, wp: 0, age: 0 }, PHOENIX: { t: 0, x: 0, z: 0, path: null, wp: 0, age: 0 },
+    ASPIDOCHELONE: { t: 0, x: 0, z: 0, path: null, wp: 0, age: 0 },
+  };
+  function aiRoute(u: MachineUnit, goalV: THREE.Vector3, dt: number): void {
+    const n = aiNav[u.id], p = u.root.position;
+    if (flying(u.id)) { n.path = null; return; }
+    const far = Math.hypot(goalV.x - p.x, goalV.z - p.z);
+    n.t += dt;
+    if (n.t >= 2) {
+      const moved = Math.hypot(p.x - n.x, p.z - n.z);
+      if (!n.path && moved < 2 && far > 12) {
+        buildGrid(level, bodies[u.id].r + 0.8, (sd) => !blocks(sd));
+        n.path = findPath(p.x, p.z, goalV.x, goalV.z); n.wp = 0; n.age = 0;
+      }
+      n.t = 0; n.x = p.x; n.z = p.z;
+    }
+    if (!n.path) return;
+    n.age += dt;
+    while (n.wp < n.path.length / 2 - 1 && Math.hypot(n.path[n.wp * 2] - p.x, n.path[n.wp * 2 + 1] - p.z) < 4) n.wp++;
+    const last = n.wp >= n.path.length / 2 - 1;
+    // the route ends when the last waypoint is near, the real goal moved far from it, or after 25 s
+    const ex = n.path[n.path.length - 2], ez = n.path[n.path.length - 1];
+    if ((last && Math.hypot(ex - p.x, ez - p.z) < 5) || Math.hypot(ex - goalV.x, ez - goalV.z) > 20 || n.age > 25) { n.path = null; return; }
+    goalV.set(n.path[n.wp * 2], 0, n.path[n.wp * 2 + 1]);
+  }
   const call: Record<MachineId, { to: THREE.Vector3; toYaw: number; parked: boolean; prep: THREE.Vector3; path: number[]; wp: number }> = {} as never;
   for (const id of UNIT_ORDER) call[id] = { to: new THREE.Vector3(), toYaw: 0, parked: false, prep: new THREE.Vector3(), path: [], wp: 0 };
   const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3(), goal = new THREE.Vector3();
@@ -493,6 +530,7 @@ export function createGame(ctx: PlayCtx): GameLike {
     v2.copy(u.root.position);
     safeGoal(v2, standoff);
     if (v2.distanceToSquared(u.root.position) > 0.01) goal.copy(v2);
+    aiRoute(u, goal, dt);
     steer(u, goal, dt);
     tryFire(u);
   }
@@ -545,16 +583,22 @@ export function createGame(ctx: PlayCtx): GameLike {
   function resetAll(): void {
     level.reset(); machines.reset(); ember.reset(); chimera.reset(); combine.reset(); hud.reset(); fxcam.reset(); shots.reset();
     ctx.fx.reset('play'); ctx.director.release(); ctx.director.reset();
+    winCard = false;
     link = 0; linkFull = false; damageTaken = 0; result = 'none'; struck = false; pulses = 0; shellT = 0;
     INFO.guardT = 0; INFO.guardCd = 0; INFO.perfectT = 0; INFO.buildIntegrity = 300; INFO.coverHits = 0; INFO.tellHits = 0; INFO.staggers = 0;
     INFO.tapResult = 0; INFO.tapAge = 9; INFO.prepos = false; INFO.hurtAge = 9; INFO.tellKind = ''; INFO.tellLeft = 0;
-    for (const id of UNIT_ORDER) fireCd[id] = 0;
+    for (const id of UNIT_ORDER) { fireCd[id] = 0; const n = aiNav[id]; n.t = 0; n.path = null; n.wp = 0; n.age = 0; }
     for (const k in coverCd) coverCd[k] = 0;
     active = 'KITSUNE';
     placeArrowhead(LEVEL.start[0], LEVEL.start[2]);
     computeCallPoses();
     fxcam.chase(units[active].root, 'vehicle');
     hud.card(null);
+  }
+  /** fixer 2: the player's machine is too far from its start pose to make the call drive in time */
+  function callFar(): boolean {
+    const p = units[active].root.position, c = call[active].to;
+    return !units[active].disabled && Math.hypot(p.x - c.x, p.z - c.z) > CALL_FAR;
   }
   function enterCall(): void {
     setPhase('call');
@@ -580,9 +624,71 @@ export function createGame(ctx: PlayCtx): GameLike {
   }
   /** R1 b + R2: every machine is boosted to its start pose, steering round the others; the Phoenix flies over */
   const callPrev = UNIT_ORDER.map(() => new THREE.Vector3());
+  const callPrevYaw = UNIT_ORDER.map(() => 0);
+  /** fixer 2 (R2): the hard footprint guard of the call drive. The capsules sit inside the footprints, so two machines
+   *  whose paths crossed could still put a corner 1.09 m into each other (scenario C). After every move, a pair of
+   *  ground machines whose oriented footprints overlap is pulled apart by undoing the move of the one that was closing
+   *  in faster (a parked machine never gives way): it stops for that tick and steers round next tick. */
+  /** unit index k's footprint overlaps any other ground machine's now */
+  function overlapsAny(k: number): boolean {
+    const uk = units[UNIT_ORDER[k]], pk = uk.root.position;
+    for (let j = 0; j < UNIT_ORDER.length; j++) {
+      if (j === k) continue;
+      const uj = units[UNIT_ORDER[j]];
+      if (!uj.inVehicle || flying(uj.id)) continue;
+      if (rectDepth(bodies[uk.id], pk.x, pk.z, uk.yaw, bodies[uj.id], uj.root.position.x, uj.root.position.z, uj.yaw, GUARD_PAD) > 0) return true;
+    }
+    return false;
+  }
+  function footprintGuard(): void {
+    for (let pass = 0; pass < 3; pass++) {
+      let any = false;
+      for (let i = 0; i < UNIT_ORDER.length; i++) {
+        const ui = units[UNIT_ORDER[i]];
+        if (!ui.inVehicle || flying(ui.id)) continue;
+        for (let j = i + 1; j < UNIT_ORDER.length; j++) {
+          const uj = units[UNIT_ORDER[j]];
+          if (!uj.inVehicle || flying(uj.id)) continue;
+          const pi = ui.root.position, pj = uj.root.position;
+          if (rectDepth(bodies[ui.id], pi.x, pi.z, ui.yaw, bodies[uj.id], pj.x, pj.z, uj.yaw, GUARD_PAD) <= 0) continue;
+          any = true;
+          const dx = pj.x - pi.x, dz = pj.z - pi.z, dl = Math.hypot(dx, dz) || 1;
+          const appI = ((pi.x - callPrev[i].x) * dx + (pi.z - callPrev[i].z) * dz) / dl;
+          const appJ = -((pj.x - callPrev[j].x) * dx + (pj.z - callPrev[j].z) * dz) / dl;
+          const parkI = call[ui.id].parked, parkJ = call[uj.id].parked;
+          let first = parkI ? j : parkJ ? i : appI >= appJ ? i : j;
+          for (let tries = 0; tries < 2; tries++) {
+            const k = first, uk = units[UNIT_ORDER[k]];
+            if (!call[uk.id].parked) {
+              // first keep the sliding part of the move (it steers round), drop only the part that closes in
+              const sg = k === i ? -1 : 1, nx = (sg * dx) / dl, nz = (sg * dz) / dl, p = uk.root.position;
+              const mx = p.x - callPrev[k].x, mz = p.z - callPrev[k].z, into = mx * nx + mz * nz;
+              if (into < 0) { p.x -= into * nx; p.z -= into * nz; }
+              if (rectDepth(bodies[ui.id], pi.x, pi.z, ui.yaw, bodies[uj.id], pj.x, pj.z, uj.yaw, GUARD_PAD) > 0) {
+                // head-on: side-step along the contact (away from the other's centre line) at the move's length;
+                // else stop for this tick
+                p.x = callPrev[k].x; p.z = callPrev[k].z; uk.yaw = callPrevYaw[k];
+                let tx = -nz, tz = nx;
+                const ox = k === i ? pj.x : pi.x, oz = k === i ? pj.z : pi.z;
+                if (tx * (p.x - ox) + tz * (p.z - oz) < 0) { tx = -tx; tz = -tz; }
+                const m = Math.max(0.3, Math.hypot(mx, mz));
+                p.x += tx * m; p.z += tz * m;
+                if (rectDepth(bodies[ui.id], pi.x, pi.z, ui.yaw, bodies[uj.id], pj.x, pj.z, uj.yaw, GUARD_PAD) > 0 || overlapsAny(k)) {
+                  p.x = callPrev[k].x; p.z = callPrev[k].z; uk.speed *= 0.5;
+                }
+              }
+            }
+            if (rectDepth(bodies[ui.id], pi.x, pi.z, ui.yaw, bodies[uj.id], pj.x, pj.z, uj.yaw, GUARD_PAD) <= 0) break;
+            first = first === i ? j : i;
+          }
+        }
+      }
+      if (!any) break;
+    }
+  }
   function callDrive(dt: number): void {
     const left = Math.max(0.6, CALL_PARK - phaseTime);
-    for (let i = 0; i < UNIT_ORDER.length; i++) callPrev[i].copy(units[UNIT_ORDER[i]].root.position);
+    for (let i = 0; i < UNIT_ORDER.length; i++) { callPrev[i].copy(units[UNIT_ORDER[i]].root.position); callPrevYaw[i] = units[UNIT_ORDER[i]].yaw; }
     for (const id of UNIT_ORDER) {
       const u = units[id], c = call[id], p = u.root.position;
       if (c.parked) { u.speed = 0; continue; }
@@ -650,22 +756,28 @@ export function createGame(ctx: PlayCtx): GameLike {
       const mx = p.x - q0.x, mz = p.z - q0.z, m = Math.hypot(mx, mz), lim = 1.1 * dt * 60;
       if (m > lim) { p.x = q0.x + (mx / m) * lim; p.z = q0.z + (mz / m) * lim; }
     }
+    footprintGuard();
     for (const id of UNIT_ORDER) if (id !== 'PHOENIX') place(units[id]);
   }
   function startBuild(): void {
     setPhase('build');
     INFO.callDrive = time - callStartT;
+    let snapped = false;
     for (const id of UNIT_ORDER) {
       const u = units[id], c = call[id];
       // any machine not parked by the hard limit is placed (rare; logged in the state for the R2 testers)
       // integrator (R1): a machine not parked by the deadline is NOT snapped (a pop): its modules leave from where they
       // are and the combine's start blend carries them into the plan's first frame. parkAt -1 marks it for testers.
-      if (!c.parked) { INFO.parkAt[id] = -1; u.speed = 0; INFO.hop[id] = 0; u.root.updateMatrixWorld(true); continue; }
+      // fixer 29 Nov (R2): a machine still far out at the deadline (a player machine 135 to 270 m away blended in
+      // through the others and the ground) is cut to its start pose under a white flash, like the skip
+      if (!c.parked) { INFO.parkAt[id] = -1; snapped = true; }
       u.root.position.copy(c.to); u.yaw = c.toYaw; u.speed = 0; INFO.hop[id] = 0;
       place(u);
       u.root.updateMatrixWorld(true);
     }
+    if (snapped) ctx.fx.post.flash(1, 0xffffff, 2.5);
     INFO.guardT = 0; INFO.guardCd = 0; INFO.perfectT = 0; INFO.buildIntegrity = 300; INFO.tellHits = 0; tellCancelled = false;
+    skipArmed = false; INFO.skipHold = 0;
     combine.start(site);
     ember.setMode('build', site.pos);
     fxcam.playCombine(site, combine.duration || ctx.planInfo.duration);
@@ -676,7 +788,11 @@ export function createGame(ctx: PlayCtx): GameLike {
     INFO.guardCd = Math.max(0, INFO.guardCd - dt);
     if (INFO.guardT > 0) { INFO.guardT -= dt; if (INFO.guardT <= 0) { INFO.guardT = 0; setGuard(false); } }
     if (input.hit('space')) combine.tap();
-    if (input.held('enter') >= RULES.skipHold) combine.skip();
+    // fixer 2: the skip counts only a press that began during the build (holding Enter through the call skipped it all)
+    if (input.hit('enter')) skipArmed = true;
+    if (!input.down('enter')) skipArmed = false;
+    INFO.skipHold = skipArmed ? Math.min(1, input.held('enter') / RULES.skipHold) : 0;
+    if (skipArmed && input.held('enter') >= RULES.skipHold) combine.skip();
     if (input.hit('k')) {
       if (INFO.guardCd <= 0) { INFO.guardT = INFO.guardOn; INFO.guardCd = INFO.guardMax; setGuard(true); }
       else events.emit('ui', { kind: 'buzz' });
@@ -733,6 +849,7 @@ export function createGame(ctx: PlayCtx): GameLike {
   }
   function lose(reason: string): void {
     result = 'lose';
+    hud.message('', 0); // fixer 2: no stale 'X DISABLED' line behind the card
     setPhase('lose');
     events.emit('lose', { reason });
     hud.card('The line broke', [reason, phase === 'lose' && checkpoint === 'chimera' ? 'R: retry as CHIMERA' : 'R: retry (LINK and trench kept)']);
@@ -742,7 +859,10 @@ export function createGame(ctx: PlayCtx): GameLike {
     setPhase('win');
     events.emit('win', { time, perfects: combine.perfects, damageTaken });
     const m = Math.floor(time / 60), s = Math.floor(time % 60);
-    hud.card('FIRST KILL', [`Ridgeback destroyed in ${m}:${String(s).padStart(2, '0')}`, `Perfect locks ${combine.perfects} of ${ctx.planInfo.locks.length}`, `Damage taken ${damageTaken.toFixed(0)}`, 'R: play again']);
+    // fixer 29 Nov: the card waits 2.5 s so the slow-motion crumble reads first (shown from the 'win' tick below)
+    winLines[0] = `Level time ${m}:${String(s).padStart(2, '0')}`; winLines[1] = `Perfect locks ${combine.perfects} of ${ctx.planInfo.locks.length}`;
+    winLines[2] = `Damage taken ${damageTaken.toFixed(0)}`; winLines[3] = 'R: play again';
+    winCard = true;
     fxcam.playWin(ember.corePos(v1));
   }
 
@@ -846,7 +966,16 @@ export function createGame(ctx: PlayCtx): GameLike {
         break;
       case 'fight':
         vehiclePlay(dt);
-        if (phase === 'fight' && link >= 1 && level.trenchDone >= 4 && input.hit('enter')) enterCall();
+        if (phase === 'fight' && input.hit('enter')) {
+          // fixer 2: the call needs LINK full, the trench dug and the player's machine near the deck (a machine 200 m out
+          // could not reach its start pose in the drive and was cut there under a white flash)
+          const ready = link >= 1 && level.trenchDone >= 4, far = callFar();
+          if (ready && !far) enterCall();
+          else {
+            events.emit('ui', { kind: 'buzz' });
+            hud.message(!ready ? `Not yet: LINK ${Math.floor(link * 100)}%, trench ${level.trenchDone}/4` : `Too far: bring ${active} within ${CALL_FAR} m of the deck`, 1.6);
+          }
+        }
         break;
       case 'call': {
         // weapons keep working during the drive (R3 i): the AI and the player's J
@@ -887,7 +1016,10 @@ export function createGame(ctx: PlayCtx): GameLike {
         }
         if (struck && phaseTime >= strikeAt + RULES.winHold) win();
         break;
-      case 'win': case 'lose':
+      case 'win':
+        if (winCard && phaseTime >= 2.5) { winCard = false; hud.card('FIRST KILL', winLines); }
+        break;
+      case 'lose':
         break;
     }
     shots.update(dt);
@@ -915,7 +1047,7 @@ export function createGame(ctx: PlayCtx): GameLike {
       case 'start': return 'Enter: start';
       case 'approach': return 'Drive north to the deck (W A S D, 1-5 switch)';
       case 'fight':
-        if (link >= 1 && level.trenchDone >= 4) return 'Enter: call CHIMERA';
+        if (link >= 1 && level.trenchDone >= 4) return callFar() ? 'Drive back to the deck to call CHIMERA' : 'Enter: call CHIMERA';
         if (ember.exposed && ember.coreOpen > 0) return 'CORE OPEN: needs CHIMERA';
         if (level.trenchDone < 4) return `Fight to fill LINK. Behemoth digs the trench (${level.trenchDone}/4): hold K at a marker`;
         return 'Fight to fill LINK (J fire, K special)';
@@ -929,8 +1061,8 @@ export function createGame(ctx: PlayCtx): GameLike {
         return 'W A S D walk, J guns, K charge (bite opens the core), Space brace';
       }
       case 'strike': return '';
-      case 'win': return 'R: play again';
-      case 'lose': return 'R: retry';
+      case 'win': return '';
+      case 'lose': return '';
     }
   }
   /** the objective line and the one-line hint (always says what to do next) */
@@ -941,7 +1073,7 @@ export function createGame(ctx: PlayCtx): GameLike {
       case 'start': o = 'Briefing'; h = 'Press Enter to deploy'; break;
       case 'approach': o = 'Reach the rail yard deck'; h = 'Drive north with W. The squad follows you'; break;
       case 'fight': {
-        if (link >= 1 && level.trenchDone >= 4) { o = 'CALL CHIMERA'; h = 'Press Enter: the five machines combine on the deck'; break; }
+        if (link >= 1 && level.trenchDone >= 4) { o = 'CALL CHIMERA'; h = callFar() ? `Too far out: bring ${active} back within ${CALL_FAR} m of the deck` : 'Press Enter: the five machines combine on the deck'; break; }
         o = `Fill LINK ${Math.floor(link * 100)}%  |  Trench ${level.trenchDone}/4`;
         if (u.disabled) h = 'Your machine is down: switch with 1-5 (Phoenix, key 4, repairs with K)';
         else if (ember.state === 'tell' && Math.hypot(ember.target.x - u.root.position.x, ember.target.z - u.root.position.z) < RULES.tellFlee + 6) h = 'The ground is bulging under you: drive away or hop (Space)';
@@ -961,10 +1093,10 @@ export function createGame(ctx: PlayCtx): GameLike {
         else h = 'Hold J: every gun fires at the Ridgeback';
         break;
       }
-      case 'chimera': o = 'Crack the core'; h = ember.coreOpen > 0 ? 'Core open: get the head within reach, then Enter' : ember.exposed ? 'Charge it with K: the bite opens the core' : 'It is burrowing: brace with Space when the ground bulges'; break;
+      case 'chimera': o = 'Crack the core'; h = ember.coreOpen > 0 ? 'Core open: get the head within reach, then Enter' : ember.exposed ? 'Charge it with K: the bite opens the core' : ember.state === 'tell' ? 'It is coming up: brace (Space) or move' : 'It is burrowing: brace with Space when the ground bulges'; break;
       case 'strike': o = 'BREAKER STRIKE'; h = ''; break;
-      case 'win': o = 'Ridgeback destroyed'; h = 'R: play again'; break;
-      case 'lose': o = 'The line broke'; h = 'R: retry'; break;
+      case 'win': o = 'Ridgeback destroyed'; h = winCard ? 'R: play again' : ''; break;
+      case 'lose': o = 'The line broke'; h = ''; break;
     }
     INFO.objective = o; INFO.hint = h;
   }
@@ -1014,7 +1146,7 @@ export function createGame(ctx: PlayCtx): GameLike {
       enterChimera();
       if (name === 'chimera' || name === 'strike') { syncState(); return; }
       if (name === 'win') { ember.kill(); win(); syncState(); return; }
-      if (name === 'lose') { lose('Test: goto(lose).'); syncState(); return; }
+      if (name === 'lose') { lose('CHIMERA has fallen.'); syncState(); return; }
       syncState();
     },
     restart() { api.goto('approach'); },

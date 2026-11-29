@@ -66,11 +66,12 @@ export const HUD_CSS = `
 #hud .bld .lt { display:flex; justify-content:space-between; font-size:.78em; color:var(--dim); }
 #hud .bld .lt b { color:var(--ice); }
 #hud .bld .prog i { background:var(--steel); }
-#hud .ring { position:absolute; left:50%; top:46%; width:7em; height:7em; transform:translate(-50%,-50%); display:none; }
+#hud .ring { position:absolute; left:50%; bottom:3.2em; width:4.2em; height:4.2em; transform:translateX(-50%); display:none; opacity:.7; }
 #hud .ring .o { position:absolute; inset:0; border:2px solid var(--ice); border-radius:50%; }
-#hud .ring .t { position:absolute; inset:2.2em; border:3px solid var(--steel); border-radius:50%; box-shadow:0 0 .6em rgba(134,172,217,.8); }
-#hud .ring .l { position:absolute; left:0; right:0; top:50%; transform:translateY(-50%); text-align:center; font-size:.8em; letter-spacing:.15em; }
-#hud .tapres { position:absolute; left:0; right:0; top:34%; text-align:center; font-size:1.3em; letter-spacing:.3em; opacity:0; text-shadow:0 0 .5em rgba(200,230,255,.9); }
+#hud .ring .t { position:absolute; inset:1.3em; border:3px solid var(--steel); border-radius:50%; box-shadow:0 0 .6em rgba(134,172,217,.8); }
+#hud .ring .l { position:absolute; left:-2em; right:-2em; top:50%; transform:translateY(-50%); text-align:center; font-size:.62em; letter-spacing:.1em; }
+#hud .keys.kb .key { font-size:1em; font-weight:700; }
+#hud .tapres { position:absolute; left:0; right:0; bottom:8.2em; text-align:center; font-size:1.3em; letter-spacing:.3em; opacity:0; text-shadow:0 0 .5em rgba(200,230,255,.9); }
 #hud .mk { position:absolute; left:0; top:0; transform:translate(-50%,-100%); text-align:center; font-size:.72em; letter-spacing:.12em; white-space:nowrap; display:none; text-shadow:0 1px 2px #000; }
 #hud .mk .d { width:.9em; height:.9em; margin:.2em auto 0; border:2px solid currentColor; transform:rotate(45deg); }
 #hud .mk.ar .d { border-width:0; width:0; height:0; border-left:.55em solid transparent; border-right:.55em solid transparent; border-bottom:1em solid currentColor; transform:rotate(var(--r,0deg)); }

@@ -211,8 +211,21 @@ export function buildRidgeback(): RidgebackRig {
       petals.push(g);
     }
   }
-  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 1.3, 9, 14, 1, true), shaftMat);
-  shaft.position.set(0, 4.8, 0); shaft.name = 'core-shaft'; shaft.renderOrder = 2;
+  // fixer 2: the glow pouring out of the open core is a short additive column that fades out upward (vertex alpha),
+  // not a 9 m evenly lit cone (it read as a lampshade); the core glint and bloom carry the brightness
+  const shaftGeo = new THREE.CylinderGeometry(2.0, 1.1, 6, 14, 8, true);
+  {
+    const pa = shaftGeo.attributes.position, col = new Float32Array(pa.count * 4);
+    for (let i = 0; i < pa.count; i++) {
+      const v = (pa.getY(i) + 3) / 6; // 0 at the core, 1 at the top
+      const a = Math.pow(1 - v, 2.2);
+      col[i * 4] = 1; col[i * 4 + 1] = 1; col[i * 4 + 2] = 1; col[i * 4 + 3] = a;
+    }
+    shaftGeo.setAttribute('color', new THREE.BufferAttribute(col, 4));
+  }
+  shaftMat.vertexColors = true;
+  const shaft = new THREE.Mesh(shaftGeo, shaftMat);
+  shaft.position.set(0, 3.3, 0); shaft.name = 'core-shaft'; shaft.renderOrder = 2;
   core.add(shaft);
   const light = new THREE.PointLight(0xff7a26, 0, 34, 1.6);
   light.position.set(0, 2.5, 0);

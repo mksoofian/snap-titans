@@ -95,7 +95,8 @@ export function createLevel(ctx: PlayCtx): LevelLike {
   group.add(search.group);
   // pale work lamps at the ring corners (real spot lights, no shadows)
   for (const [x, y, z, ax, az] of props.workLights) {
-    const s = new THREE.SpotLight(0xdde6f2, 320, 120, 0.7, 0.7, 1.5);
+    // fixer 2: 40 % dimmer with a softer, wider falloff (the pools clipped to white with bloom, brighter than the Ember)
+    const s = new THREE.SpotLight(0xdde6f2, 190, 140, 0.8, 0.95, 1.2);
     s.position.set(x, y + baseHeight(x, z), z);
     s.target.position.set(ax, 0, az);
     group.add(s, s.target);

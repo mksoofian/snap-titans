@@ -388,6 +388,7 @@ export function createFxCam(ctx: PlayCtx): FxCamLike {
     v3.set(e.at.x + 2, e.at.y, e.at.z); tracer(v3, e.to, STEEL, 1, 260, 0.4);
     snd('pl.cannon', e.at, { gain: 0.8 });
   });
+  fx.post.speedLineStyle?.(0.25, 0.5); // fixer 2: outer 25 % of the screen at half opacity (the Ridgeback and HUD stay clear)
   E.on('chimera.charge', (e) => { snd('pl.charge', e.at); fx.post.speedLines(0.6, null, STEEL); chargeTick = 0; });
   E.on('chimera.pin', (e) => {
     fx.sparks(e.at, UP, { count: 40, speed: 24, spread: 1.6, size: 0.22, color: WHITE, color2: STEEL });

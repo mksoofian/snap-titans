@@ -119,6 +119,7 @@ export function createEmber(ctx: PlayCtx): EmberLike {
     const prev = state;
     state = s; st = 0;
     if (s === 'tell' || s === 'slam') { tellHits = 0; cancelled = false; }
+    if (s === 'burrow' && core > 0) shutCore(); // fixer 29 Nov: no 'CORE OPEN' while it is underground
     ctx.events.emit('ember.state', { state: s, prev, at: pos });
   };
   const openCore = (sec: number): void => {
@@ -140,6 +141,9 @@ export function createEmber(ctx: PlayCtx): EmberLike {
   };
   /** R2: radius from the site centre the body centre keeps while the call drive and the build run */
   const guardR = (): number => ctx.planInfo.site.radius + RIDGEBACK.siteGap + RIDGEBACK.bodyReach;
+  /** fixer 29 Nov: in the build the ember comes up BROADSIDE to the site, so only its half width (6 m + 2) faces the
+   *  site: the breach ring is site radius + gap + 8 m (about 61 m, well inside the 70.8 m damage range) */
+  const buildR = (): number => ctx.planInfo.site.radius + RIDGEBACK.siteGap + 8;
   const guardOn = (): boolean => mode === 'build' || ctx.game?.phase === 'call';
   const siteCentre = (out: THREE.Vector3): THREE.Vector3 => {
     if (mode === 'build') return out.copy(site);
@@ -275,7 +279,9 @@ export function createEmber(ctx: PlayCtx): EmberLike {
 
   function insideGuard(): boolean {
     siteCentre(siteC);
-    return Math.hypot(pos.x - siteC.x, pos.z - siteC.z) < guardR();
+    // build mode: the broadside ring, with 0.5 m of slack so a breach exactly on the ring is not read as inside
+    const R = mode === 'build' ? buildR() - 0.5 : guardR();
+    return Math.hypot(pos.x - siteC.x, pos.z - siteC.z) < R;
   }
   /** R2 during the call drive and the build: never up inside the site circle + gap */
   function siteGuard(): void {
@@ -425,7 +431,7 @@ export function createEmber(ctx: PlayCtx): EmberLike {
     // a point on the guard ring on the side of the deck the ember is on, body broadside to the site
     const dx = pos.x - site.x, dz = pos.z - site.z, d = Math.hypot(dx, dz);
     const ux = d > 1 ? dx / d : 0.6, uz = d > 1 ? dz / d : 0.8;
-    const R = guardR();
+    const R = buildR();
     target.set(site.x + ux * R, 0, site.z + uz * R);
     ctx.level.clampToArena(target);
   }
@@ -445,9 +451,13 @@ export function createEmber(ctx: PlayCtx): EmberLike {
         const left = Math.max(0.25, tellAt - bt);
         const d = Math.hypot(target.x - pos.x, target.z - pos.z);
         const sp = Math.min(60, Math.max(RIDGEBACK.burrowSpeed * 1.5, d / left));
-        const arrived = burrowMove(target, sp * dt);
+        // fixer 29 Nov (R1 c): underground and unseen, so the build approach ignores hard ground (burrowMove waited at
+        // the trench edge forever in cold runs) and, if it is still not there at tellAt, it is snapped to the ring:
+        // the pressure move never depends on arrival
+        const arrived = buildStep === 0 ? moveToward(target, sp * dt) : true;
         forcedUp = false;
-        if (buildStep === 0 && bt >= tellAt && (arrived || d < 1)) {
+        if (buildStep === 0 && bt >= tellAt && !arrived) { pos.x = target.x; pos.z = target.z; }
+        if (buildStep === 0 && bt >= tellAt) {
           buildStep = 1;
           pos.x = target.x; pos.z = target.z;
           // broadside: the site on its side, so the slam rolls toward it

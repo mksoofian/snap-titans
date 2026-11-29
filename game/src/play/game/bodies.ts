@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import { UNIT_ORDER, type MachineId, type PlayCtx } from '../types';
 
-export interface Body { id: MachineId; cx: number; cz: number; hl: number; r: number; reach: number }
+export interface Body { id: MachineId; cx: number; cz: number; hl: number; r: number; reach: number; hw: number; hlen: number }
 
 /** fit a capsule (centre offset cx, cz in the vehicle frame, half segment hl along z, radius r) to each vehicle */
 export function fitBodies(ctx: PlayCtx): Record<MachineId, Body> {
@@ -28,7 +28,7 @@ export function fitBodies(ctx: PlayCtx): Record<MachineId, Body> {
     if (!isFinite(x0)) { x0 = -3; x1 = 3; z0 = -5; z1 = 5; }
     const hw = (x1 - x0) / 2, hlen = (z1 - z0) / 2;
     const r = Math.min(hw, hlen) * 0.92 + 0.3;
-    out[id] = { id, cx: (x0 + x1) / 2, cz: (z0 + z1) / 2, hl: Math.max(0, hlen - Math.min(hw, hlen)), r, reach: Math.hypot(hw, hlen) };
+    out[id] = { id, cx: (x0 + x1) / 2, cz: (z0 + z1) / 2, hl: Math.max(0, hlen - Math.min(hw, hlen)), r, reach: Math.hypot(hw, hlen), hw, hlen };
   }
   return out;
 }
@@ -63,4 +63,28 @@ export function bodySeg(b: Body, x: number, z: number, yaw: number, a: THREE.Vec
   const ox = x + b.cx * c + b.cz * s, oz = z - b.cx * s + b.cz * c;
   a.set(ox - s * b.hl, 0, oz - c * b.hl);
   f.set(ox + s * b.hl, 0, oz + c * b.hl);
+}
+
+/** fixer 2 (R2, call drive): overlap depth of two vehicle FOOTPRINTS (oriented rectangles from the module home boxes,
+ *  grown by `pad`) in the XZ plane; <= 0 means apart. The capsules above sit inside the footprint, so their corners
+ *  could cross (Behemoth into Ladon 1.09 m); this exact test is the hard guard. No allocations. */
+export function rectDepth(a: Body, ax: number, az: number, ayaw: number, b: Body, bx: number, bz: number, byaw: number, pad: number): number {
+  const sa = Math.sin(ayaw), ca = Math.cos(ayaw), sb = Math.sin(byaw), cb = Math.cos(byaw);
+  // centres (vehicle frame: +z forward = (sin yaw, cos yaw), +x = (cos yaw, -sin yaw))
+  const pax = ax + a.cx * ca + a.cz * sa, paz = az - a.cx * sa + a.cz * ca;
+  const pbx = bx + b.cx * cb + b.cz * sb, pbz = bz - b.cx * sb + b.cz * cb;
+  const dx = pbx - pax, dz = pbz - paz;
+  const ahw = a.hw + pad, ahl = a.hlen + pad, bhw = b.hw + pad, bhl = b.hlen + pad;
+  let best = Infinity;
+  // four axes: a.x, a.z, b.x, b.z
+  for (let i = 0; i < 4; i++) {
+    let nx: number, nz: number;
+    if (i === 0) { nx = ca; nz = -sa; } else if (i === 1) { nx = sa; nz = ca; } else if (i === 2) { nx = cb; nz = -sb; } else { nx = sb; nz = cb; }
+    const ra = ahw * Math.abs(ca * nx - sa * nz) + ahl * Math.abs(sa * nx + ca * nz);
+    const rb = bhw * Math.abs(cb * nx - sb * nz) + bhl * Math.abs(sb * nx + cb * nz);
+    const o = ra + rb - Math.abs(dx * nx + dz * nz);
+    if (o < best) best = o;
+    if (o <= 0) return o;
+  }
+  return best;
 }

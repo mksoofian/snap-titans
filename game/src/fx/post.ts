@@ -76,7 +76,7 @@ uniform float uTime;
 uniform float uRadial; uniform vec2 uRadialC;
 uniform float uChroma;
 uniform vec3 uTint; uniform float uTintK;
-uniform float uSpeed; uniform vec2 uSpeedC; uniform vec3 uSpeedCol;
+uniform float uSpeed; uniform vec2 uSpeedC; uniform vec3 uSpeedCol; uniform float uSpeedEdge; uniform float uSpeedMax;
 uniform vec3 uFlashCol; uniform float uFlash;
 uniform float uVignette;
 uniform float uLetterbox;
@@ -128,7 +128,9 @@ void main() {
     float r0 = 0.32 + 0.38 * h11(id * 3.7 + slot);
     float wdt = 0.18 + 0.3 * h11(id + 5.0);
     float line = (1.0 - smoothstep(wdt * 0.3, wdt, abs(fract(x) - 0.5))) * on * smoothstep(r0, r0 + 0.25, r);
-    col = mix(col, uSpeedCol, clamp(line * uSpeed, 0.0, 1.0) * 0.85);
+    // optional edge mask (play level: the outer band only, so the centre, the target and the HUD stay clear)
+    if (uSpeedEdge > 0.0) { float e = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y)); line *= 1.0 - smoothstep(uSpeedEdge * 0.55, uSpeedEdge, e); }
+    col = mix(col, uSpeedCol, clamp(line * uSpeed, 0.0, 1.0) * uSpeedMax);
   }
   col = mix(col, uFlashCol, clamp(uFlash, 0.0, 1.0));
   col = max(col, 0.0);
@@ -216,7 +218,7 @@ class FinalPass extends Pass {
         tDiffuse: { value: null }, uRes: { value: new THREE.Vector2(1, 1) }, uTime: { value: 0 },
         uRadial: { value: 0 }, uRadialC: { value: new THREE.Vector2(0.5, 0.5) }, uChroma: { value: 0 },
         uTint: { value: new THREE.Color(1, 1, 1) }, uTintK: { value: 0 },
-        uSpeed: { value: 0 }, uSpeedC: { value: new THREE.Vector2(0.5, 0.5) }, uSpeedCol: { value: new THREE.Color(1, 1, 1) },
+        uSpeed: { value: 0 }, uSpeedC: { value: new THREE.Vector2(0.5, 0.5) }, uSpeedCol: { value: new THREE.Color(1, 1, 1) }, uSpeedEdge: { value: 0 }, uSpeedMax: { value: 0.85 },
         uFlashCol: { value: new THREE.Color(1, 1, 1) }, uFlash: { value: 0 }, uVignette: { value: 0.35 }, uLetterbox: { value: 0 },
         uSat: { value: 1 }, toneMappingExposure: { value: 1 },
       },
@@ -301,6 +303,9 @@ export class Post {
   /** Colour tint of the assembly mood, k 0..1. */
   tint(color: number, k: number, instant = false): void { this.tintTarget.set(color); this.tintL.target = k; if (instant) { this.tintL.v = k; (this.U.uTint.value as THREE.Color).copy(this.tintTarget); } }
   /** Anime speed lines 0..1 rushing toward a world point (or the screen centre). */
+  /** additive (play level): confine speed lines to an outer band of the screen (`edge` = band width in uv, 0 = off) at
+   *  `max` opacity (default 0.85) */
+  speedLineStyle(edge: number, max = 0.85): void { this.U.uSpeedEdge.value = edge; this.U.uSpeedMax.value = max; }
   speedLines(k: number, at?: THREE.Vector3 | null, color = 0xffffff): void { this.speedL.target = k; this.speedAt = at ? (this.speedAt ?? new THREE.Vector3()).copy(at) : null; (this.U.uSpeedCol.value as THREE.Color).set(color); }
   vignette(k: number): void { this.vignetteL.target = k; }
   /** Ink outline on/off (strength 0..1) and colour. */
