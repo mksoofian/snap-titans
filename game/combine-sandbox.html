@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Snap Titans: combine sandbox</title>
+  <link rel="icon" href="data:," />
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #e9ebee; font: 12px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; color: #23262b; }
+    #stage { position: absolute; left: 0; top: 0; bottom: 0; right: 0; overflow: hidden; }
+    #stage.withref { right: 30%; }
+    canvas { display: block; }
+    #labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+    .lbl { position: absolute; left: 0; top: 0; white-space: nowrap; font-size: 10px; line-height: 1; padding: 2px 4px; border-radius: 3px;
+      background: rgba(255,255,255,0.86); border-left: 3px solid #888; color: #1d2024; box-shadow: 0 0 0 1px rgba(0,0,0,0.08); }
+    .vlbl { position: absolute; left: 0; top: 0; white-space: nowrap; font-size: 11px; font-weight: 600; letter-spacing: 0.02em; padding: 3px 6px; border-radius: 3px;
+      background: rgba(255,255,255,0.92); border-bottom: 3px solid #888; color: #1d2024; }
+    .vlbl small { font-weight: 400; color: #555; }
+    .slbl { position: absolute; left: 0; top: 0; white-space: nowrap; font-size: 10px; color: #3b4048; }
+    #panel { position: absolute; left: 10px; top: 10px; width: 292px; padding: 9px 10px 8px; background: rgba(255,255,255,0.93); border-radius: 6px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.12), 0 0 0 1px rgba(0,0,0,0.06); }
+    #panel h1 { margin: 0 0 6px; font-size: 12px; letter-spacing: 0.04em; }
+    #panel h1 span { font-weight: 400; color: #6b7079; letter-spacing: 0; }
+    #panel .row { display: flex; align-items: center; gap: 3px; margin: 3px 0; flex-wrap: wrap; }
+    #panel .row > b { width: 46px; font-weight: 600; color: #6b7079; font-size: 11px; }
+    #panel button { font: inherit; font-size: 11px; padding: 2px 7px; border: 1px solid #c9cdd3; background: #f6f7f8; border-radius: 4px; color: #2a2e34; cursor: pointer; }
+    #panel button.on { background: #2a2e34; color: #fff; border-color: #2a2e34; }
+    #panel button:disabled { opacity: 0.4; cursor: default; }
+    /* combo picker: one row per spec combo; unmapped rows greyed with "not mapped yet" */
+    #panel .combos { display: flex; flex-direction: column; gap: 1px; margin: 2px 0 6px; }
+    #panel .combos .ch { font-weight: 600; color: #6b7079; font-size: 11px; margin-bottom: 1px; }
+    #panel button.cb { display: flex; align-items: center; gap: 6px; text-align: left; padding: 1px 6px; line-height: 1.35; }
+    #panel button.cb .nm { font-weight: 600; width: 84px; white-space: nowrap; } #panel button.cb .nm small { font-weight: 400; font-size: 9px; color: #6b7079; } #panel button.cb .h { width: 30px; text-align: right; color: #6b7079; }
+    #panel button.cb .ms { display: flex; gap: 2px; align-items: center; width: 40px; } #panel button.cb .ms b { width: 6px; height: 6px; border-radius: 2px; display: inline-block; }
+    #panel button.cb .st { flex: 1; text-align: right; font-size: 10px; color: #1f8a4c; }
+    #panel button.cb.un .st { color: #7c818a; font-style: italic; }
+    #panel button.cb.un { cursor: default; opacity: 0.55; background: #eceef0; }
+    #panel button.cb.on { background: #2a2e34; color: #fff; } #panel button.cb.on .h, #panel button.cb.on .st { color: #cfd3d8; }
+    #panel hr { border: 0; border-top: 1px solid #e3e5e8; margin: 6px 0; }
+    #panel .big { font-size: 12px; }
+    #panel .big b { font-size: 13px; }
+    #panel table { width: 100%; border-collapse: collapse; font-size: 11px; font-variant-numeric: tabular-nums; }
+    #panel td, #panel th { padding: 1px 2px; text-align: right; white-space: nowrap; }
+    #panel th { font-weight: 600; color: #6b7079; }
+    #panel td:first-child, #panel th:first-child { text-align: left; }
+    #panel tr[data-m] { cursor: pointer; }
+    #panel tr[data-m]:hover td { background: #f0f2f4; }
+    #panel tr.foc td { background: #e6e9ee; font-weight: 600; }
+    #panel .sw { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; vertical-align: 0; }
+    .ck { display: grid; grid-template-columns: 14px 1fr; column-gap: 4px; margin: 2px 0; font-size: 11px; }
+    .ck i { font-style: normal; font-weight: 700; }
+    .ck.ok i { color: #1f8a4c; } .ck.bad i { color: #c62f2f; } .ck.pend i { color: #b7790f; }
+    .ck .v { font-variant-numeric: tabular-nums; }
+    .ck .n { grid-column: 2; color: #6b7079; font-size: 10px; }
+    /* combine view (piece 2): caption, scrub bar with beat markers, the five consent keys */
+    #cb-cap { min-height: 42px; margin: 3px 0 2px; font-size: 11px; color: #3b4048; }
+    #cb-t { color: #6b7079; font-variant-numeric: tabular-nums; }
+    .scrub { position: relative; margin: 4px 0 2px; padding-bottom: 24px; }
+    .scrub input { width: 100%; margin: 0; }
+    .scrub .ticks { position: absolute; left: 7px; right: 7px; top: 18px; height: 22px; }
+    .scrub .ticks i { position: absolute; top: 0; width: 1px; height: 6px; background: #8a8f97; }
+    .scrub .ticks span { position: absolute; top: 6px; transform: translateX(-50%); font-size: 8.5px; letter-spacing: 0.03em; color: #6b7079; }
+    .scrub .ticks span.lo { top: 14px; }
+    .keys { display: flex; gap: 8px; margin: 2px 0 4px; }
+    .key { display: inline-flex; flex-direction: column; align-items: center; width: 30px; font-size: 9px; color: #8a8f97; }
+    .key b { display: block; width: 16px; height: 5px; border-radius: 3px; margin: 6px 0 5px; transform-origin: 30% 50%; opacity: 0.55; }
+    .key em { font-style: normal; }
+    .key.on b { opacity: 1; } .key.on em { color: #1f8a4c; font-weight: 600; }
+    .cks .ck { margin: 1px 0; }
+    .peaks { font-size: 10px; color: #6b7079; margin: 1px 0 3px; font-variant-numeric: tabular-nums; }
+    #panel button.cktoggle { display: block; width: 100%; text-align: left; margin: 3px 0 2px; font-weight: 600; }
+    #panel button.cktoggle.ok { color: #1f8a4c; } #panel button.cktoggle.bad { color: #c62f2f; }
+    #panel button.cktoggle .car { float: right; color: #8a8f97; font-weight: 400; }
+    /* panel=0: no panel and no labels (clean captures) */
+    body.nopanel #panel, body.nopanel #labels { display: none; }
+    #hover { min-height: 30px; font-size: 11px; color: #3b4048; }
+    #hover .m { font-weight: 700; }
+    #ft { font-size: 10px; color: #8a8f97; margin-top: 4px; }
+    #ref { position: absolute; top: 0; right: 0; bottom: 0; width: 30%; background: #f4f4f2; border-left: 1px solid #d5d7db; display: none; flex-direction: column; }
+    #ref.show { display: flex; }
+    #ref .cap { padding: 8px 10px; font-weight: 600; font-size: 12px; border-bottom: 1px solid #e0e2e5; background: #fff; }
+    #ref img { flex: 1; min-height: 0; width: 100%; object-fit: contain; }
+  </style>
+</head>
+<body>
+  <div id="stage"><div id="labels"></div></div>
+  <div id="panel"></div>
+  <div id="ref"><div class="cap">Approved TITAN concept (old slots)</div><img alt="Approved TITAN concept" src="/sandbox/titan-v4.png" /></div>
+  <script type="module" src="/src/sandbox/main.ts"></script>
+</body>
+</html>

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Snap Titans: audio test</title>
+  <link rel="icon" href="data:," />
+  <style>
+    :root { --bg: #241a33; --panel: #33264a; --ink: #f1e3cf; --dim: #b9a8c9; --gold: #d9a441; --hot: #ffd97a; }
+    html, body { margin: 0; background: linear-gradient(#3b2a55, var(--bg) 60%); color: var(--ink); font: 14px/1.4 ui-sans-serif, system-ui, sans-serif; min-height: 100%; }
+    main { max-width: 980px; margin: 0 auto; padding: 18px 16px 40px; }
+    h1 { font-size: 20px; margin: 0 0 4px; letter-spacing: 0.04em; } h1 b { color: var(--gold); }
+    p { color: var(--dim); margin: 0 0 14px; }
+    section { background: var(--panel); border-radius: 10px; padding: 12px; margin-bottom: 12px; }
+    h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.12em; color: var(--gold); margin: 0 0 8px; }
+    #big { display: flex; gap: 10px; flex-wrap: wrap; }
+    #big button { font-size: 16px; padding: 12px 18px; background: var(--gold); color: #241a33; font-weight: 700; }
+    #cues { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 6px; }
+    button { border: 0; border-radius: 6px; padding: 8px 6px; background: #4a3a66; color: var(--ink); cursor: pointer; font: inherit; }
+    button:hover { background: #5c4a7c; } button:active { transform: translateY(1px); }
+    button.blast { background: #5a3346; } button.ui { background: #2f4458; } button.giant { background: #4d4030; } button.dock { background: #6b5320; }
+    #sliders label { display: grid; grid-template-columns: 22px 56px 1fr 44px; align-items: center; gap: 6px; margin: 3px 0; }
+    .k { color: var(--dim); } output { text-align: right; font-variant-numeric: tabular-nums; } .pad { display: block; }
+    .row { display: flex; gap: 16px; flex-wrap: wrap; align-items: center; } .row label { display: flex; gap: 6px; align-items: center; color: var(--dim); }
+    input[type=range] { width: 100%; accent-color: var(--gold); }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Snap Titans · <b>audio test</b></h1>
+  <p>Every sound is synthesised live with the Web Audio API. Click anything to start the audio.</p>
+  <section>
+    <h2>Sequence</h2>
+    <div id="big"><button id="assembly">Play the assembly</button><button id="chord">Five dock notes</button><button id="tour">Play every cue</button></div>
+  </section>
+  <section>
+    <h2>Cues</h2>
+    <div id="cues"></div>
+  </section>
+  <section>
+    <h2>Options for the cue buttons (tick dur, size or step to send them)</h2>
+    <div id="sliders"></div>
+  </section>
+  <section>
+    <h2>Beds</h2>
+    <div class="row">
+      <label>harbour <input type="range" id="b-harbour" min="0" max="1" step="0.05" value="1"></label>
+      <label>engine <input type="range" id="b-engine" min="0" max="1" step="0.05" value="0"></label>
+      <label>speed <input type="range" id="b-speed" min="0" max="1" step="0.05" value="0"></label>
+      <label><input type="checkbox" id="mute"> mute</label>
+    </div>
+  </section>
+</main>
+<script type="module" src="/src/dev/audiotest.ts"></script>
+</body>
+</html>

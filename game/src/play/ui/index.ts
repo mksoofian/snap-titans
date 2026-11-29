@@ -1,0 +1,246 @@
+/**
+ * The level-1 HUD (game + ui owner): DOM and CSS over the canvas, read from ctx.game.state and the game's INFO each
+ * tick. Squad list with number keys, HP bars, K cooldowns and the active machine; objective line and a one-line hint;
+ * the Ridgeback's name, heat bar, state and core countdown; LINK meter and four trench pips; key prompts for the active
+ * machine (and the build's J covering fire and K shell guard with its cooldown, R3 g); world markers (where it will
+ * surface, trench markers, the deck, off-screen arrows); tap rings; the strike prompt; damage vignette; name cards
+ * (CHIMERA, FIRST KILL, The line broke); the start screen and pause. Writes to the DOM only when a value changes.
+ */
+import * as THREE from 'three';
+import { UNIT_ORDER, type HudLike, type MachineId, type PlayCtx } from '../types';
+import { INFO } from '../game/info';
+import { KEY_NAMES, RULES } from '../game/rules';
+import { HUD_CSS } from './style';
+
+const NAMES: Record<MachineId, string> = { KITSUNE: 'Kitsune', BEHEMOTH: 'Behemoth', LADON: 'Ladon', PHOENIX: 'Phoenix', ASPIDOCHELONE: 'Aspidochelone' };
+const STATE_TXT: Record<string, string> = { burrow: 'burrowing', tell: 'surfacing', breach: 'breach', surface: 'surfaced', slam: 'ridge slam', dive: 'diving', dead: 'dead' };
+
+export function createHud(ctx: PlayCtx): HudLike {
+  if (!document.getElementById('hud-css')) {
+    const s = document.createElement('style'); s.id = 'hud-css'; s.textContent = HUD_CSS; document.head.appendChild(s);
+  }
+  const root = (document.getElementById('hud') ?? document.body.appendChild(document.createElement('div'))) as HTMLElement;
+  root.id = 'hud';
+  const rows = UNIT_ORDER.map((id, i) => `<div class="row" data-id="${id}"><span class="k">${i + 1}</span><span class="n">${NAMES[id]}</span><span class="bar"><i></i></span><span class="cd"></span></div>`).join('');
+  root.innerHTML = `
+  <div class="vig"></div>
+  <div class="mks"></div>
+  <div class="squad panel"><h3>Squad</h3>${rows}</div>
+  <div class="top"><div class="obj"></div><div class="hint"></div></div>
+  <div class="emb panel"><div class="nm"><span>Ridgeback</span><b class="es"></b></div><div class="bar heat"><i></i></div>
+    <div class="core"><span>Core</span><span class="cv mono"></span></div><div class="tell"></div></div>
+  <div class="link panel"><div class="lt"><span>LINK</span><b class="lv mono"></b></div><div class="bar"><i></i><s></s></div>
+    <div class="pips"><b>TRENCH</b><span></span><span></span><span></span><span></span></div></div>
+  <div class="bld panel"><h3>CHIMERA forming</h3><div class="lt"><span>Integrity</span><b class="iv mono"></b></div><div class="bar integ"><i></i><s></s></div>
+    <div class="lt"><span>Build</span><b class="bv mono"></b></div><div class="bar prog"><i></i></div></div>
+  <div class="prompt"></div>
+  <div class="call"><kbd>ENTER</kbd>CALL CHIMERA</div>
+  <div class="keys"></div>
+  <div class="ring"><div class="o"></div><div class="t"></div><div class="l">SPACE</div></div>
+  <div class="tapres"></div>
+  <div class="strike">ENTER &middot; BREAKER STRIKE</div>
+  <div class="msg"></div>
+  <div class="name"><h1>CHIMERA</h1><div class="rule"></div><p>five machines, one beast</p></div>
+  <div class="card"></div>
+  <div class="start"><div class="sheet"><h1>SNAP TITANS</h1><h2>Rubble Slope &middot; Saltmere old quarter</h2>
+    <div class="brief"><p>A Ridgeback is burrowing under the rail yard. Our guns can hurt it, but not crack its core.</p>
+    <p>Fight it to fill the LINK meter while Behemoth digs a trench round the concrete deck.</p>
+    <p>Then call CHIMERA on the deck, bite the core open and land the breaker strike.</p></div>
+    <div class="ctl">${controls()}</div><div class="go">Press Enter to deploy</div></div></div>
+  <div class="pause"><div class="sheet"><h1>PAUSED</h1><h2>P or Esc to resume</h2><div class="ctl">${controls()}</div></div></div>`;
+  const q = <T extends HTMLElement = HTMLElement>(s: string): T => root.querySelector(s) as T;
+  const el = {
+    vig: q('.vig'), obj: q('.obj'), hint: q('.hint'), es: q('.es'), heat: q('.heat i'), core: q('.core'), cv: q('.cv'), tell: q('.tell'),
+    link: q('.link'), lv: q('.lv'), lbar: q('.link .bar i'), pips: Array.from(root.querySelectorAll('.pips span')) as HTMLElement[],
+    squad: q('.squad'), bld: q('.bld'), iv: q('.iv'), ibar: q('.integ i'), bv: q('.bv'), bbar: q('.prog i'),
+    prompt: q('.prompt'), call: q('.call'), keys: q('.keys'), ring: q('.ring'), ringO: q('.ring .o'), tapres: q('.tapres'),
+    strike: q('.strike'), msg: q('.msg'), name: q('.name'), card: q('.card'), start: q('.start'), pause: q('.pause'), mks: q('.mks'),
+    emb: q('.emb'),
+  };
+  const rowEls = UNIT_ORDER.map((id) => {
+    const r = root.querySelector(`.row[data-id="${id}"]`) as HTMLElement;
+    return { r, bar: r.querySelector('.bar i') as HTMLElement, cd: r.querySelector('.cd') as HTMLElement, n: r.querySelector('.n') as HTMLElement };
+  });
+  // key prompt slots (built once, text/classes changed only when they differ)
+  const keyEls: { box: HTMLElement; kbd: HTMLElement; txt: HTMLElement; fill: HTMLElement }[] = [];
+  for (let i = 0; i < 4; i++) {
+    const box = document.createElement('div'); box.className = 'key panel';
+    const kbd = document.createElement('kbd'); const txt = document.createElement('span'); const fill = document.createElement('div'); fill.className = 'fill';
+    box.append(kbd, txt, fill); el.keys.appendChild(box); keyEls.push({ box, kbd, txt, fill });
+  }
+  // world markers: a small pool
+  const MK = 8;
+  const marks: HTMLElement[] = [];
+  for (let i = 0; i < MK; i++) {
+    const m = document.createElement('div'); m.className = 'mk'; m.innerHTML = '<span></span><div class="d"></div>';
+    el.mks.appendChild(m); marks.push(m);
+  }
+  const cache = new Map<object, string>();
+  const txt = (e: HTMLElement, s: string): void => { if (cache.get(e) !== s) { cache.set(e, s); e.textContent = s; } };
+  const sty = (e: HTMLElement, k: string, v: string): void => { const st = e.style as unknown as Record<string, string>; if (st[k] !== v) st[k] = v; };
+  const cls = (e: HTMLElement, c: string, on: boolean): void => { if (e.classList.contains(c) !== on) e.classList.toggle(c, on); };
+  const show = (e: HTMLElement, on: boolean, disp = 'block'): void => sty(e, 'display', on ? disp : 'none');
+  const pct = (x: number): string => `${Math.round(Math.max(0, Math.min(1, x)) * 1000) / 10}%`;
+
+  let msgT = 0, nameT = 0, cardBad = false;
+  const v = new THREE.Vector3();
+  ctx.events.on('phase', (e) => { if (e.phase === 'chimera') nameT = RULES.nameCard; });
+
+  function marker(i: number, kind: string, label: string, x: number, y: number, z: number): number {
+    if (i >= MK) return i;
+    const m = marks[i];
+    v.set(x, y, z).project(ctx.camera);
+    const behind = v.z > 1;
+    let sx = v.x, sy = v.y;
+    if (behind) { sx = -sx; sy = -sy; }
+    const off = behind || Math.abs(sx) > 0.94 || Math.abs(sy) > 0.9;
+    if (off) {
+      const k = Math.max(Math.abs(sx) / 0.92, Math.abs(sy) / 0.86, 1e-3);
+      sx /= k; sy /= k;
+      if (behind && Math.abs(sx) < 0.92 && Math.abs(sy) < 0.86) sy = -0.86;
+    }
+    const W = root.clientWidth, H = root.clientHeight;
+    sty(m, 'display', 'block');
+    sty(m, 'transform', `translate(${((sx * 0.5 + 0.5) * W).toFixed(0)}px, ${((-sy * 0.5 + 0.5) * H).toFixed(0)}px) translate(-50%, -100%)`);
+    m.className = `mk ${kind}${off ? ' ar' : ''}`;
+    if (off) m.style.setProperty('--r', `${(Math.atan2(sx, sy) * 180 / Math.PI).toFixed(0)}deg`);
+    txt(m.firstChild as HTMLElement, label);
+    return i + 1;
+  }
+
+  function keySlot(i: number, key: string, label: string, cd: number, max: number, hot = false): void {
+    const k = keyEls[i];
+    show(k.box, true, 'flex');
+    txt(k.kbd, key); txt(k.txt, label);
+    cls(k.box, 'cd', cd > 0.05);
+    cls(k.box, 'hot', hot);
+    sty(k.fill, 'width', max > 0 && cd > 0 ? pct(1 - cd / max) : '0%');
+  }
+
+  return {
+    update(dt) {
+      const s = ctx.game.state, phase = s.phase, units = ctx.machines.units;
+      const playing = phase !== 'start';
+      show(el.start, phase === 'start', 'flex');
+      show(el.pause, s.paused && playing, 'flex');
+      const vehicles = phase === 'approach' || phase === 'fight' || phase === 'call';
+      // squad
+      show(el.squad, vehicles);
+      if (vehicles) UNIT_ORDER.forEach((id, i) => {
+        const u = units[id], r = rowEls[i];
+        cls(r.r, 'on', s.active === id);
+        cls(r.r, 'down', u.disabled);
+        cls(r.r, 'low', !u.disabled && u.hp < 35);
+        sty(r.bar, 'width', pct(u.hp / u.maxHp));
+        txt(r.n, u.disabled ? `${NAMES[id]} DOWN` : NAMES[id]);
+        const p = u.specialMax > 0 ? 1 - u.specialCd / u.specialMax : 1;
+        cls(r.cd, 'rd', u.specialCd <= 0);
+        r.cd.style.setProperty('--p', `${Math.round(p * 360)}deg`);
+      });
+      // objective
+      show(el.obj, playing); show(el.hint, playing);
+      txt(el.obj, INFO.objective); txt(el.hint, INFO.hint);
+      // ember panel
+      show(el.emb, playing && phase !== 'win');
+      const e = ctx.ember;
+      txt(el.es, STATE_TXT[e.state] ?? e.state);
+      sty(el.heat, 'width', pct(e.heat / 100));
+      const open = e.coreOpen > 0;
+      cls(el.core, 'open', open);
+      txt(el.cv, open ? `OPEN ${e.coreOpen.toFixed(1)} s` : e.state === 'dead' ? 'CRACKED' : 'SHUT');
+      txt(el.tell, e.state === 'tell' ? `SURFACING ${INFO.tellLeft.toFixed(1)} s` : e.state === 'slam' ? 'RIDGE SLAM INCOMING' : (open && phase === 'fight') ? 'needs CHIMERA' : '');
+      // LINK and trench
+      show(el.link, vehicles);
+      txt(el.lv, `${Math.floor(s.link * 100)}%`);
+      sty(el.lbar, 'width', pct(s.link));
+      for (let i = 0; i < 4; i++) cls(el.pips[i], 'd', ctx.level.trench[i]?.done ?? false);
+      // build panel (R3)
+      const building = phase === 'build';
+      const chim = phase === 'chimera' || phase === 'strike';
+      show(el.bld, building || chim);
+      if (building || chim) {
+        const integ = building ? INFO.buildIntegrity : ctx.chimera.integrity;
+        txt(el.iv, `${Math.ceil(integ)} / 300`);
+        sty(el.ibar, 'width', pct(integ / 300));
+        txt(el.bv, building ? `${Math.floor(s.combine.progress * 100)}%` : `Perfect ${s.combine.perfects}`);
+        sty(el.bbar, 'width', building ? pct(s.combine.progress) : '100%');
+        txt(el.bld.firstChild as HTMLElement, building ? 'CHIMERA forming' : 'CHIMERA');
+      }
+      // keys
+      let n = 0;
+      if (vehicles && phase !== 'call') {
+        const u = units[s.active];
+        keySlot(n++, 'J', KEY_NAMES[s.active].j, 0, 0, ctx.input.down('j'));
+        keySlot(n++, 'K', KEY_NAMES[s.active].k, u.specialCd, u.specialMax);
+        keySlot(n++, 'Space', s.active === 'PHOENIX' ? 'climb' : 'hop', 0, 0);
+        keySlot(n++, '1-5', 'switch', 0, 0);
+      } else if (building) {
+        keySlot(n++, 'Hold J', 'covering fire', 0, 0, INFO.covering);
+        keySlot(n++, 'K', INFO.guardT > 0 ? `shell guard ON ${INFO.guardT.toFixed(1)}` : INFO.guardCd > 0 ? `shell guard ${INFO.guardCd.toFixed(1)} s` : 'shell guard', INFO.guardT > 0 ? 0 : INFO.guardCd, INFO.guardMax, INFO.guardT > 0);
+        keySlot(n++, 'Space', 'lock tap', 0, 0);
+        keySlot(n++, 'Hold Enter', 'skip', 0, 0);
+      } else if (phase === 'chimera') {
+        keySlot(n++, 'J', 'cannons', 0, 0, ctx.input.down('j'));
+        keySlot(n++, 'K', 'charge / bite', ctx.chimera.chargeCd, 6);
+        keySlot(n++, 'Space', 'brace', 0, 0, ctx.chimera.bracing);
+        keySlot(n++, 'Enter', 'strike', 0, 0, s.prompt === 'ENTER: BREAKER STRIKE');
+      }
+      for (let i = n; i < keyEls.length; i++) show(keyEls[i].box, false);
+      // prompt line (the old one-liner, kept for the bot and tests), call and strike banners
+      const callReady = s.prompt === 'Enter: call CHIMERA';
+      show(el.call, callReady);
+      show(el.strike, s.prompt === 'ENTER: BREAKER STRIKE');
+      txt(el.prompt, phase === 'call' ? 'CHIMERA: machines to start poses, keys turning' : '');
+      // tap ring (R3 d): closes onto the lock
+      const nt = ctx.combine.nextTap;
+      const ringOn = building && nt > 0 && nt < 1.0;
+      show(el.ring, ringOn);
+      if (ringOn) sty(el.ringO, 'transform', `scale(${(0.37 + nt * 1.6).toFixed(3)})`);
+      const ta = INFO.tapAge;
+      sty(el.tapres, 'opacity', building && ta < 0.7 ? (1 - ta / 0.7).toFixed(2) : '0');
+      txt(el.tapres, INFO.tapResult > 0 ? 'PERFECT LOCK  x2 FIRE' : 'LOCK');
+      // markers
+      let m = 0;
+      if (phase === 'fight' || phase === 'approach') {
+        const kit = units.KITSUNE;
+        if ((e.state === 'burrow' || e.state === 'tell') && !kit.disabled && kit.inVehicle) m = marker(m, 'surf', e.state === 'tell' ? 'SURFACING' : 'WILL SURFACE', e.target.x, ctx.level.groundY(e.target.x, e.target.z) + 1, e.target.z);
+        if (e.exposed) m = marker(m, 'emb', 'RIDGEBACK', e.pos.x, e.root.position.y + 17, e.pos.z);
+        if (ctx.level.trenchDone < 4) for (const t of ctx.level.trench) if (!t.done) m = marker(m, 'dig', `DIG ${t.side} ${Math.floor(t.progress * 100)}%`, t.pos.x, t.pos.y + 3, t.pos.z);
+        if (callReady || phase === 'approach') m = marker(m, 'deck', 'DECK', 0, 2, 0);
+      } else if (building && e.state !== 'dead') {
+        if (e.exposed || e.state === 'tell') m = marker(m, 'emb', e.state === 'tell' ? 'ATTACK' : 'RIDGEBACK', e.exposed ? e.pos.x : e.target.x, (e.exposed ? e.root.position.y + 17 : 2), e.exposed ? e.pos.z : e.target.z);
+      } else if (phase === 'chimera') {
+        if (e.exposed) m = marker(m, 'emb', e.coreOpen > 0 ? 'CORE OPEN' : 'RIDGEBACK', e.pos.x, e.root.position.y + 17, e.pos.z);
+        else if (e.state === 'tell' || e.state === 'burrow') m = marker(m, 'surf', 'BELOW', e.target.x, 1, e.target.z);
+      }
+      for (let i = m; i < MK; i++) sty(marks[i], 'display', 'none');
+      // damage vignette
+      const h = INFO.hurtAge < 0.8 ? (1 - INFO.hurtAge / 0.8) * Math.min(1, 0.35 + INFO.hurtAmount / 30) : 0;
+      const lowHp = vehicles && units[s.active].hp < 30 && !units[s.active].disabled ? 0.25 : 0;
+      sty(el.vig, 'opacity', Math.max(h, lowHp).toFixed(2));
+      // message and name card
+      msgT -= dt;
+      if (msgT <= 0) txt(el.msg, '');
+      nameT = Math.max(0, nameT - dt);
+      const na = nameT > 0 ? Math.min(1, (RULES.nameCard - nameT) / 0.25, nameT / 0.5) : 0;
+      sty(el.name, 'opacity', na.toFixed(2));
+      cls(el.card, 'bad', cardBad);
+    },
+    message(text, seconds = 2) { txt(el.msg, text); msgT = seconds; },
+    card(title, lines = []) {
+      if (!title) { el.card.style.display = 'none'; el.card.textContent = ''; return; }
+      cardBad = title === 'The line broke';
+      el.card.style.display = 'block';
+      el.card.innerHTML = '';
+      const h = document.createElement('h1'); h.textContent = title; el.card.appendChild(h);
+      for (const l of lines) { const p = document.createElement('p'); p.textContent = l; el.card.appendChild(p); }
+    },
+    reset() { txt(el.msg, ''); msgT = 0; nameT = 0; el.card.style.display = 'none'; },
+  };
+}
+
+function controls(): string {
+  const c: [string, string][] = [['W A S D', 'drive / walk'], ['J', 'fire (hold)'], ['K', 'special'], ['Space', 'hop, tap, brace'],
+    ['1 - 5', 'switch machine'], ['Enter', 'call / strike'], ['C', 'camera'], ['M', 'mute'], ['P / Esc', 'pause'], ['R', 'restart']];
+  return c.map(([k, t]) => `<kbd>${k}</kbd><span>${t}</span>`).join('');
+}

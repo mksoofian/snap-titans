@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Snap Titans: fx test</title>
+  <link rel="icon" href="data:," />
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #2a1d3a; }
+    canvas { display: block; }
+    #ui { position: fixed; left: 8px; bottom: 8px; right: 8px; display: flex; flex-wrap: wrap; gap: 4px; }
+    #ui button { font: 11px ui-monospace, Menlo, monospace; padding: 3px 7px; border: 1px solid #ffd97a; background: #2a1d3acc; color: #ffe9b8; border-radius: 3px; cursor: pointer; }
+    #ui button:hover { background: #4a3466; }
+    #hud { position: fixed; left: 10px; top: 8px; font: 12px/1.4 ui-monospace, Menlo, monospace; color: #ffe9b8; pointer-events: none; white-space: pre; text-shadow: 0 1px 2px #000; }
+  </style>
+</head>
+<body>
+  <div id="hud"></div>
+  <div id="ui"></div>
+  <script type="module" src="/src/dev/fxtest.ts"></script>
+</body>
+</html>

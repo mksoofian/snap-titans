@@ -1,0 +1,777 @@
+/**
+ * The Ridgeback (ember owner): art/concept/mythic/embers-spec.json (id ridgeback) and the doc's cycle
+ *   BURROW -> TELL -> BREACH -> SURFACE (feeds, ridge slams) -> DIVE, with heat, core, pin, stagger and death.
+ * Body: ./model.ts (code-built slag shingles, saw ridge, wedge head, spade legs, fused steel; or ridgeback.glb split
+ * into the same rig) with code-built emissive slits, crack glow and the core on top.
+ * Ground: a travelling mound and a glowing crack line while burrowed, a bulge with radial cracks in the tell, rubble at
+ * the breach and the dive, slag chunks that fall and settle as dead rock and scrap at death. All one InstancedMesh each.
+ *
+ * Rulings of 28 Nov:
+ *  - R1 c: in build mode the breach (the pressure move) lands at 50 % of ctx.planInfo.duration, then it ridge-slams the
+ *    site: a shock wave only (ember.slam berm:true, damage BUILD_HIT; the game caps CHIMERA's starting integrity).
+ *  - R2: while the game is in 'call' or the ember is in build mode, the body never comes up inside the site circle
+ *    (ctx.planInfo.site.radius) + 6 m: breach points are pushed out to that ring; if it is up inside, it dives fast.
+ *    Pinned by CHIMERA: the body is pushed so the jaw (chimera.headPos) only bites its surface, never inside it.
+ *  - R3 c: it keeps its cycle in the build; stagger() cancels the current tell (12+ hits in a tell also trigger it in
+ *    build mode). Emits ember.stagger.
+ * The ember never applies damage: it emits ember.breach / ember.slam with radius and damage; the game applies them.
+ * Deterministic (ctx.rng fork, noise1 of sim time); no allocations in update().
+ */
+import * as THREE from 'three';
+import { LEVEL, UNIT_ORDER, type EmberLike, type EmberMode, type EmberState, type MachineId, type PlayCtx } from '../types';
+import { PartBuilder } from '../../gfx/build';
+import { rampTexture } from '../../gfx/materials';
+import { noise1 } from '../../core/rng';
+import { buildRidgeback, GLOW, PIV } from './model';
+
+export const RIDGEBACK = {
+  burrowSpeed: 12, tell: 1.6, breachRadius: 14, breachDamage: 35, coreOpen: 4,
+  surfaceMin: 8, surfaceMax: 14, slamRange: 20, slamWindup: 1.4, slamDamage: 30, slamRadius: 8, slamGap: 3,
+  dive: 2, fastDive: 0.7, cool: 2, burrowCold: 8, burrowHot: 4, under: -18,
+  walk: 2, turn: 0.4,
+  /** body half length + margin: the body centre keeps this far beyond the site ring (R2) */
+  bodyReach: 18,
+  /** R2: metres outside the site circle the body keeps */
+  siteGap: 6,
+  /** R3 c: damage of a build-site slam (the game takes at most 25 off CHIMERA's starting integrity) */
+  buildHit: 25,
+  staggerHits: 12, stagger: 0.9,
+  core: [0, 8.2, 8] as [number, number, number],
+} as const;
+
+const N_CRACK = 72, N_SPOKE = 14, N_DEBRIS = 200;
+const DEAD_DRAIN = 1.6, DEAD_CRUMBLE = 1.9;
+
+export function createEmber(ctx: PlayCtx): EmberLike {
+  const rng = ctx.rng.fork('ember');
+  const root = new THREE.Group();
+  root.name = 'ember:ridgeback';
+  ctx.scene.add(root);
+  const rig = buildRidgeback();
+  root.add(rig.pose);
+  rig.pose.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && m.material !== rig.shaftMat) { m.castShadow = true; } });
+  const coreLocal = rig.coreLocal;
+
+  // ---- ground pieces ------------------------------------------------------------------------------------------
+  const groundMat = new THREE.MeshToonMaterial({ color: 0xffffff, vertexColors: true, gradientMap: rampTexture() });
+  const domeGeo = ((): THREE.BufferGeometry => {
+    const b = new PartBuilder(0x2a2622);
+    const cols = [0x2b2723, 0x332e29, 0x24201d, 0x3a342e];
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2 + (i % 3) * 0.1, r = 2.6 + (i % 4) * 0.9;
+      b.box([3.2 - (i % 3) * 0.5, 0.7, 2.4], { at: [Math.sin(a) * r, 0.9 - r * 0.12, Math.cos(a) * r], rot: [-(18 + (i % 5) * 5), (a * 180) / Math.PI, (i % 2 ? 9 : -7)], c: cols[i % 4], bevel: 0.15, taper: [0.8, 0.85] });
+    }
+    for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2 + 0.4; b.box([2.2, 0.8, 1.8], { at: [Math.sin(a) * 1.1, 1.6, Math.cos(a) * 1.1], rot: [-30, (a * 180) / Math.PI, 0], c: cols[(i + 1) % 4], bevel: 0.15 }); }
+    return b.geometry();
+  })();
+  const mound = new THREE.Mesh(domeGeo, groundMat); mound.name = 'ember:mound'; mound.visible = false; mound.receiveShadow = true;
+  ctx.scene.add(mound);
+  const bulge = new THREE.Mesh(domeGeo, groundMat); bulge.name = 'ember:bulge'; bulge.visible = false; bulge.castShadow = true;
+  ctx.scene.add(bulge);
+
+  // crack line (the burrow trail) + radial spokes (the tell): one additive instanced mesh, faded by instance colour
+  const crackGeo = new THREE.PlaneGeometry(0.42, 2.0).rotateX(-Math.PI / 2);
+  const crackMat = new THREE.MeshBasicMaterial({ color: GLOW.crack.clone(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, toneMapped: false });
+  const cracks = new THREE.InstancedMesh(crackGeo, crackMat, N_CRACK + N_SPOKE);
+  cracks.name = 'ember:cracks'; cracks.frustumCulled = false; cracks.renderOrder = 3;
+  cracks.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  cracks.setColorAt(0, new THREE.Color(0, 0, 0));
+  ctx.scene.add(cracks);
+  const crackX = new Float32Array(N_CRACK), crackZ = new Float32Array(N_CRACK), crackY = new Float32Array(N_CRACK);
+  const crackYaw = new Float32Array(N_CRACK), crackAge = new Float32Array(N_CRACK).fill(99), crackLen = new Float32Array(N_CRACK);
+  let crackNext = 0, crackDist = 0, crackSeq = 0;
+
+  // debris: breach / dive rubble (sinks away) and death slag chunks (stay as dead rock and scrap)
+  const debrisGeo = new THREE.IcosahedronGeometry(0.5, 1);
+  {
+    const p = debrisGeo.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < p.count; i++) { const k = 0.75 + 0.5 * (((i * 7919) % 13) / 13); p.setXYZ(i, p.getX(i) * k * 1.25, p.getY(i) * k * 0.7, p.getZ(i) * k); }
+    debrisGeo.computeVertexNormals();
+  }
+  const debrisMat = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: rampTexture() });
+  const debris = new THREE.InstancedMesh(debrisGeo, debrisMat, N_DEBRIS);
+  debris.name = 'ember:debris'; debris.frustumCulled = false; debris.castShadow = true; debris.receiveShadow = true;
+  debris.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  debris.setColorAt(0, new THREE.Color(0, 0, 0));
+  ctx.scene.add(debris);
+  const dP = new Float32Array(N_DEBRIS * 3), dV = new Float32Array(N_DEBRIS * 3), dAx = new Float32Array(N_DEBRIS * 3);
+  const dAng = new Float32Array(N_DEBRIS), dSpin = new Float32Array(N_DEBRIS), dS = new Float32Array(N_DEBRIS * 3);
+  const dLife = new Float32Array(N_DEBRIS), dKind = new Uint8Array(N_DEBRIS); // kind 0 free, 1 rubble, 2 dead rock (moving), 3 dead rock (settled)
+  let debrisNext = 0;
+
+  // ---- scratch (no allocations in update) ---------------------------------------------------------------------
+  const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3(), tmp3 = new THREE.Vector3(), corePosV = new THREE.Vector3();
+  const m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), s3 = new THREE.Vector3(), p3 = new THREE.Vector3(), ax = new THREE.Vector3();
+  const col = new THREE.Color(), zeroM = new THREE.Matrix4().makeScale(0, 0, 0);
+  const siteC = new THREE.Vector3();
+  for (let i = 0; i < N_CRACK + N_SPOKE; i++) { cracks.setMatrixAt(i, zeroM); cracks.setColorAt(i, col.setRGB(0, 0, 0)); }
+  for (let i = 0; i < N_DEBRIS; i++) { debris.setMatrixAt(i, zeroM); debris.setColorAt(i, col.setRGB(0.1, 0.1, 0.1)); }
+
+  // ---- state --------------------------------------------------------------------------------------------------
+  let state: EmberState = 'burrow', st = 0, mode: EmberMode = 'hunt';
+  let core = 0, coreAnim = 0, pinT = 0, surfaceDur = 10, surfClock = 0, slamCd = 0, burrowDur = 8, tremorT = 0, heatBand = 0, modeClock = 0;
+  let diveDur: number = RIDGEBACK.dive, firstChimera = true, buildStep = 0, cancelled = false, tellHits = 0, staggerT = 0, slamSide = 1, slamAfter = 99;
+  let walkPhase = 0, walkAmt = 0, feedAmt = 0, deadT = 0, crumbled = false, clock = 0, heatVis = 0, lastSlamDmg = 0;
+  const pos = new THREE.Vector3(), target = new THREE.Vector3(), slamAt = new THREE.Vector3(), site = new THREE.Vector3();
+  const hurt: Record<string, number> = {};
+
+  const setState = (s: EmberState): void => {
+    const prev = state;
+    state = s; st = 0;
+    if (s === 'tell' || s === 'slam') { tellHits = 0; cancelled = false; }
+    ctx.events.emit('ember.state', { state: s, prev, at: pos });
+  };
+  const openCore = (sec: number): void => {
+    const was = core > 0;
+    core = Math.max(core, sec);
+    if (!was) ctx.events.emit('ember.core', { open: true, at: api.corePos(corePosV), seconds: core });
+  };
+  const shutCore = (): void => {
+    if (core <= 0) return;
+    core = 0;
+    ctx.events.emit('ember.core', { open: false, at: api.corePos(corePosV), seconds: 0 });
+  };
+  /** push a point on hard ground out to the trench line (outside the ring) */
+  const outOfHard = (p: THREE.Vector3): THREE.Vector3 => {
+    if (!ctx.level.isHard(p.x, p.z)) return p;
+    const r = LEVEL.trenchLine + 4;
+    if (Math.abs(p.x) >= Math.abs(p.z)) p.x = (p.x >= 0 ? 1 : -1) * r; else p.z = (p.z >= 0 ? 1 : -1) * r;
+    return p;
+  };
+  /** R2: radius from the site centre the body centre keeps while the call drive and the build run */
+  const guardR = (): number => ctx.planInfo.site.radius + RIDGEBACK.siteGap + RIDGEBACK.bodyReach;
+  const guardOn = (): boolean => mode === 'build' || ctx.game?.phase === 'call';
+  const siteCentre = (out: THREE.Vector3): THREE.Vector3 => {
+    if (mode === 'build') return out.copy(site);
+    const g = ctx.game;
+    return g ? out.copy(g.site.pos) : out.set(0, 0, 0);
+  };
+  /** push p out to the guard ring (along the line from the site centre); returns true when moved */
+  const outOfSite = (p: THREE.Vector3): boolean => {
+    siteCentre(siteC);
+    const dx = p.x - siteC.x, dz = p.z - siteC.z, d = Math.hypot(dx, dz), R = guardR();
+    if (d >= R) return false;
+    const ux = d > 0.01 ? dx / d : 0, uz = d > 0.01 ? dz / d : 1;
+    p.x = siteC.x + ux * R; p.z = siteC.z + uz * R;
+    return true;
+  };
+
+  const chooseTarget = (): void => {
+    const heatK = api.heat / 100;
+    burrowDur = RIDGEBACK.burrowCold + (RIDGEBACK.burrowHot - RIDGEBACK.burrowCold) * heatK;
+    if (mode === 'chimera') {
+      target.copy(ctx.chimera.pos);
+      if (firstChimera) { burrowDur = rng.range(8, 12) - RIDGEBACK.tell; firstChimera = false; }
+    } else {
+      let best: MachineId | null = null, bestV = 25;
+      for (const id of UNIT_ORDER) {
+        const u = ctx.machines.units[id];
+        const v = hurt[id] ?? 0;
+        if (!u.disabled && u.inVehicle && v > bestV && !ctx.level.isHard(u.root.position.x, u.root.position.z)) { best = id; bestV = v; }
+      }
+      if (best) target.copy(ctx.machines.units[best].root.position);
+      else target.set(LEVEL.railYard[0] - 14, 0, LEVEL.railYard[2]);
+    }
+    target.y = 0;
+    ctx.level.clampToArena(outOfHard(target));
+    if (guardOn()) outOfSite(target);
+  };
+
+  const api: EmberLike = {
+    root,
+    get state() { return state; },
+    get stateTime() { return st; },
+    get mode() { return mode; },
+    pos, yaw: 0, heat: 0,
+    get coreOpen() { return core; },
+    get exposed() { return state === 'breach' || state === 'surface' || state === 'slam' || state === 'dive'; },
+    get target() { return target; },
+    corePos(out) {
+      root.updateMatrixWorld();
+      return out.copy(coreLocal).applyMatrix4(rig.pose.matrixWorld);
+    },
+    aimPoint(out) { root.updateMatrixWorld(); return out.set(0, 6, 0).applyMatrix4(root.matrixWorld); },
+    hit(amount, _at, from) {
+      if (state === 'dead') return;
+      api.heat = Math.min(100, api.heat + amount * 0.12);
+      if (from) hurt[from] = (hurt[from] ?? 0) + amount;
+      if (state === 'tell' || state === 'slam') {
+        tellHits++;
+        if (mode === 'build' && tellHits >= RIDGEBACK.staggerHits) api.stagger?.();
+      }
+    },
+    pin(seconds) { pinT = Math.max(pinT, seconds); if (state === 'surface' || state === 'slam') surfaceDur += seconds; },
+    forceOpen(seconds) { if (state !== 'dead') openCore(seconds); },
+    kill() {
+      if (state === 'dead') return;
+      shutCore();
+      deadT = 0; crumbled = false;
+      setState('dead');
+      ctx.events.emit('ember.death', { at: api.corePos(corePosV) });
+    },
+    setMode(m, at) {
+      mode = m; modeClock = 0; buildStep = 0;
+      if (at) site.copy(at);
+      if (state === 'dead') return;
+      if (m === 'build') {
+        if (api.exposed && state !== 'dive') { diveDur = insideGuard() ? RIDGEBACK.fastDive : RIDGEBACK.dive; setState('dive'); }
+        else if (state === 'tell') setState('burrow');
+        buildTarget();
+      } else if (m === 'chimera') {
+        firstChimera = true;
+        if (api.exposed) { if (state !== 'dive') { diveDur = RIDGEBACK.dive; setState('dive'); } } else { setState('burrow'); chooseTarget(); }
+      }
+    },
+    stagger() {
+      if (state === 'dead' || cancelled) return false;
+      if (state === 'tell') { cancelled = true; }
+      else if (state === 'slam') { setState('surface'); cancelled = true; slamCd = RIDGEBACK.slamGap; }
+      else return false;
+      staggerT = RIDGEBACK.stagger;
+      ctx.events.emit('ember.stagger', { at: state === 'tell' ? target : pos, hits: tellHits });
+      return true;
+    },
+    update(dt) {
+      st += dt; modeClock += dt; clock += dt;
+      staggerT = Math.max(0, staggerT - dt);
+      updateDebris(dt);
+      updateCracks(dt);
+      if (state === 'dead') { deadUpdate(dt); return; }
+      api.heat = Math.max(0, api.heat - RIDGEBACK.cool * dt);
+      const band = api.heat > 66 ? 2 : api.heat > 33 ? 1 : 0;
+      if (band !== heatBand) { heatBand = band; ctx.events.emit('ember.heat', { heat: api.heat, band }); }
+      for (const k in hurt) hurt[k] *= Math.exp(-dt / 30);
+      if (core > 0) { core -= dt; if (core <= 0) { core = 0.0001; shutCore(); } }
+      pinT = Math.max(0, pinT - dt);
+      slamCd = Math.max(0, slamCd - dt);
+      slamAfter += dt;
+
+      if (guardOn()) siteGuard();
+      if (mode === 'build') buildScript(dt);
+      else huntStep(dt);
+      if (pinT > 0 && api.exposed && ctx.chimera?.active) pinPose(dt);
+      else if (mode === 'chimera' && api.exposed && ctx.chimera?.active) keepOffChimera(dt);
+      pose(dt);
+    },
+    reset() {
+      state = 'burrow'; st = 0; mode = 'hunt'; core = 0; coreAnim = 0; pinT = 0; slamCd = 0; api.heat = 0; heatBand = 0; firstChimera = true;
+      cancelled = false; staggerT = 0; slamAfter = 99; deadT = 0; crumbled = false; heatVis = 0; diveDur = RIDGEBACK.dive; walkAmt = 0; feedAmt = 0;
+      for (const k in hurt) delete hurt[k];
+      pos.set(LEVEL.railYard[0] + 30, 0, LEVEL.railYard[2] + 30);
+      api.yaw = Math.PI;
+      chooseTarget();
+      burrowDur = 10;
+      rig.pose.visible = true;
+      root.position.set(pos.x, RIDGEBACK.under, pos.z);
+      root.visible = false;
+      for (let i = 0; i < N_DEBRIS; i++) { dKind[i] = 0; debris.setMatrixAt(i, zeroM); }
+      debris.instanceMatrix.needsUpdate = true;
+      crackAge.fill(99);
+      for (let i = 0; i < N_CRACK + N_SPOKE; i++) cracks.setMatrixAt(i, zeroM);
+      cracks.instanceMatrix.needsUpdate = true;
+      mound.visible = false; bulge.visible = false;
+    },
+  };
+
+  function insideGuard(): boolean {
+    siteCentre(siteC);
+    return Math.hypot(pos.x - siteC.x, pos.z - siteC.z) < guardR();
+  }
+  /** R2 during the call drive and the build: never up inside the site circle + gap */
+  function siteGuard(): void {
+    if ((state === 'breach' || state === 'surface' || state === 'slam') && insideGuard()) { diveDur = RIDGEBACK.fastDive; setState('dive'); return; }
+    if (state === 'tell' && mode !== 'build') { tmp3.copy(target); if (outOfSite(tmp3)) setState('burrow'); }
+    if (state === 'burrow' && mode !== 'build') outOfSite(target);
+  }
+
+  // ---- hunt / chimera cycle -------------------------------------------------------------------------------------
+  function huntStep(dt: number): void {
+    switch (state) {
+      case 'burrow': {
+        if (mode === 'chimera') { target.copy(ctx.chimera.pos); target.y = 0; ctx.level.clampToArena(outOfHard(target)); }
+        if (guardOn()) outOfSite(target);
+        const arrived = burrowMove(target, RIDGEBACK.burrowSpeed * dt);
+        if ((arrived && st >= burrowDur) || forcedUp) { forcedUp = false; target.set(pos.x, 0, pos.z); startTell(); }
+        break;
+      }
+      case 'tell':
+        if (st >= RIDGEBACK.tell) breach(cancelled ? 0 : mode === 'build' ? 0 : RIDGEBACK.breachDamage);
+        break;
+      case 'breach':
+        if (st >= 1) { setState('surface'); surfaceDur = rng.range(RIDGEBACK.surfaceMin, RIDGEBACK.surfaceMax) + pinT; surfClock = 0; }
+        break;
+      case 'surface': {
+        surfClock += dt;
+        walkAmt = 0; feedAmt = Math.max(0, feedAmt - dt);
+        if (staggerT > 0) break;
+        if (slamCd <= 0 && pinT <= 0 && nearestVictim(slamAt)) startSlam();
+        else if (surfClock >= surfaceDur && pinT <= 0) { diveDur = RIDGEBACK.dive; setState('dive'); }
+        else if (pinT <= 0) {
+          if (nearestVictim(tmp, 60)) turnToward(tmp, dt * RIDGEBACK.turn);
+          else if (mode === 'hunt' && nearestWagon(tmp, 40)) feedOn(tmp, dt);
+        }
+        break;
+      }
+      case 'slam':
+        surfClock += dt;
+        if (st >= RIDGEBACK.slamWindup) {
+          lastSlamDmg = RIDGEBACK.slamDamage;
+          ctx.events.emit('ember.slam', { at: slamAt, radius: RIDGEBACK.slamRadius, damage: lastSlamDmg, berm: false });
+          openCore(RIDGEBACK.coreOpen);
+          slamCd = RIDGEBACK.slamGap; slamAfter = 0;
+          setState('surface');
+        }
+        break;
+      case 'dive':
+        if (st >= diveDur) { setState('burrow'); chooseTarget(); }
+        break;
+    }
+  }
+  let forcedUp = false;
+  function startTell(): void {
+    setState('tell');
+    ctx.events.emit('ember.tell', { kind: 'breach', at: target, seconds: RIDGEBACK.tell });
+  }
+  function startSlam(): void {
+    // roll toward the side the victim is on
+    const c = Math.cos(api.yaw), s = Math.sin(api.yaw);
+    const lx = (slamAt.x - pos.x) * c - (slamAt.z - pos.z) * s;
+    slamSide = lx >= 0 ? 1 : -1;
+    setState('slam');
+    ctx.events.emit('ember.tell', { kind: 'slam', at: slamAt, seconds: RIDGEBACK.slamWindup });
+  }
+  /** move underground; stops and forces a surfacing where the next step would be hard ground (deck, trench ring) */
+  function burrowMove(p: THREE.Vector3, step: number): boolean {
+    const dx = p.x - pos.x, dz = p.z - pos.z, d = Math.hypot(dx, dz);
+    if (d > 0.5) api.yaw = Math.atan2(dx, dz);
+    let nx: number, nz: number, arrived = false;
+    if (d <= step) { nx = p.x; nz = p.z; arrived = true; } else { nx = pos.x + (dx / d) * step; nz = pos.z + (dz / d) * step; }
+    const ahead = Math.min(6, Math.max(0, d - step)); // never look past the target
+    const hx = nx + (d > 0.01 ? (dx / d) * ahead : 0), hz = nz + (d > 0.01 ? (dz / d) * ahead : 0);
+    if (ctx.level.isHard(hx, hz)) { if (!guardOn()) forcedUp = true; return false; } // guarded: wait at the edge
+    const moved = Math.hypot(nx - pos.x, nz - pos.z);
+    pos.x = nx; pos.z = nz;
+    crackDist += moved;
+    if (crackDist >= 1.35) { crackDist = 0; dropCrack(); }
+    return arrived;
+  }
+  function moveToward(p: THREE.Vector3, step: number): boolean {
+    const dx = p.x - pos.x, dz = p.z - pos.z, d = Math.hypot(dx, dz);
+    if (d > 0.5) api.yaw = Math.atan2(dx, dz);
+    if (d <= step) { pos.x = p.x; pos.z = p.z; return true; }
+    pos.x += (dx / d) * step; pos.z += (dz / d) * step;
+    crackDist += step;
+    if (crackDist >= 1.35) { crackDist = 0; dropCrack(); }
+    return false;
+  }
+  function turnToward(p: THREE.Vector3, maxRad: number): number {
+    const want = Math.atan2(p.x - pos.x, p.z - pos.z);
+    let d = want - api.yaw;
+    while (d > Math.PI) d -= 2 * Math.PI;
+    while (d < -Math.PI) d += 2 * Math.PI;
+    const step = Math.max(-maxRad, Math.min(maxRad, d));
+    api.yaw += step;
+    if (maxRad > 0) walkAmt = Math.max(walkAmt, Math.min(1, Math.abs(step) / maxRad));
+    return Math.abs(d);
+  }
+  function nearestWagon(out: THREE.Vector3, range: number): boolean {
+    let best = range, found = false;
+    for (const w of ctx.level.wagons) {
+      if (!w.alive) continue;
+      const d = Math.hypot(w.pos.x - pos.x, w.pos.z - pos.z);
+      if (d < best) { best = d; out.copy(w.pos); found = true; }
+    }
+    return found;
+  }
+  /** surface: walk slowly on the spade legs to a wagon and feed on it */
+  function feedOn(w: THREE.Vector3, dt: number): void {
+    const off = turnToward(w, dt * RIDGEBACK.turn);
+    const d = Math.hypot(w.x - pos.x, w.z - pos.z);
+    if (off < 0.5 && d > 19) {
+      const step = RIDGEBACK.walk * dt, nx = pos.x + Math.sin(api.yaw) * step, nz = pos.z + Math.cos(api.yaw) * step;
+      if (!ctx.level.isHard(nx + Math.sin(api.yaw) * 17, nz + Math.cos(api.yaw) * 17)) { pos.x = nx; pos.z = nz; walkAmt = 1; }
+    } else if (d <= 21) feedAmt = Math.min(1, feedAmt + dt * 2);
+  }
+  /** nearest machine (or CHIMERA) within range of the body; writes its position */
+  function nearestVictim(out: THREE.Vector3, range: number = RIDGEBACK.slamRange): boolean {
+    let best = range + 1e-3, found = false;
+    if (ctx.chimera?.active) {
+      const d = Math.hypot(ctx.chimera.pos.x - pos.x, ctx.chimera.pos.z - pos.z) - 8;
+      if (d < best) { best = d; out.copy(ctx.chimera.pos); found = true; }
+    }
+    for (const id of UNIT_ORDER) {
+      const u = ctx.machines.units[id];
+      if (u.disabled || !u.inVehicle) continue;
+      const d = Math.hypot(u.root.position.x - pos.x, u.root.position.z - pos.z);
+      if (d < best) { best = d; out.copy(u.root.position); out.y = 0; found = true; }
+    }
+    return found;
+  }
+  function breach(damage: number): void {
+    pos.x = target.x; pos.z = target.z;
+    setState('breach');
+    ctx.events.emit('ember.breach', { at: pos, radius: RIDGEBACK.breachRadius, damage });
+    openCore(RIDGEBACK.coreOpen);
+    // rubble thrown up round the hole
+    for (let i = 0; i < 34; i++) {
+      const a = rng.range(0, Math.PI * 2), r = rng.range(2, 9), sp = rng.range(6, 15);
+      spawnDebris(1, pos.x + Math.sin(a) * r, ctx.level.groundY(pos.x, pos.z) + rng.range(0.2, 2.5), pos.z + Math.cos(a) * r,
+        Math.sin(a) * rng.range(2, 7), sp, Math.cos(a) * rng.range(2, 7), rng.range(0.6, 2.0), i % 3 === 0 ? 0x4a453f : i % 3 === 1 ? 0x37322d : 0x2a2522);
+    }
+  }
+
+  // ---- build mode (R1 c, R2, R3 c) -------------------------------------------------------------------------------
+  function buildTarget(): void {
+    // a point on the guard ring on the side of the deck the ember is on, body broadside to the site
+    const dx = pos.x - site.x, dz = pos.z - site.z, d = Math.hypot(dx, dz);
+    const ux = d > 1 ? dx / d : 0.6, uz = d > 1 ? dz / d : 0.8;
+    const R = guardR();
+    target.set(site.x + ux * R, 0, site.z + uz * R);
+    ctx.level.clampToArena(target);
+  }
+  function buildTime(): number {
+    const c = ctx.combine;
+    return c && c.running ? c.time : modeClock;
+  }
+  function buildScript(dt: number): void {
+    const c = ctx.combine;
+    const D = c && c.running && c.duration > 0 ? c.duration : ctx.planInfo.duration, bt = buildTime();
+    const breachAt = 0.5 * D, tellAt = Math.max(0, breachAt - RIDGEBACK.tell);
+    switch (state) {
+      case 'dive':
+        if (st >= diveDur) setState('burrow');
+        break;
+      case 'burrow': {
+        const left = Math.max(0.25, tellAt - bt);
+        const d = Math.hypot(target.x - pos.x, target.z - pos.z);
+        const sp = Math.min(60, Math.max(RIDGEBACK.burrowSpeed * 1.5, d / left));
+        const arrived = burrowMove(target, sp * dt);
+        forcedUp = false;
+        if (buildStep === 0 && bt >= tellAt && (arrived || d < 1)) {
+          buildStep = 1;
+          pos.x = target.x; pos.z = target.z;
+          // broadside: the site on its side, so the slam rolls toward it
+          api.yaw = Math.atan2(site.x - pos.x, site.z - pos.z) + Math.PI / 2;
+          startTell();
+        }
+        break;
+      }
+      case 'tell':
+        if (st >= RIDGEBACK.tell) breach(0);
+        break;
+      case 'breach':
+        if (st >= 1) { setState('surface'); surfClock = 0; slamCd = 0; }
+        break;
+      case 'surface':
+        surfClock += dt;
+        if (staggerT > 0) break;
+        if (slamCd <= 0 && bt + RIDGEBACK.slamWindup < D + 0.6) {
+          // ridge slam toward the site: the shock wave reaches in, the body stays outside the ring
+          const dx = site.x - pos.x, dz = site.z - pos.z, d = Math.hypot(dx, dz) || 1;
+          slamAt.set(pos.x + (dx / d) * 12, 0, pos.z + (dz / d) * 12);
+          startSlam();
+        }
+        break;
+      case 'slam':
+        if (st >= RIDGEBACK.slamWindup) {
+          const r = Math.hypot(site.x - slamAt.x, site.z - slamAt.z) + 8;
+          lastSlamDmg = RIDGEBACK.buildHit;
+          ctx.events.emit('ember.slam', { at: slamAt, radius: r, damage: lastSlamDmg, berm: true });
+          openCore(RIDGEBACK.coreOpen);
+          slamCd = RIDGEBACK.slamGap; slamAfter = 0;
+          setState('surface');
+        }
+        break;
+    }
+    if (state === 'burrow') emitTremor(dt);
+  }
+
+  // ---- pin (CHIMERA's jaw) and keeping off CHIMERA --------------------------------------------------------------
+  function pinPose(dt: number): void {
+    ctx.chimera.headPos(tmp);
+    // head in the body frame; body footprint ~ ellipse 6.6 x 17 (front) / 16 (back)
+    const c = Math.cos(api.yaw), s = Math.sin(api.yaw);
+    const dx = tmp.x - pos.x, dz = tmp.z - pos.z;
+    const lx = dx * c - dz * s, lz = dx * s + dz * c;
+    const a = 6.6, b = lz > 0 ? 17 : 16;
+    const d = Math.hypot(lx, lz) || 0.01;
+    const k = Math.hypot(lx / a, lz / b); // < 1: head inside
+    const bite = 0.9; // the jaw sinks this far into the hide
+    if (k < 1) {
+      const surfD = d / k - bite;
+      const push = Math.max(0, surfD - d);
+      const f = Math.min(1, dt * 10);
+      pos.x -= (dx / d) * push * f; pos.z -= (dz / d) * push * f;
+    }
+    keepOffChimera(dt);
+  }
+  function keepOffChimera(dt: number): void {
+    const ch = ctx.chimera;
+    const dx = pos.x - ch.pos.x, dz = pos.z - ch.pos.z, d = Math.hypot(dx, dz) || 0.01, min = 19;
+    if (d < min) { const f = Math.min(1, dt * 6) * (min - d); pos.x += (dx / d) * f; pos.z += (dz / d) * f; }
+  }
+
+  function emitTremor(dt: number): void {
+    tremorT -= dt;
+    if (tremorT <= 0) { tremorT = 0.4; ctx.events.emit('ember.tremor', { at: pos, heat: api.heat }); }
+  }
+
+  // ---- cracks ------------------------------------------------------------------------------------------------
+  function dropCrack(): void {
+    const i = crackNext; crackNext = (crackNext + 1) % N_CRACK;
+    crackSeq++;
+    const j = noise1(crackSeq * 0.73, 17) * 1.1;
+    const c = Math.cos(api.yaw), s = Math.sin(api.yaw);
+    crackX[i] = pos.x + c * j; crackZ[i] = pos.z - s * j;
+    crackY[i] = ctx.level.groundY(crackX[i], crackZ[i]) + 0.05;
+    crackYaw[i] = api.yaw + noise1(crackSeq * 1.37, 5) * 0.55;
+    crackLen[i] = 0.8 + 0.35 * noise1(crackSeq * 2.1, 9);
+    crackAge[i] = 0;
+  }
+  function updateCracks(dt: number): void {
+    const hk = 0.7 + 0.8 * (api.heat / 100);
+    for (let i = 0; i < N_CRACK; i++) {
+      if (crackAge[i] > 7) { if (crackAge[i] < 50) { crackAge[i] = 99; cracks.setMatrixAt(i, zeroM); } continue; }
+      crackAge[i] += dt;
+      const a = crackAge[i];
+      const open = Math.min(1, a / 0.35), fade = a < 1.2 ? 1 : Math.max(0, 1 - (a - 1.2) / 5.8);
+      q4.setFromAxisAngle(ax.set(0, 1, 0), crackYaw[i]);
+      s3.set(1.0 + 1.5 * open, 1, crackLen[i] * (0.6 + 0.8 * open));
+      m4.compose(p3.set(crackX[i], crackY[i], crackZ[i]), q4, s3);
+      cracks.setMatrixAt(i, m4);
+      const g = fade * hk * (0.85 + 0.15 * Math.sin(clock * 9 + i));
+      cracks.setColorAt(i, col.setRGB(g, g, g));
+    }
+    // radial spokes round the tell point
+    const tellOn = state === 'tell';
+    for (let k = 0; k < N_SPOKE; k++) {
+      const i = N_CRACK + k;
+      if (!tellOn) { cracks.setMatrixAt(i, zeroM); continue; }
+      const u = Math.min(1, st / RIDGEBACK.tell);
+      const a = (k / N_SPOKE) * Math.PI * 2 + noise1(k * 3.1, 2) * 0.25;
+      const len = (2 + 3.2 * u) * (0.7 + 0.3 * noise1(k * 1.7, 4)), r = 2.2 + len * 0.5;
+      const x = target.x + Math.sin(a) * r, z = target.z + Math.cos(a) * r;
+      q4.setFromAxisAngle(ax.set(0, 1, 0), a);
+      m4.compose(p3.set(x, ctx.level.groundY(x, z) + 0.07, z), q4, s3.set(1.4 + u, 1, len));
+      cracks.setMatrixAt(i, m4);
+      const g = (cancelled ? 0.35 : 1) * (0.6 + 0.8 * u) * hk * (0.8 + 0.2 * Math.sin(clock * 23 + k * 2));
+      cracks.setColorAt(i, col.setRGB(g, g, g));
+    }
+    cracks.instanceMatrix.needsUpdate = true;
+    if (cracks.instanceColor) cracks.instanceColor.needsUpdate = true;
+  }
+
+  // ---- debris --------------------------------------------------------------------------------------------------
+  function spawnDebris(kind: number, x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number, hex: number): void {
+    let i = debrisNext;
+    // never recycle settled dead rock
+    for (let n = 0; n < N_DEBRIS && dKind[i] === 3; n++) i = (i + 1) % N_DEBRIS;
+    debrisNext = (i + 1) % N_DEBRIS;
+    dKind[i] = kind;
+    dP[i * 3] = x; dP[i * 3 + 1] = y; dP[i * 3 + 2] = z;
+    dV[i * 3] = vx; dV[i * 3 + 1] = vy; dV[i * 3 + 2] = vz;
+    ax.set(rng.range(-1, 1), rng.range(-1, 1), rng.range(-1, 1)).normalize();
+    dAx[i * 3] = ax.x; dAx[i * 3 + 1] = ax.y; dAx[i * 3 + 2] = ax.z;
+    dAng[i] = rng.range(0, 6.28); dSpin[i] = rng.range(-5, 5);
+    dS[i * 3] = size * rng.range(0.8, 1.3); dS[i * 3 + 1] = size * rng.range(0.6, 1.0); dS[i * 3 + 2] = size * rng.range(0.8, 1.4);
+    dLife[i] = kind === 1 ? rng.range(3.5, 5.5) : 0;
+    debris.setColorAt(i, col.setHex(hex));
+    if (debris.instanceColor) debris.instanceColor.needsUpdate = true;
+  }
+  function updateDebris(dt: number): void {
+    let any = false;
+    for (let i = 0; i < N_DEBRIS; i++) {
+      const k = dKind[i];
+      if (k === 0 || k === 3) continue;
+      any = true;
+      const i3 = i * 3;
+      let sink = 0;
+      if (k === 1) {
+        dLife[i] -= dt;
+        if (dLife[i] <= 0) { dKind[i] = 0; debris.setMatrixAt(i, zeroM); continue; }
+        if (dLife[i] < 1.2) sink = (1.2 - dLife[i]) * 1.2;
+      }
+      dV[i3 + 1] -= 22 * dt;
+      dP[i3] += dV[i3] * dt; dP[i3 + 1] += dV[i3 + 1] * dt; dP[i3 + 2] += dV[i3 + 2] * dt;
+      dAng[i] += dSpin[i] * dt;
+      const g = ctx.level.groundY(dP[i3], dP[i3 + 2]) + dS[i3 + 1] * 0.32 - sink;
+      if (dP[i3 + 1] < g) {
+        dP[i3 + 1] = g;
+        if (dV[i3 + 1] < 0) dV[i3 + 1] *= -0.25;
+        dV[i3] *= 0.55; dV[i3 + 2] *= 0.55; dSpin[i] *= 0.5;
+        if (k === 2 && Math.abs(dV[i3 + 1]) < 1.2 && Math.hypot(dV[i3], dV[i3 + 2]) < 0.6) dKind[i] = 3;
+      }
+      q4.setFromAxisAngle(ax.set(dAx[i3], dAx[i3 + 1], dAx[i3 + 2]), dAng[i]);
+      m4.compose(p3.set(dP[i3], dP[i3 + 1], dP[i3 + 2]), q4, s3.set(dS[i3], dS[i3 + 1], dS[i3 + 2]));
+      debris.setMatrixAt(i, m4);
+    }
+    if (any) debris.instanceMatrix.needsUpdate = true;
+  }
+
+  // ---- death -----------------------------------------------------------------------------------------------------
+  const SLAGC = [0x2a2622, 0x332f2b, 0x3b3631, 0x24201d, 0x45403a], STEELC = [0x4a4e54, 0x55514c, 0x3e4248];
+  function deadUpdate(dt: number): void {
+    deadT += dt;
+    mound.visible = false; bulge.visible = false;
+    if (!crumbled) {
+      // the glow drains from the cracks, the core cracks and gutters, the body sags
+      const drain = Math.max(0, 1 - deadT / DEAD_DRAIN);
+      setGlow(drain, 0);
+      const flick = deadT < DEAD_DRAIN ? (Math.sin(deadT * 47) > 0.2 ? 1 : 0.25) : 0;
+      rig.coreMat.color.copy(GLOW.core).multiplyScalar(0.15 + 0.9 * drain * flick);
+      rig.coreMesh.scale.setScalar(1 - 0.25 * Math.min(1, deadT / DEAD_DRAIN) + 0.06 * Math.sin(deadT * 31));
+      rig.coreMesh.rotation.y += dt * 4;
+      rig.shaftMat.opacity = 0.5 * drain * flick;
+      rig.light.intensity = 100 * drain * flick;
+      rig.pose.position.y = -0.6 * Math.min(1, deadT / DEAD_CRUMBLE) + 0.05 * Math.sin(deadT * 40) * drain;
+      rig.pose.rotation.z = 0.04 * Math.sin(deadT * 23) * drain;
+      for (let i = 0; i < rig.ridge.length; i++) rig.ridge[i].rotation.z = 0.08 * Math.sin(deadT * 19 + i * 2) * (1 - drain);
+      if (deadT >= DEAD_CRUMBLE) crumble();
+    }
+    for (let i = 0; i < N_SPOKE; i++) cracks.setMatrixAt(N_CRACK + i, zeroM);
+  }
+  function crumble(): void {
+    crumbled = true;
+    root.updateMatrixWorld(true);
+    const mw = rig.pose.matrixWorld;
+    for (let i = 0; i < rig.chunkSeeds.length; i++) {
+      tmp.copy(rig.chunkSeeds[i]).applyMatrix4(mw);
+      tmp2.set(tmp.x - pos.x, 0, tmp.z - pos.z);
+      const L = tmp2.length() || 1;
+      const out = rng.range(0.1, 1.2) / L;
+      const steel = i % 9 === 4;
+      spawnDebris(2, tmp.x, tmp.y, tmp.z, tmp2.x * out, rng.range(-1, 4), tmp2.z * out,
+        steel ? rng.range(1.0, 1.8) : rng.range(2.0, 3.6), steel ? STEELC[i % 3] : SLAGC[i % 5]);
+    }
+    rig.pose.visible = false;
+    rig.light.intensity = 0;
+  }
+
+  // ---- pose: every visual of the body per tick --------------------------------------------------------------------
+  function setGlow(k: number, open: number): void {
+    const hk = 0.6 + 0.9 * heatVis;
+    const breath = 0.82 + 0.18 * Math.sin(clock * 1.25) + 0.05 * noise1(clock * 3, 11);
+    rig.crackMat.color.copy(GLOW.crack).multiplyScalar(k * hk * breath * (1 + 0.5 * open));
+    rig.slitMat.color.copy(GLOW.slit).multiplyScalar(k * (0.75 + 0.6 * heatVis) * (0.9 + 0.1 * Math.sin(clock * 2.1)));
+    if (rig.glbEmissive) rig.glbEmissive.setScalar(1.1 * k * hk * breath);
+  }
+  function pose(dt: number): void {
+    heatVis += (api.heat / 100 - heatVis) * Math.min(1, dt * 2);
+    const ground = ctx.level.groundY(pos.x, pos.z);
+    let up = 0, pitch = 0, roll = 0, lift = 0, bob = 0;
+    const P = rig.pose;
+    switch (state) {
+      case 'breach': {
+        const u = st;
+        if (u < 0.55) { const e = 1 - Math.pow(1 - u / 0.55, 3); up = 1; lift = RIDGEBACK.under * (1 - e) + 1.8 * e; pitch = -0.55 * (1 - e) - 0.12; }
+        else { const v = Math.min(1, (u - 0.55) / 0.45); up = 1; lift = 1.8 * (1 - v * v) - 0.35 * Math.sin(Math.min(1, v * 1.3) * Math.PI) * (v > 0.6 ? 1 : 0); pitch = -0.12 * (1 - v); }
+        break;
+      }
+      case 'dive': {
+        const u = Math.min(1, st / diveDur);
+        up = 1; pitch = 0.42 * Math.min(1, u * 3); lift = RIDGEBACK.under * 1.15 * u * u;
+        break;
+      }
+      case 'surface': case 'slam': up = 1; break;
+      default: up = 0;
+    }
+    // breathing weight shift, slow
+    bob = 0.12 * Math.sin(clock * 0.9) + 0.05 * Math.sin(clock * 2.3 + 1);
+    // ridge slam: lift the plates and rattle (tell), lean away, then roll and slam toward the target side
+    let ridgeUp = 0, rattle = 0;
+    if (state === 'slam') {
+      const u = Math.min(1, st / RIDGEBACK.slamWindup);
+      ridgeUp = Math.min(1, u * 1.6);
+      rattle = 0.5 + 0.5 * u;
+      roll = slamSide * 0.16 * Math.sin(Math.min(1, u * 1.25) * Math.PI * 0.5);
+      if (u > 0.85) roll = slamSide * 0.16 - slamSide * 0.7 * ((u - 0.85) / 0.15);
+    } else if (slamAfter < 1.6) {
+      const v = slamAfter / 1.6;
+      roll = -slamSide * 0.54 * Math.pow(1 - v, 2) * (v < 0.08 ? 1 : 1 + 0.15 * Math.sin(v * 30) * (1 - v));
+      ridgeUp = Math.max(0, 1 - v * 2.5);
+    }
+    // stagger: flinch (nose up, shudder), plates clatter down
+    if (staggerT > 0) {
+      const v = staggerT / RIDGEBACK.stagger;
+      pitch -= 0.14 * v * v;
+      roll += 0.07 * Math.sin(clock * 37) * v;
+      rattle = Math.max(rattle, v);
+      ridgeUp *= 1 - v;
+    }
+    // pinned: thrash in the jaw
+    const pinned = pinT > 0 && (state === 'surface' || state === 'slam');
+    if (pinned) { roll += 0.12 * Math.sin(clock * 8.5) + 0.05 * Math.sin(clock * 13); pitch += 0.05 * Math.sin(clock * 6.1); }
+    if (state === 'surface') pitch += 0.09 * feedAmt;
+
+    root.visible = up > 0;
+    root.position.set(pos.x, ground + (up > 0 ? lift : RIDGEBACK.under), pos.z);
+    root.rotation.y = api.yaw;
+    P.rotation.set(pitch, 0, roll);
+    P.position.y = bob * (up > 0 && state !== 'breach' && state !== 'dive' ? 1 : 0) + Math.max(0, 6.6 * Math.abs(Math.sin(roll)) - 1.6);
+    // ridge sections
+    for (let i = 0; i < rig.ridge.length; i++) {
+      const r = rig.ridge[i], pv = PIV.ridge[i];
+      const settle = 0.015 * noise1(clock * 0.35 + i * 7, 31 + i);
+      r.position.y = pv[1] + ridgeUp * (1.6 + 0.4 * i) + rattle * 0.12 * Math.sin(clock * 41 + i * 2.3);
+      r.rotation.set(ridgeUp * (i === 0 ? -0.12 : i === 2 ? 0.12 : 0) + settle, 0, rattle * 0.07 * Math.sin(clock * 33 + i * 1.9) + settle);
+    }
+    // legs: slow walk cycle on the spade legs, braced in the slam, flailing when pinned
+    walkPhase += dt * (0.9 + 1.6 * walkAmt);
+    for (let i = 0; i < rig.legs.length; i++) {
+      const L = rig.legs[i];
+      const ph = walkPhase * Math.PI + (i === 0 || i === 3 ? 0 : Math.PI);
+      const w = walkAmt * 0.32 * Math.sin(ph), flail = pinned ? 0.35 * Math.sin(clock * 9 + i * 1.7) : 0;
+      L.rotation.set(w + flail + (state === 'breach' ? -0.5 * Math.max(0, 1 - st) : 0), 0, (i % 2 ? -1 : 1) * (state === 'slam' ? 0.1 : 0));
+      L.position.y = PIV.legs[i][1] + Math.max(0, Math.cos(ph)) * 0.35 * walkAmt;
+    }
+    // head: dips to feed, rises in the breach, digs in the dive; tail sways
+    rig.head.rotation.set(feedAmt * (0.22 + 0.1 * Math.sin(clock * 2.6)) + (state === 'dive' ? 0.2 : 0) + (pinned ? 0.1 * Math.sin(clock * 7) : 0), 0.04 * Math.sin(clock * 0.7), 0);
+    rig.tail.rotation.set(0.04 * Math.sin(clock * 0.8), 0.1 * Math.sin(clock * 0.55) + (pinned ? 0.3 * Math.sin(clock * 6) : 0), 0);
+    // core: petals part and the glow pours out
+    coreAnim += ((core > 0 ? 1 : 0) - coreAnim) * Math.min(1, dt * (core > 0 ? 5 : 2.5));
+    const o = coreAnim;
+    for (let i = 0; i < rig.petals.length; i++) rig.petals[i].rotation.x = -o * (1.85 + 0.05 * Math.sin(clock * 6 + i));
+    const pulse = 0.85 + 0.15 * Math.sin(clock * 7.3);
+    rig.coreMat.color.copy(GLOW.core).multiplyScalar((0.35 + 0.95 * o) * pulse * (0.8 + 0.5 * heatVis));
+    rig.coreMesh.scale.setScalar(0.85 + 0.25 * o * pulse);
+    rig.shaftMat.opacity = 0.15 * o * pulse;
+    rig.shaft.visible = o > 0.02;
+    rig.shaft.scale.set(0.6 + 0.4 * o, 0.3 + 0.7 * o, 0.6 + 0.4 * o);
+    rig.light.intensity = (8 + 140 * o) * pulse * (up > 0 ? 1 : 0);
+    setGlow(staggerT > 0 ? 0.6 + 0.4 * Math.abs(Math.sin(clock * 25)) : 1, o);
+
+    // ground: travelling mound while burrowed, bulge in the tell
+    const burrowVis = state === 'burrow';
+    mound.visible = burrowVis;
+    if (burrowVis) {
+      mound.position.set(pos.x, ground - 0.9 + 0.15 * Math.sin(clock * 5), pos.z);
+      mound.rotation.set(0.04 * Math.sin(clock * 3), api.yaw, 0.04 * Math.cos(clock * 2.6));
+      mound.scale.set(0.95, 0.75 + 0.1 * Math.sin(clock * 4), 1.5);
+      if (mode !== 'build') emitTremor(dt);
+    }
+    bulge.visible = state === 'tell';
+    if (bulge.visible) {
+      const u = Math.min(1, st / RIDGEBACK.tell), jit = 0.12 * Math.sin(clock * 29) * u;
+      bulge.position.set(target.x + jit, ctx.level.groundY(target.x, target.z) - 1.4 + 1.9 * u, target.z - jit);
+      bulge.scale.set(1.0 + 0.6 * u, 0.5 + 1.1 * u, 1.0 + 0.6 * u);
+      bulge.rotation.set(0, clock * 0.05, 0);
+    }
+  }
+
+  /** dev only (play-ember.html, tests): force a pose without running the cycle */
+  (api as unknown as { debug: unknown }).debug = {
+    rig,
+    force(s: EmberState, t: number, o: { core?: number; heat?: number; side?: number; stagger?: number; pin?: number; after?: number; feed?: number; walk?: number } = {}) {
+      state = s; st = t; core = o.core ?? 0; coreAnim = core > 0 ? 1 : 0; api.heat = o.heat ?? 0; heatVis = api.heat / 100;
+      slamSide = o.side ?? 1; staggerT = o.stagger ?? 0; pinT = o.pin ?? 0; slamAfter = o.after ?? 99; feedAmt = o.feed ?? 0; walkAmt = o.walk ?? 0;
+      if (s === 'tell') target.set(pos.x, 0, pos.z);
+      pose(0); updateCracks(0);
+    },
+    trail(n: number) { for (let i = 0; i < n; i++) { pos.z += 1.4; dropCrack(); updateCracks(0.12); } updateCracks(0); },
+    step(dt: number, n: number) { for (let i = 0; i < n; i++) api.update(dt, 0); },
+    tris: rig.tris,
+  };
+
+  api.reset();
+  return api;
+}

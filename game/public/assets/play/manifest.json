@@ -1,0 +1,8 @@
+{
+  "machines": {},
+  "ember": {
+    "ridgeback": {
+      "file": "ridgeback.glb"
+    }
+  }
+}

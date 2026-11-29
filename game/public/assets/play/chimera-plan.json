@@ -1,0 +1,985 @@
+{
+ "version": 2,
+ "combo": "CHIMERA_V2",
+ "pace": "spec",
+ "source": "src/sandbox",
+ "baked": "tools/bake_combine.mjs",
+ "total": 11.734459524000751,
+ "duration": 11.734459524000751,
+ "rate": 30,
+ "frames": 354,
+ "stride": 8,
+ "layout": "px py pz qx qy qz qw knee",
+ "keys": [
+  "asp.cradle#0",
+  "asp.cradle#1",
+  "asp.core#0",
+  "asp.gun#0",
+  "asp.gun#1",
+  "asp.stern#0",
+  "asp.stern#1",
+  "asp.wing#0",
+  "asp.wing#1",
+  "beh.track#0",
+  "beh.track#1",
+  "beh.core#0",
+  "beh.blade#0",
+  "beh.blade#1",
+  "beh.horn#0",
+  "beh.horn#1",
+  "beh.mortar#0",
+  "beh.mortar#1",
+  "lad.carriage#0",
+  "lad.core#0",
+  "lad.stab#0",
+  "lad.stab#1",
+  "lad.boom#0",
+  "lad.grab#0",
+  "phx.core#0",
+  "phx.gun#0",
+  "phx.fan#0",
+  "phx.fan#1",
+  "phx.rotor#0",
+  "phx.tail#0",
+  "kit.bogie#0",
+  "kit.bogie#1",
+  "kit.core#0",
+  "kit.mask#0",
+  "kit.tail#0"
+ ],
+ "beats": [
+  {
+   "name": "CALL",
+   "start": 0,
+   "end": 0.6999999999999981
+  },
+  {
+   "name": "CLUSTER",
+   "start": 0.6999999999999981,
+   "end": 3.4008000423857596
+  },
+  {
+   "name": "BURST",
+   "start": 3.4008000423857596,
+   "end": 4.532566092230959
+  },
+  {
+   "name": "BUILD",
+   "start": 4.532566092230959,
+   "end": 10.8844595240008
+  },
+  {
+   "name": "LOCK",
+   "start": 10.8844595240008,
+   "end": 11.334459524000774
+  },
+  {
+   "name": "RISE",
+   "start": 11.334459524000774,
+   "end": 11.734459524000751
+  }
+ ],
+ "beatAt": {
+  "CALL": 0,
+  "CLUSTER": 0.6999999999999981,
+  "BURST": 3.4008000423857596,
+  "BUILD": 4.532566092230959,
+  "LOCK": 10.8844595240008,
+  "RISE": 11.334459524000774
+ },
+ "riseAt": 11.334459524000774,
+ "lockAt": {
+  "asp.cradle#0": 6.685935291015072,
+  "asp.cradle#1": 6.685935291015072,
+  "asp.gun#0": 10.418871134798186,
+  "asp.gun#1": 10.418871134798186,
+  "asp.stern#0": 7.981918915289863,
+  "asp.stern#1": 7.981918915289863,
+  "asp.wing#0": 8.120746726687178,
+  "asp.wing#1": 8.120746726687178,
+  "beh.track#0": 5.531261524132616,
+  "beh.track#1": 5.531261524132616,
+  "beh.blade#0": 7.604835342179008,
+  "beh.blade#1": 7.604835342179008,
+  "beh.horn#0": 8.361752161700688,
+  "beh.horn#1": 8.361752161700688,
+  "beh.mortar#0": 10.54443068870074,
+  "beh.mortar#1": 10.54443068870074,
+  "lad.carriage#0": 7.846812462281705,
+  "lad.stab#0": 7.323017160360844,
+  "lad.stab#1": 7.323017160360844,
+  "lad.boom#0": 9.768003924284423,
+  "lad.grab#0": 7.725102445805197,
+  "phx.gun#0": 8.241752161700694,
+  "phx.fan#0": 10.664459524000813,
+  "phx.fan#1": 10.664459524000813,
+  "phx.rotor#0": 10.784459524000805,
+  "phx.tail#0": 10.01522651368369,
+  "kit.bogie#0": 6.426667377078977,
+  "kit.bogie#1": 6.426667377078977,
+  "kit.mask#0": 9.496760875044066,
+  "kit.tail#0": 10.258561272066434,
+  "asp.core#0": 2.600000000000014,
+  "kit.core#0": 5.841261524132598,
+  "lad.core#0": 9.544631016483187,
+  "beh.core#0": 6.889924346370773,
+  "phx.core#0": 4.737472557896581
+ },
+ "leaveAt": {
+  "asp.cradle#0": 3.468581025266038,
+  "asp.cradle#1": 3.468581025266038,
+  "asp.gun#0": 3.7350025281552544,
+  "asp.gun#1": 3.652858528075022,
+  "asp.stern#0": 3.680791671684674,
+  "asp.stern#1": 3.7074467958010304,
+  "asp.wing#0": 4.532566092230959,
+  "asp.wing#1": 4.532566092230959,
+  "beh.track#0": 4.697991698814619,
+  "beh.track#1": 4.697991698814619,
+  "beh.blade#0": 4.697991698814619,
+  "beh.blade#1": 4.697991698814619,
+  "beh.horn#0": 3.762764361882763,
+  "beh.horn#1": 3.7959612352147456,
+  "beh.mortar#0": 3.573623210598891,
+  "beh.mortar#1": 3.5987589685529353,
+  "lad.carriage#0": 5.8800944144940095,
+  "lad.stab#0": 3.846047831738728,
+  "lad.stab#1": 3.9086339749635055,
+  "lad.boom#0": 8.381752161700685,
+  "lad.grab#0": 6.357246698526895,
+  "phx.gun#0": 3.5233224055421073,
+  "phx.fan#0": 3.468581025266038,
+  "phx.fan#1": 3.4969449800770076,
+  "phx.rotor#0": 3.4008000423857596,
+  "phx.tail#0": 3.437053424175752,
+  "kit.bogie#0": 5.080835587417074,
+  "kit.bogie#1": 5.080835587417074,
+  "kit.mask#0": 3.625058241961378,
+  "kit.tail#0": 3.5486202889566014
+ },
+ "stage": {
+  "beh.track#0": "forelegs",
+  "beh.track#1": "forelegs",
+  "kit.bogie#0": "forelegs",
+  "kit.bogie#1": "forelegs",
+  "asp.cradle#0": "hind legs",
+  "asp.cradle#1": "hind legs",
+  "lad.stab#0": "hind legs",
+  "lad.stab#1": "hind legs",
+  "beh.blade#0": "belly",
+  "beh.blade#1": "belly",
+  "lad.grab#0": "belly",
+  "lad.carriage#0": "belly",
+  "asp.stern#0": "belly",
+  "asp.stern#1": "belly",
+  "asp.wing#0": "shield",
+  "asp.wing#1": "shield",
+  "phx.gun#0": "head and tail",
+  "beh.horn#0": "head and tail",
+  "beh.horn#1": "head and tail",
+  "kit.mask#0": "head and tail",
+  "lad.boom#0": "head and tail",
+  "phx.tail#0": "head and tail",
+  "kit.tail#0": "head and tail",
+  "asp.gun#0": "guns",
+  "asp.gun#1": "guns",
+  "beh.mortar#0": "guns",
+  "beh.mortar#1": "guns",
+  "phx.fan#0": "guns",
+  "phx.fan#1": "guns",
+  "phx.rotor#0": "guns"
+ },
+ "stages": [
+  "forelegs",
+  "hind legs",
+  "belly",
+  "shield",
+  "head and tail",
+  "guns"
+ ],
+ "stageLocks": [
+  {
+   "stage": "forelegs",
+   "t": 6.426667377078977,
+   "keys": [
+    "beh.track#0",
+    "beh.track#1",
+    "kit.bogie#0",
+    "kit.bogie#1"
+   ]
+  },
+  {
+   "stage": "hind legs",
+   "t": 7.323017160360844,
+   "keys": [
+    "asp.cradle#0",
+    "asp.cradle#1",
+    "lad.stab#0",
+    "lad.stab#1"
+   ]
+  },
+  {
+   "stage": "belly",
+   "t": 7.981918915289863,
+   "keys": [
+    "beh.blade#0",
+    "beh.blade#1",
+    "lad.grab#0",
+    "lad.carriage#0",
+    "asp.stern#0",
+    "asp.stern#1"
+   ]
+  },
+  {
+   "stage": "shield",
+   "t": 8.120746726687178,
+   "keys": [
+    "asp.wing#0",
+    "asp.wing#1"
+   ]
+  },
+  {
+   "stage": "head and tail",
+   "t": 10.258561272066434,
+   "keys": [
+    "phx.gun#0",
+    "beh.horn#0",
+    "beh.horn#1",
+    "kit.mask#0",
+    "lad.boom#0",
+    "phx.tail#0",
+    "kit.tail#0"
+   ]
+  },
+  {
+   "stage": "guns",
+   "t": 10.784459524000805,
+   "keys": [
+    "asp.gun#0",
+    "asp.gun#1",
+    "beh.mortar#0",
+    "beh.mortar#1",
+    "phx.fan#0",
+    "phx.fan#1",
+    "phx.rotor#0"
+   ]
+  }
+ ],
+ "modules": {
+  "asp.cradle#0": {
+   "unit": "ASPIDOCHELONE",
+   "launch": 3.468581025266038,
+   "lock": 6.685935291015072,
+   "stage": "hind legs",
+   "size": [
+    2.1,
+    2.2,
+    8
+   ]
+  },
+  "asp.cradle#1": {
+   "unit": "ASPIDOCHELONE",
+   "launch": 3.468581025266038,
+   "lock": 6.685935291015072,
+   "stage": "hind legs",
+   "size": [
+    2.1,
+    2.2,
+    8
+   ]
+  },
+  "asp.core#0": {
+   "unit": "ASPIDOCHELONE",
+   "launch": 0.75,
+   "lock": 2.600000000000014,
+   "stage": null,
+   "size": [
+    4,
+    4,
+    12
+   ]
+  },
+  "asp.gun#0": {
+   "unit": "ASPIDOCHELONE",
+   "launch": 3.7350025281552544,
+   "lock": 10.418871134798186,
+   "stage": "guns",
+   "size": [
+    2.4,
+    2.1,
+    3
+   ]
+  },
+  "asp.gun#1": {
+   "unit": "ASPIDOCHELONE",
+   "launch": 3.652858528075022,
+   "lock": 10.418871134798186,
+   "stage": "guns",
+   "size": [
+    2.4,
+    2.1,
+    3
+   ]
+  },
+  "asp.stern#0": {
+   "unit": "ASPIDOCHELONE",
+   "launch": 3.680791671684674,
+   "lock": 7.981918915289863,
+   "stage": "belly",
+   "size": [
+    1.8,
+    2.4,
+    3
+   ]
+  },
+  "asp.stern#1": {
+   "unit": "ASPIDOCHELONE",
+   "launch": 3.7074467958010304,
+   "lock": 7.981918915289863,
+   "stage": "belly",
+   "size": [
+    1.8,
+    2.4,
+    3
+   ]
+  },
+  "asp.wing#0": {
+   "unit": "ASPIDOCHELONE",
+   "launch": 4.532566092230959,
+   "lock": 8.120746726687178,
+   "stage": "shield",
+   "size": [
+    5,
+    0.6,
+    10
+   ]
+  },
+  "asp.wing#1": {
+   "unit": "ASPIDOCHELONE",
+   "launch": 4.532566092230959,
+   "lock": 8.120746726687178,
+   "stage": "shield",
+   "size": [
+    5,
+    0.6,
+    10
+   ]
+  },
+  "beh.track#0": {
+   "unit": "BEHEMOTH",
+   "launch": 4.697991698814619,
+   "lock": 5.531261524132616,
+   "stage": "forelegs",
+   "size": [
+    2,
+    2.5,
+    9
+   ]
+  },
+  "beh.track#1": {
+   "unit": "BEHEMOTH",
+   "launch": 4.697991698814619,
+   "lock": 5.531261524132616,
+   "stage": "forelegs",
+   "size": [
+    2,
+    2.5,
+    9
+   ]
+  },
+  "beh.core#0": {
+   "unit": "BEHEMOTH",
+   "launch": 1.1099999999999999,
+   "lock": 6.889924346370773,
+   "stage": null,
+   "size": [
+    6,
+    3,
+    5
+   ]
+  },
+  "beh.blade#0": {
+   "unit": "BEHEMOTH",
+   "launch": 4.697991698814619,
+   "lock": 7.604835342179008,
+   "stage": "belly",
+   "size": [
+    3,
+    1.5,
+    0.5
+   ]
+  },
+  "beh.blade#1": {
+   "unit": "BEHEMOTH",
+   "launch": 4.697991698814619,
+   "lock": 7.604835342179008,
+   "stage": "belly",
+   "size": [
+    3,
+    1.5,
+    0.5
+   ]
+  },
+  "beh.horn#0": {
+   "unit": "BEHEMOTH",
+   "launch": 3.762764361882763,
+   "lock": 8.361752161700688,
+   "stage": "head and tail",
+   "size": [
+    0.6,
+    0.6,
+    2.8
+   ]
+  },
+  "beh.horn#1": {
+   "unit": "BEHEMOTH",
+   "launch": 3.7959612352147456,
+   "lock": 8.361752161700688,
+   "stage": "head and tail",
+   "size": [
+    0.6,
+    0.6,
+    2.8
+   ]
+  },
+  "beh.mortar#0": {
+   "unit": "BEHEMOTH",
+   "launch": 3.573623210598891,
+   "lock": 10.54443068870074,
+   "stage": "guns",
+   "size": [
+    1.2,
+    1.8,
+    1.2
+   ]
+  },
+  "beh.mortar#1": {
+   "unit": "BEHEMOTH",
+   "launch": 3.5987589685529353,
+   "lock": 10.54443068870074,
+   "stage": "guns",
+   "size": [
+    1.2,
+    1.8,
+    1.2
+   ]
+  },
+  "lad.carriage#0": {
+   "unit": "LADON",
+   "launch": 5.8800944144940095,
+   "lock": 7.846812462281705,
+   "stage": "belly",
+   "size": [
+    3,
+    1.2,
+    8
+   ]
+  },
+  "lad.core#0": {
+   "unit": "LADON",
+   "launch": 0.87,
+   "lock": 9.544631016483187,
+   "stage": null,
+   "size": [
+    3,
+    3,
+    7
+   ]
+  },
+  "lad.stab#0": {
+   "unit": "LADON",
+   "launch": 3.846047831738728,
+   "lock": 7.323017160360844,
+   "stage": "hind legs",
+   "size": [
+    0.6,
+    0.6,
+    3.5
+   ]
+  },
+  "lad.stab#1": {
+   "unit": "LADON",
+   "launch": 3.9086339749635055,
+   "lock": 7.323017160360844,
+   "stage": "hind legs",
+   "size": [
+    0.6,
+    0.6,
+    3.5
+   ]
+  },
+  "lad.boom#0": {
+   "unit": "LADON",
+   "launch": 8.381752161700685,
+   "lock": 9.768003924284423,
+   "stage": "head and tail",
+   "size": [
+    1.8,
+    1.8,
+    9
+   ]
+  },
+  "lad.grab#0": {
+   "unit": "LADON",
+   "launch": 6.357246698526895,
+   "lock": 7.725102445805197,
+   "stage": "belly",
+   "size": [
+    1.4,
+    1.6,
+    6
+   ]
+  },
+  "phx.core#0": {
+   "unit": "PHOENIX",
+   "launch": 1.45,
+   "lock": 4.737472557896581,
+   "stage": null,
+   "size": [
+    2.5,
+    2.6,
+    6
+   ]
+  },
+  "phx.gun#0": {
+   "unit": "PHOENIX",
+   "launch": 3.5233224055421073,
+   "lock": 8.241752161700694,
+   "stage": "head and tail",
+   "size": [
+    1,
+    0.8,
+    1.6
+   ]
+  },
+  "phx.fan#0": {
+   "unit": "PHOENIX",
+   "launch": 3.468581025266038,
+   "lock": 10.664459524000813,
+   "stage": "guns",
+   "size": [
+    1.2,
+    1.2,
+    1.6
+   ]
+  },
+  "phx.fan#1": {
+   "unit": "PHOENIX",
+   "launch": 3.4969449800770076,
+   "lock": 10.664459524000813,
+   "stage": "guns",
+   "size": [
+    1.2,
+    1.2,
+    1.6
+   ]
+  },
+  "phx.rotor#0": {
+   "unit": "PHOENIX",
+   "launch": 3.4008000423857596,
+   "lock": 10.784459524000805,
+   "stage": "guns",
+   "size": [
+    14,
+    0.3,
+    1
+   ]
+  },
+  "phx.tail#0": {
+   "unit": "PHOENIX",
+   "launch": 3.437053424175752,
+   "lock": 10.01522651368369,
+   "stage": "head and tail",
+   "size": [
+    0.8,
+    1.2,
+    7
+   ]
+  },
+  "kit.bogie#0": {
+   "unit": "KITSUNE",
+   "launch": 5.080835587417074,
+   "lock": 6.426667377078977,
+   "stage": "forelegs",
+   "size": [
+    1,
+    1.6,
+    5
+   ]
+  },
+  "kit.bogie#1": {
+   "unit": "KITSUNE",
+   "launch": 5.080835587417074,
+   "lock": 6.426667377078977,
+   "stage": "forelegs",
+   "size": [
+    1,
+    1.6,
+    5
+   ]
+  },
+  "kit.core#0": {
+   "unit": "KITSUNE",
+   "launch": 0.99,
+   "lock": 5.841261524132598,
+   "stage": null,
+   "size": [
+    3,
+    2.5,
+    6
+   ]
+  },
+  "kit.mask#0": {
+   "unit": "KITSUNE",
+   "launch": 3.625058241961378,
+   "lock": 9.496760875044066,
+   "stage": "head and tail",
+   "size": [
+    2.1,
+    1,
+    2.1
+   ]
+  },
+  "kit.tail#0": {
+   "unit": "KITSUNE",
+   "launch": 3.5486202889566014,
+   "lock": 10.258561272066434,
+   "stage": "head and tail",
+   "size": [
+    1.8,
+    0.5,
+    1.8
+   ]
+  }
+ },
+ "order": [
+  "beh.track#0",
+  "beh.track#1",
+  "kit.bogie#0",
+  "kit.bogie#1",
+  "asp.cradle#0",
+  "asp.cradle#1",
+  "lad.stab#0",
+  "lad.stab#1",
+  "beh.blade#0",
+  "beh.blade#1",
+  "lad.grab#0",
+  "lad.carriage#0",
+  "asp.stern#0",
+  "asp.stern#1",
+  "asp.wing#0",
+  "asp.wing#1",
+  "phx.gun#0",
+  "beh.horn#0",
+  "beh.horn#1",
+  "kit.mask#0",
+  "lad.boom#0",
+  "phx.tail#0",
+  "kit.tail#0",
+  "asp.gun#0",
+  "asp.gun#1",
+  "beh.mortar#0",
+  "beh.mortar#1",
+  "phx.fan#0",
+  "phx.fan#1",
+  "phx.rotor#0"
+ ],
+ "unitOf": {
+  "asp.cradle#0": "ASPIDOCHELONE",
+  "asp.cradle#1": "ASPIDOCHELONE",
+  "asp.core#0": "ASPIDOCHELONE",
+  "asp.gun#0": "ASPIDOCHELONE",
+  "asp.gun#1": "ASPIDOCHELONE",
+  "asp.stern#0": "ASPIDOCHELONE",
+  "asp.stern#1": "ASPIDOCHELONE",
+  "asp.wing#0": "ASPIDOCHELONE",
+  "asp.wing#1": "ASPIDOCHELONE",
+  "beh.track#0": "BEHEMOTH",
+  "beh.track#1": "BEHEMOTH",
+  "beh.core#0": "BEHEMOTH",
+  "beh.blade#0": "BEHEMOTH",
+  "beh.blade#1": "BEHEMOTH",
+  "beh.horn#0": "BEHEMOTH",
+  "beh.horn#1": "BEHEMOTH",
+  "beh.mortar#0": "BEHEMOTH",
+  "beh.mortar#1": "BEHEMOTH",
+  "lad.carriage#0": "LADON",
+  "lad.core#0": "LADON",
+  "lad.stab#0": "LADON",
+  "lad.stab#1": "LADON",
+  "lad.boom#0": "LADON",
+  "lad.grab#0": "LADON",
+  "phx.core#0": "PHOENIX",
+  "phx.gun#0": "PHOENIX",
+  "phx.fan#0": "PHOENIX",
+  "phx.fan#1": "PHOENIX",
+  "phx.rotor#0": "PHOENIX",
+  "phx.tail#0": "PHOENIX",
+  "kit.bogie#0": "KITSUNE",
+  "kit.bogie#1": "KITSUNE",
+  "kit.core#0": "KITSUNE",
+  "kit.mask#0": "KITSUNE",
+  "kit.tail#0": "KITSUNE"
+ },
+ "units": [
+  {
+   "id": "ASPIDOCHELONE",
+   "core": "asp.core#0",
+   "keys": [
+    "asp.cradle#0",
+    "asp.cradle#1",
+    "asp.core#0",
+    "asp.gun#0",
+    "asp.gun#1",
+    "asp.stern#0",
+    "asp.stern#1",
+    "asp.wing#0",
+    "asp.wing#1"
+   ],
+   "start": {
+    "pos": [
+     0,
+     0,
+     -31.352955726412098
+    ],
+    "yaw": 0
+   },
+   "stage": {
+    "pos": [
+     0,
+     0,
+     0.835
+    ],
+    "yaw": 0
+   },
+   "driveT": [
+    0.75,
+    2.2
+   ],
+   "lockT": 2.6
+  },
+  {
+   "id": "BEHEMOTH",
+   "core": "beh.core#0",
+   "keys": [
+    "beh.track#0",
+    "beh.track#1",
+    "beh.core#0",
+    "beh.blade#0",
+    "beh.blade#1",
+    "beh.horn#0",
+    "beh.horn#1",
+    "beh.mortar#0",
+    "beh.mortar#1"
+   ],
+   "start": {
+    "pos": [
+     1.798108116083346e-15,
+     0,
+     40.017667013340166
+    ],
+    "yaw": -180
+   },
+   "stage": {
+    "pos": [
+     -6.123233995736766e-17,
+     0,
+     24.835
+    ],
+    "yaw": -180
+   },
+   "driveT": [
+    1.1099999999999999,
+    2.5599999999999996
+   ],
+   "lockT": 2.6599999999999997
+  },
+  {
+   "id": "LADON",
+   "core": "lad.core#0",
+   "keys": [
+    "lad.carriage#0",
+    "lad.core#0",
+    "lad.stab#0",
+    "lad.stab#1",
+    "lad.boom#0",
+    "lad.grab#0"
+   ],
+   "start": {
+    "pos": [
+     -19.979,
+     0,
+     -23.396
+    ],
+    "yaw": 43.43
+   },
+   "stage": {
+    "pos": [
+     -6.75,
+     0,
+     -11.5
+    ],
+    "yaw": 0
+   },
+   "driveT": [
+    0.87,
+    2.32
+   ],
+   "lockT": 3.2
+  },
+  {
+   "id": "PHOENIX",
+   "core": "phx.core#0",
+   "keys": [
+    "phx.core#0",
+    "phx.gun#0",
+    "phx.fan#0",
+    "phx.fan#1",
+    "phx.rotor#0",
+    "phx.tail#0"
+   ],
+   "start": {
+    "pos": [
+     29.06191579777245,
+     0,
+     -2.2910399286396474
+    ],
+    "yaw": 270
+   },
+   "stage": {
+    "pos": [
+     3.75,
+     9.2,
+     6.335000000000001
+    ],
+    "yaw": 270
+   },
+   "driveT": [
+    1.45,
+    3.25
+   ],
+   "lockT": 3.25
+  },
+  {
+   "id": "KITSUNE",
+   "core": "kit.core#0",
+   "keys": [
+    "kit.bogie#0",
+    "kit.bogie#1",
+    "kit.core#0",
+    "kit.mask#0",
+    "kit.tail#0"
+   ],
+   "start": {
+    "pos": [
+     1.6454202376874647e-15,
+     0,
+     26.7708758691328
+    ],
+    "yaw": -180
+   },
+   "stage": {
+    "pos": [
+     0,
+     0,
+     13.335
+    ],
+    "yaw": -180
+   },
+   "driveT": [
+    0.99,
+    2.44
+   ],
+   "lockT": 2.54
+  }
+ ],
+ "startPoses": {
+  "ASPIDOCHELONE": {
+   "pos": [
+    0,
+    0,
+    -31.352955726412098
+   ],
+   "yaw": 0
+  },
+  "BEHEMOTH": {
+   "pos": [
+    1.798108116083346e-15,
+    0,
+    40.017667013340166
+   ],
+   "yaw": -180
+  },
+  "LADON": {
+   "pos": [
+    -19.979,
+    0,
+    -23.396
+   ],
+   "yaw": 43.43
+  },
+  "PHOENIX": {
+   "pos": [
+    29.06191579777245,
+    0,
+    -2.2910399286396474
+   ],
+   "yaw": 270
+  },
+  "KITSUNE": {
+   "pos": [
+    1.6454202376874647e-15,
+    0,
+    26.7708758691328
+   ],
+   "yaw": -180
+  }
+ },
+ "site": {
+  "centre": [
+   0,
+   0,
+   0
+  ],
+  "yaw": 0,
+  "frame": "beast frame = site frame (origin on the ground at the site centre, faces +Z)"
+ },
+ "site_radius": 46.79757444673355,
+ "gunKeys": [
+  "asp.gun#0",
+  "asp.gun#1",
+  "beh.mortar#0",
+  "beh.mortar#1",
+  "phx.gun#0",
+  "kit.mask#0",
+  "kit.tail#0"
+ ],
+ "r2": {
+  "hz": 120,
+  "seconds": 0.2,
+  "overlap": {
+   "limit": 0.1,
+   "ok": true,
+   "pairs": 0,
+   "worst": []
+  },
+  "sink": {
+   "limit": 0.05,
+   "ok": true,
+   "depth": 0,
+   "key": "phx.gun#0",
+   "at": 0
+  },
+  "pop": {
+   "limit": 1.2,
+   "step": 0.016666666666666666,
+   "ok": true,
+   "move": 1.157,
+   "key": "lad.stab#1",
+   "at": 6.883,
+   "over": []
+  },
+  "note": "planner-space only (modules vs modules and ground y=0); the Ridgeback, level props and the call drive are not in the plan"
+ },
+ "planSeconds": 5.417572667
+}

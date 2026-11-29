@@ -1,0 +1,342 @@
+/**
+ * Machines owner: the five military machines as 35 detailed modules (src/sandbox/data.ts PIECES and VEHICLES).
+ * Each module is one Object3D in its PIECE frame (origin at the piece box centre, axes = Piece.size), built by the
+ * per-machine files (kitsune.ts, behemoth.ts, ladon.ts, phoenix.ts, aspidochelone.ts) with PartBuilder: one merged
+ * vertex-coloured body mesh, plus wheel sets, tread loops and spinners where something turns (rig.ts). Every mesh stays
+ * inside its piece box (R2); antennae, skids and the periscope are an `extra` mesh drawn only while in the vehicle.
+ *   unit.root (the game moves it) -> chassis (bob, sag; identity when at rest) -> modules at their VEHICLES placements
+ * Real models: manifest.json machines[id].file, one GLB node per module (`asp.gun_1`, hinge halves `_a` / `_b`), in the
+ * piece frame. Swapped in at load; a node larger than its piece box by more than 0.10 m is scaled down about its origin
+ * (one console.info per file). A missing file or entry keeps the code-built module, never a console error.
+ */
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { PIECE_BY_ID, VEHICLES } from '../../sandbox/data';
+import { keyOf } from '../../sandbox/measure';
+import { RigMaterial } from '../../gfx/materials';
+import { ModelMaterial } from '../../gfx/modelMaterial';
+import { UNIT_ORDER, type MachineId, type MachineUnit, type MachinesLike, type ModuleKey, type ModuleRef, type PlayCtx } from '../types';
+import { BASE } from './kit';
+import { ModuleSpec, makeModule, type ModuleRig } from './rig';
+import { kitBogie, kitCore, kitMask, kitTail } from './kitsune';
+import { behBlade, behCore, behHorn, behMortar, behTrack } from './behemoth';
+import { ladBoom, ladCarriage, ladCore, ladGrab, ladStab } from './ladon';
+import { phxCore, phxFan, phxGun, phxRotor, phxTail } from './phoenix';
+import { aspCore, aspCradle, aspGun, aspStern, aspWing } from './aspidochelone';
+
+const DEG = Math.PI / 180;
+const BUILD: Record<string, (s: ModuleSpec) => void> = {
+  'kit.core': kitCore, 'kit.mask': kitMask, 'kit.tail': kitTail, 'kit.bogie': kitBogie,
+  'beh.core': behCore, 'beh.track': behTrack, 'beh.blade': behBlade, 'beh.horn': behHorn, 'beh.mortar': behMortar,
+  'lad.core': ladCore, 'lad.carriage': ladCarriage, 'lad.boom': ladBoom, 'lad.grab': ladGrab, 'lad.stab': ladStab,
+  'phx.core': phxCore, 'phx.gun': phxGun, 'phx.fan': phxFan, 'phx.rotor': phxRotor, 'phx.tail': phxTail,
+  'asp.core': aspCore, 'asp.wing': aspWing, 'asp.gun': aspGun, 'asp.stern': aspStern, 'asp.cradle': aspCradle,
+};
+const SPECIAL_CD: Record<MachineId, number> = { KITSUNE: 9, BEHEMOTH: 6, LADON: 12, PHOENIX: 15, ASPIDOCHELONE: 14 };
+/** each machine's main weapon (unit.muzzle) */
+const MAIN_KEY: Record<MachineId, string> = {
+  KITSUNE: 'kit.mask#0', BEHEMOTH: 'beh.mortar#0', LADON: 'lad.grab#0', PHOENIX: 'phx.gun#0', ASPIDOCHELONE: 'asp.gun#0',
+};
+/** fire direction in the module frame for the gun pieces (default +Z) */
+const AIM: Record<string, [number, number, number]> = {
+  'beh.mortar': [0, Math.cos(17 * DEG), Math.sin(17 * DEG)],
+  'kit.tail': [0, Math.sin(41 * DEG), -Math.cos(41 * DEG)],
+};
+/** cold lamp glow colour per machine (never orange) */
+const GLOW = 0xdfe9ff;
+
+interface UnitLife {
+  mat: RigMaterial;
+  chassis: THREE.Group;
+  rigs: ModuleRig[];
+  dist: number;
+  rotorAng: number;
+  rotorFold: number;
+  sag: number;
+  smokeT: number;
+}
+
+export function createMachines(ctx: PlayCtx): MachinesLike {
+  const modules: Record<string, ModuleRef> = {};
+  const rigs: Record<string, ModuleRig> = {};
+  const units = {} as Record<MachineId, MachineUnit>;
+  const life = {} as Record<MachineId, UnitLife>;
+  const smokeAt = new THREE.Vector3();
+  let tris = 0, meshes = 0;
+
+  for (const id of UNIT_ORDER) {
+    const root = new THREE.Group();
+    root.name = `unit:${id}`;
+    ctx.scene.add(root);
+    const chassis = new THREE.Group();
+    chassis.name = `chassis:${id}`;
+    root.add(chassis);
+    const mat = new RigMaterial(GLOW);
+    mat.setGlow(1);
+    const L: UnitLife = { mat, chassis, rigs: [], dist: 0, rotorAng: 0, rotorFold: 0, sag: 0, smokeT: 0 };
+    life[id] = L;
+    for (const pl of VEHICLES[id]) {
+      const piece = PIECE_BY_ID[pl.piece];
+      const key = keyOf(pl);
+      const spec = new ModuleSpec(piece, BASE[id]);
+      BUILD[piece.id](spec);
+      const rig = makeModule(spec, mat, key);
+      const homePos = new THREE.Vector3(pl.pos[0], pl.pos[1], pl.pos[2]);
+      const homeQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(pl.rot[0] * DEG, pl.rot[1] * DEG, pl.rot[2] * DEG, 'YXZ'));
+      rig.obj.position.copy(homePos);
+      rig.obj.quaternion.copy(homeQuat);
+      chassis.add(rig.obj);
+      modules[key] = { key, piece, unit: id, obj: rig.obj, knee: 0, homePos, homeQuat };
+      rigs[key] = rig;
+      L.rigs.push(rig);
+      tris += rig.tris;
+      meshes += 1 + (rig.bodyB ? 1 : 0) + (rig.extra ? 1 : 0) + rig.wheels.length + rig.treads.length + rig.spinners.length;
+    }
+    const mainRig = rigs[MAIN_KEY[id]];
+    const mainLocal = (mainRig.muzzle ?? mainRig.anchors.jaw ?? new THREE.Vector3()).clone();
+    const isPhx = id === 'PHOENIX';
+    const core = L.rigs.find((r) => r.piece.kind === 'core');
+    const unit: MachineUnit = {
+      id, root, yaw: 0, speed: 0, hp: 100, maxHp: 100, disabled: false,
+      specialCd: 0, specialMax: SPECIAL_CD[id], inVehicle: true,
+      drive(dt, speed, t) {
+        const d = speed * dt;
+        L.dist += d;
+        for (const r of L.rigs) {
+          for (const w of r.wheels) w.roll(d);
+          for (const tr of r.treads) tr.setOffset(-L.dist);
+        }
+        // altitude (Phoenix): rotor speed, bob and fold all follow it
+        let k = 0;
+        if (isPhx) {
+          const g = ctx.level ? ctx.level.groundY(root.position.x, root.position.z) : 0;
+          k = Math.min(1, Math.max(0, (root.position.y - g) / 12));
+        }
+        spin(L, dt, isPhx ? k : 1, speed, isPhx);
+        // chassis: Phoenix bob and lean; disabled sag
+        const target = unit.disabled ? 1 : 0;
+        L.sag += Math.max(-dt * 1.5, Math.min(dt * 1.5, target - L.sag));
+        const s = L.sag * L.sag * (3 - 2 * L.sag);
+        const lean = Math.max(-1, Math.min(1, speed / 30));
+        chassis.position.set(0, (isPhx ? Math.sin(t * 1.7) * 0.22 * k : 0) - 0.1 * s, 0);
+        chassis.rotation.set((isPhx ? lean * 0.14 * k : 0) + 0.035 * s, 0, (isPhx ? Math.sin(t * 1.1) * 0.03 * k : 0) + 0.06 * s);
+        mat.setGlow(1 - 0.85 * s);
+        if (unit.disabled) {
+          L.smokeT -= dt;
+          if (L.smokeT <= 0) {
+            L.smokeT = 0.33;
+            if (core) {
+              core.obj.updateWorldMatrix(true, false);
+              smokeAt.set(0, core.piece.size[1] * 0.5, 0);
+              core.obj.localToWorld(smokeAt);
+              ctx.events.emit('machine.smoke', { id, at: smokeAt, k: s });
+            }
+          }
+        } else L.smokeT = 0;
+      },
+      muzzle(out) {
+        mainRig.obj.updateWorldMatrix(true, false);
+        return mainRig.obj.localToWorld(out.copy(mainLocal));
+      },
+    };
+    units[id] = unit;
+  }
+
+  /** spinners: rotor (A, and B 90 deg ahead unless folded), fans, props, tail fan. k = Phoenix altitude 0..1. */
+  function spin(L: UnitLife, dt: number, k: number, speed: number, phx: boolean): void {
+    if (phx) {
+      const rate = 15 * Math.min(1, k / 0.15);
+      L.rotorAng += rate * dt;
+      const fold = k < 0.04 ? 1 : 0;
+      L.rotorFold += Math.max(-dt * 1.2, Math.min(dt * 1.2, fold - L.rotorFold));
+      if (L.rotorFold > 0 && rate < 1) {
+        const near = Math.round(L.rotorAng / Math.PI) * Math.PI;
+        L.rotorAng += (near - L.rotorAng) * Math.min(1, dt * 3);
+      }
+    }
+    for (const r of L.rigs) for (const s of r.spinners) {
+      if (!s.obj.parent || !s.obj.visible) continue;
+      switch (s.kind) {
+        case 'rotorA': s.obj.rotation.y = L.rotorAng; break;
+        case 'rotorB': s.obj.rotation.y = L.rotorAng + (Math.PI / 2) * (1 - L.rotorFold); break;
+        case 'fan': s.obj.rotation.z += (4 + 26 * k) * dt; break;
+        case 'tailfan': s.obj.rotation.x += 40 * k * dt; break;
+        case 'prop': s.obj.rotation.z += (1.5 + Math.abs(speed) * 0.9) * dt; break;
+        case 'roll': s.obj.rotation.x += speed * dt; break;
+      }
+    }
+  }
+
+  const setKnee = (key: ModuleKey, deg: number): void => {
+    const m = modules[key];
+    m.knee = deg;
+    const r = rigs[key];
+    if (!r.pivot || !r.bHolder) return;
+    const h = m.piece.size[1];
+    r.pivot.position.y = deg >= 0 ? h / 2 : -h / 2;
+    r.bHolder.position.y = -r.pivot.position.y;
+    r.pivot.rotation.x = deg * DEG;
+  };
+
+  const api: MachinesLike = {
+    units, modules,
+    takeModule(key, parent) {
+      const m = modules[key];
+      const r = rigs[key];
+      parent.attach(m.obj);
+      units[m.unit].inVehicle = false;
+      if (r.extra) r.extra.visible = false;
+      if (r.spinners.length && m.unit === 'PHOENIX') { // a rotor out of its vehicle is folded into its box
+        const L = life.PHOENIX;
+        L.rotorFold = 1;
+        L.rotorAng = Math.round(L.rotorAng / Math.PI) * Math.PI;
+        for (const s of r.spinners) if (s.kind === 'rotorA' || s.kind === 'rotorB') s.obj.rotation.y = L.rotorAng;
+      }
+      return m;
+    },
+    setModulePose(key, pos, quat, knee) {
+      const m = modules[key];
+      m.obj.position.copy(pos);
+      m.obj.quaternion.copy(quat);
+      if (knee !== undefined && knee !== m.knee) setKnee(key, knee);
+    },
+    setKnee,
+    returnAll() {
+      for (const key in modules) {
+        const m = modules[key];
+        const L = life[m.unit];
+        if (m.obj.parent !== L.chassis) L.chassis.add(m.obj);
+        m.obj.position.copy(m.homePos);
+        m.obj.quaternion.copy(m.homeQuat);
+        if (m.knee !== 0) setKnee(key, 0);
+        const r = rigs[key];
+        if (r.extra) r.extra.visible = true;
+      }
+      for (const id of UNIT_ORDER) units[id].inVehicle = true;
+    },
+    update(dt, t) {
+      for (const id of UNIT_ORDER) {
+        const u = units[id];
+        if (u.inVehicle) u.drive(dt, u.speed, t);
+        else spin(life[id], dt, 0, 0, id === 'PHOENIX'); // out of the vehicle: rotor stays folded, fans idle
+      }
+    },
+    reset() {
+      api.returnAll();
+      for (const id of UNIT_ORDER) {
+        const u = units[id], L = life[id];
+        u.hp = u.maxHp; u.disabled = false; u.specialCd = 0; u.speed = 0;
+        L.sag = 0; L.smokeT = 0; L.chassis.position.set(0, 0, 0); L.chassis.rotation.set(0, 0, 0); L.mat.setGlow(1);
+      }
+    },
+    moduleMuzzle(key, out) {
+      const r = rigs[key];
+      if (!r || !r.muzzle) return false;
+      out.copy(r.muzzle);
+      return true;
+    },
+    moduleAim(key, out) {
+      const r = rigs[key];
+      if (!r || !r.muzzle) return false;
+      const a = AIM[r.piece.id];
+      if (a) out.set(a[0], a[1], a[2]); else out.set(0, 0, 1);
+      return true;
+    },
+    anchor(id, name, out) {
+      const L = life[id];
+      if (!L) return false;
+      for (const r of L.rigs) {
+        const a = r.anchors[name];
+        if (!a) continue;
+        r.obj.updateWorldMatrix(true, false);
+        r.obj.localToWorld(out.copy(a));
+        return true;
+      }
+      return false;
+    },
+  };
+
+  const stats = { tris, meshes, glb: {} as Record<string, string> };
+  api.modelsReady = loadModels(ctx, rigs, life, stats).catch((e) => { console.info('machines: real models skipped:', String(e)); });
+  (window as unknown as { __machines: unknown }).__machines = { stats, ready: api.modelsReady, rigs };
+  return api;
+}
+
+// ------------------------------------------------------------------------------------------------------------------
+// Real-model swap
+// ------------------------------------------------------------------------------------------------------------------
+async function loadModels(ctx: PlayCtx, rigs: Record<string, ModuleRig>, life: Record<MachineId, UnitLife>, stats: { glb: Record<string, string> }): Promise<void> {
+  if (ctx.flags.get('blockout') === '1') return;
+  const list = ctx.manifest?.machines ?? {};
+  for (const id of UNIT_ORDER) {
+    const entry = list[id];
+    if (!entry?.file) continue;
+    const file = entry.file;
+    try {
+      const res = await fetch(`assets/play/${file}`);
+      if (!res.ok) { console.info(`machines: ${file} missing, code-built ${id}`); stats.glb[id] = 'missing'; continue; }
+      const buf = await res.arrayBuffer();
+      if (buf.byteLength < 12 || new TextDecoder().decode(new Uint8Array(buf, 0, 4)) !== 'glTF') {
+        console.info(`machines: ${file} missing, code-built ${id}`); stats.glb[id] = 'missing'; continue;
+      }
+      const gltf = await new GLTFLoader().parseAsync(buf, 'assets/play/');
+      gltf.scene.updateMatrixWorld(true);
+      const byName = new Map<string, THREE.Mesh>();
+      gltf.scene.traverse((o) => { if ((o as THREE.Mesh).isMesh) byName.set(o.name, o as THREE.Mesh); });
+      // GLTFLoader may name a single-primitive mesh after its node, or its parent node carries the name
+      gltf.scene.traverse((o) => { if (!(o as THREE.Mesh).isMesh && o.children.length === 1 && (o.children[0] as THREE.Mesh).isMesh && !byName.has(o.name)) byName.set(o.name, o.children[0] as THREE.Mesh); });
+      let material: THREE.Material | null = null;
+      const L = life[id];
+      const scaled: string[] = [];
+      let used = 0;
+      const place = (src: THREE.Mesh, parent: THREE.Object3D, size: readonly number[], name: string): void => {
+        const g = src.geometry.clone();
+        g.applyMatrix4(src.matrixWorld);
+        for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'uv') g.deleteAttribute(k);
+        g.computeBoundingBox();
+        const bb = g.boundingBox!;
+        let s = 1;
+        for (let a = 0; a < 3; a++) {
+          const lim = size[a] / 2 + 0.1;
+          const mx = Math.max(Math.abs(bb.min.getComponent(a)), Math.abs(bb.max.getComponent(a)));
+          if (mx > lim) s = Math.min(s, lim / mx);
+        }
+        if (s < 1) { g.scale(s, s, s); scaled.push(`${name} x${s.toFixed(3)}`); }
+        if (!material) {
+          const sm = (Array.isArray(src.material) ? src.material[0] : src.material) as THREE.MeshStandardMaterial;
+          if (sm?.map) { sm.map.colorSpace = THREE.SRGBColorSpace; material = new ModelMaterial(sm.map, L.mat.cel); }
+          else material = new THREE.MeshToonMaterial({ color: sm?.color ?? 0x777777 });
+        }
+        const m = new THREE.Mesh(g, material);
+        m.name = `glb:${name}`; m.castShadow = true; m.receiveShadow = true;
+        parent.add(m);
+        used++;
+      };
+      for (const key in rigs) {
+        const r = rigs[key];
+        if (r.piece.machine !== id) continue;
+        const base = key.replace('#', '_');
+        // GLTFLoader sanitises node names ('beh.blade_0' -> 'behblade_0'); look up both spellings
+        const get = (n: string): THREE.Mesh | undefined => byName.get(n) ?? byName.get(THREE.PropertyBinding.sanitizeNodeName(n));
+        const whole = get(base), a = get(`${base}_a`), b = get(`${base}_b`);
+        if (!whole && !a && !b) continue;
+        for (const o of r.code) o.visible = false;
+        if (r.extra) { r.extra.removeFromParent(); r.extra = null; } // the model carries its own skids / masts
+        const rotor = r.spinners.find((sp) => sp.kind === 'rotorA');
+        if (rotor && whole) { // the model's rotor spins in flight like the code one (its blades come folded in the box)
+          rotor.obj.visible = true;
+          for (const c of rotor.obj.children) c.visible = false;
+          place(whole, rotor.obj, r.piece.size, base);
+        } else if (a || b) {
+          if (a) place(a, r.obj, r.piece.size, `${base}_a`);
+          if (b) place(b, r.bHolder ?? r.obj, r.piece.size, `${base}_b`);
+        } else if (whole) place(whole, r.obj, r.piece.size, base);
+      }
+      stats.glb[id] = `${file}: ${used} nodes`;
+      if (scaled.length) console.info(`machines: ${file}: scaled ${scaled.length} node(s) down to fit their piece boxes (R2): ${scaled.join(', ')}`);
+    } catch (e) {
+      console.info(`machines: ${file} not used (${String(e)}), code-built ${id}`);
+      stats.glb[id] = 'error';
+    }
+  }
+}

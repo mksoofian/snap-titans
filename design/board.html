@@ -1,0 +1,544 @@
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>Snap Titans</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Kanit:ital,wght@1,700;1,800&family=Nunito:wght@400;700;800&display=swap">
+<style>
+/* Layout: one concept-art sheet. Navy-ruled panels with the title sitting on the rule, as on the
+   studio's cast boards. Art sits on plates in the paper colour so it reads as part of the sheet. */
+:root {
+  --paper: #F6E7D7;
+  --paper-2: #EDDAC5;
+  --ink: #14234B;
+  --ink-2: #4A5576;
+  --rule: #14234B;
+  --brass: #94650F;
+  --plate: #F6E7D7;
+  --plate-ink: #14234B;
+  --coral: #E2574C;
+  --cobalt: #2B46C0;
+  --sun: #EFAE17;
+  --mint: #6DBF95;
+  --violet: #8A46C2;
+  --display: 'Kanit', 'Arial Black', 'Helvetica Neue', sans-serif;
+  --body: 'Nunito', ui-rounded, 'Avenir Next', 'Segoe UI', system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #0F1830; --paper-2: #1A2645; --ink: #F6E7D7; --ink-2: #B9BFD3;
+    --rule: #8090BC; --brass: #E7B955; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #0F1830; --paper-2: #1A2645; --ink: #F6E7D7; --ink-2: #B9BFD3;
+  --rule: #8090BC; --brass: #E7B955; color-scheme: dark;
+}
+
+body { background: var(--paper); color: var(--ink); font: 400 1.0625rem/1.5 var(--body); }
+.sheet {
+  max-width: 1120px; margin: 0 auto; padding-block: 28px 56px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+h1, h2, h3, h4, p, ul, ol, dl, dd, figure { margin: 0; }
+ul, ol { padding: 0; list-style: none; }
+h1, h2, h3 { font-family: var(--display); font-style: italic; font-weight: 800; text-transform: uppercase; text-wrap: balance; }
+b, strong { font-weight: 800; }
+.label { font: 800 .74rem/1.2 var(--body); letter-spacing: .09em; text-transform: uppercase; color: var(--ink-2); }
+.plate { background: var(--plate); border-radius: 10px; overflow: hidden; }
+.plate img { display: block; width: 100%; height: auto; }
+figcaption { font-size: .85rem; color: var(--ink-2); padding-top: .4rem; }
+
+/* masthead */
+.mast { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 370px); gap: clamp(16px, 4vw, 44px); align-items: center; }
+.mast-text { display: flex; flex-direction: column; gap: 1.1rem; min-width: 0; }
+h1 { font-size: clamp(3.4rem, 13vw, 8rem); line-height: .86; letter-spacing: -.01em; }
+h1 span { display: block; }
+h1 .t2 { color: var(--brass); }
+.tag { font-size: clamp(1.1rem, 2.2vw, 1.4rem); font-weight: 700; max-width: 30ch; }
+.pitch { display: flex; flex-direction: column; gap: .5rem; max-width: 62ch; }
+.pitch li { padding-left: 1.3rem; position: relative; }
+.pitch li::before { content: ""; position: absolute; left: 0; top: .5em; width: .6rem; height: .6rem; border-radius: 50%; background: var(--brass); }
+.hero { align-self: stretch; display: flex; flex-direction: column; justify-content: center; background: none; }
+.hero img { border-radius: 10px; background: var(--plate); }
+
+/* panels: title sits on the frame line */
+.panel { border: 2px solid var(--rule); border-radius: 6px; margin-top: 3rem; padding: 0 clamp(14px, 3vw, 28px) clamp(18px, 3vw, 28px); display: flex; flex-direction: column; gap: 1.25rem; }
+.panel > h2 { font-size: clamp(1.4rem, 3.6vw, 2.1rem); line-height: 1; width: fit-content; max-width: 100%; background: var(--paper); padding: 0 .4em; margin: -.55em 0 0 -.4em; }
+.lede { max-width: 66ch; }
+
+/* battle beats and snap sequence */
+.strip { display: grid; gap: 0; border: 2px solid var(--rule); border-radius: 6px; }
+.strip li { padding: .8rem .9rem; min-width: 0; display: flex; flex-direction: column; gap: .2rem; }
+.strip li + li { border-left: 2px solid var(--rule); }
+.strip .when { font: italic 800 1rem/1 var(--display); color: var(--brass); font-variant-numeric: tabular-nums; }
+.strip h3 { font-size: 1.15rem; line-height: 1.05; }
+.strip p { font-size: .93rem; }
+.strip.b4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.strip.b5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+
+/* machines */
+.rig { display: grid; grid-template-columns: 210px minmax(0, 1fr) minmax(0, 1fr); gap: clamp(14px, 2.6vw, 28px); align-items: start; padding-top: 1.25rem; border-top: 1px solid var(--rule); }
+.rig:first-of-type { border-top: 0; padding-top: 0; }
+.rig > div { display: flex; flex-direction: column; gap: .55rem; min-width: 0; }
+.rig h3 { font-size: 1.9rem; line-height: 1; display: flex; align-items: center; gap: .5rem; }
+.dot { width: .8em; height: .8em; border-radius: 50%; background: var(--c); border: 2px solid var(--ink); flex: none; display: inline-block; }
+.kind { font-weight: 700; }
+.kit { display: flex; flex-direction: column; gap: .45rem; }
+.kit dt, .shape .label { margin-bottom: .1rem; }
+.shape { border: 2px solid var(--rule); border-radius: 6px; padding: .6rem .75rem; display: flex; flex-direction: column; gap: .15rem; }
+.shape p { font-size: .93rem; }
+
+/* titan builder */
+.builder { display: grid; grid-template-columns: minmax(0, 250px) minmax(0, 1fr); gap: clamp(16px, 4vw, 40px); align-items: center; }
+.builder svg { width: 100%; height: auto; display: block; }
+.builder svg .part { stroke: var(--ink); stroke-width: 3; transition: fill .25s; }
+.builder svg .wing { stroke: var(--ink); stroke-width: 2; fill: var(--mint); opacity: .55; }
+.builder svg .star { fill: var(--paper); stroke: var(--ink); stroke-width: 2; }
+.build-ui { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
+.picks { display: flex; flex-wrap: wrap; gap: .8rem 1.4rem; align-items: end; }
+.pick { display: flex; flex-direction: column; gap: .3rem; }
+.seg { display: inline-flex; border: 2px solid var(--ink); border-radius: 999px; overflow: hidden; }
+.seg button, .btn { font: 800 .95rem/1 var(--body); color: var(--ink); background: transparent; border: 0; padding: .6rem 1rem; cursor: pointer; }
+.seg button + button { border-left: 2px solid var(--ink); }
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+.btn { border: 2px solid var(--ink); border-radius: 999px; }
+.btn:hover, .seg button:hover { text-decoration: underline; }
+button:focus-visible { outline: 3px solid var(--brass); outline-offset: 2px; }
+.lineup-name { font: italic 800 clamp(1.5rem, 4vw, 2.2rem)/1 var(--display); text-transform: uppercase; }
+.loadout { display: flex; flex-direction: column; gap: .4rem; }
+.loadout li { display: grid; grid-template-columns: 6.2rem minmax(0, 1fr); gap: .6rem; align-items: baseline; }
+.loadout .who { display: inline-flex; align-items: center; gap: .35rem; font-weight: 800; }
+.loadout .dot { width: .7rem; height: .7rem; }
+
+.forms { display: flex; flex-direction: column; }
+.forms li { display: grid; grid-template-columns: 9.5rem minmax(0, 1fr); gap: .1rem 1rem; padding: .55rem 0; border-top: 1px solid var(--rule); align-items: baseline; }
+.forms li:first-child { border-top: 0; }
+.forms .nm { font: italic 800 1.15rem/1.1 var(--display); text-transform: uppercase; grid-row: span 2; }
+.forms li > :not(.nm) { grid-column: 2; }
+.forms .who { font-weight: 800; font-size: .93rem; }
+.two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem clamp(16px, 4vw, 40px); }
+.two > div { display: flex; flex-direction: column; gap: .5rem; min-width: 0; }
+.three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem clamp(14px, 3vw, 28px); }
+.three > li, .three > div { display: flex; flex-direction: column; gap: .2rem; min-width: 0; }
+.sub { font: italic 800 1.2rem/1.1 var(--display); text-transform: uppercase; }
+
+/* cast and monsters */
+.roster { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .9rem clamp(14px, 3vw, 28px); counter-reset: n; }
+.roster li { counter-increment: n; display: grid; grid-template-columns: 1.7rem minmax(0, 1fr); gap: .1rem .4rem; }
+.roster li::before { content: counter(n); font: italic 800 1.25rem/1.15 var(--display); color: var(--brass); }
+.roster li > * { grid-column: 2; }
+.roster b { font-size: 1.05rem; }
+.aside { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: clamp(14px, 3vw, 28px); align-items: center; border-top: 1px solid var(--rule); padding-top: 1.25rem; }
+.aside > div { display: flex; flex-direction: column; gap: .4rem; min-width: 0; }
+
+/* story */
+.chapters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.1rem clamp(16px, 4vw, 40px); counter-reset: ch; }
+.chapters li { counter-increment: ch; display: flex; flex-direction: column; gap: .2rem; min-width: 0; }
+.chapters h3 { font-size: 1.3rem; line-height: 1.05; }
+.chapters h3::before { content: counter(ch) "  "; color: var(--brass); white-space: pre; }
+.new { font-size: .93rem; color: var(--ink-2); }
+.new b { color: var(--ink); }
+
+/* controls */
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; min-width: 560px; }
+th, td { text-align: left; padding: .5rem .8rem .5rem 0; border-top: 1px solid var(--rule); vertical-align: top; }
+thead th { border-top: 0; }
+kbd { font: 800 .85rem/1 var(--body); border: 2px solid var(--ink); border-radius: 5px; padding: .1rem .35rem; white-space: nowrap; }
+
+.steps { display: flex; flex-direction: column; gap: .7rem; counter-reset: st; }
+.steps li { counter-increment: st; display: grid; grid-template-columns: 1.9rem minmax(0, 1fr); gap: .5rem; }
+.steps li::before { content: counter(st); font: italic 800 1.4rem/1.1 var(--display); color: var(--brass); }
+.steps .now { font-weight: 800; }
+.calls { display: flex; flex-direction: column; gap: .4rem; }
+.calls li { padding-left: 1.3rem; position: relative; }
+.calls li::before { content: ""; position: absolute; left: 0; top: .5em; width: .6rem; height: .6rem; border-radius: 50%; background: var(--brass); }
+.foot { margin-top: 2rem; font-size: .9rem; color: var(--ink-2); max-width: 70ch; }
+
+@media (max-width: 860px) {
+  .mast { grid-template-columns: minmax(0, 1fr); }
+  .hero { max-width: 420px; }
+  .rig { grid-template-columns: 150px minmax(0, 1fr); }
+  .rig > div:last-child { grid-column: 1 / -1; }
+  .strip.b4, .strip.b5 { grid-template-columns: minmax(0, 1fr); }
+  .strip li + li { border-left: 0; border-top: 2px solid var(--rule); }
+  .two, .three, .chapters { grid-template-columns: minmax(0, 1fr); }
+  .roster { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 520px) {
+  .rig { grid-template-columns: minmax(0, 1fr); }
+  .rig .plate { max-width: 220px; }
+  .builder { grid-template-columns: minmax(0, 1fr); }
+  .builder svg { max-width: 210px; margin: 0 auto; }
+  .roster { grid-template-columns: minmax(0, 1fr); }
+  .aside { grid-template-columns: minmax(0, 1fr); }
+  .aside .plate { max-width: 220px; }
+}
+@media (prefers-reduced-motion: reduce) { .builder svg .part { transition: none; } }
+</style>
+
+<div class="sheet">
+
+<header class="mast">
+  <div class="mast-text">
+    <p class="label">Game concept · Board 1, revision 3 · 18 Nov 2026</p>
+    <h1><span>Snap</span><span class="t2">Titans</span></h1>
+    <p class="tag">Five animal machines. Snap them together. Unwind the giant clockwork monsters.</p>
+    <ul class="pitch">
+      <li>You drive five animal machines around Zip's harbour town, blasting and battering Dr. Clockwork's giant wind-up monsters.</li>
+      <li>Fill the Snap meter, press SNAP, and the machines fold up and lock together into a Titan. Which machine goes where changes the weapons.</li>
+      <li>Nobody gets hurt. A beaten monster pops its wind-up key, unwinds and falls into a heap of gears.</li>
+      <li>Easy to pick up: two buttons and auto-aim. The depth is in which line-up you build.</li>
+    </ul>
+  </div>
+  <figure class="hero">
+    <img src="img/titan.jpg" width="880" height="1320" alt="The Five-Star Titan: a colossal armoured robot with red rhino-bulldozer legs, a blue elephant rescue truck chest, a yellow giraffe crane arm, a violet whale cannon arm with an open hand, and a green dragonfly helicopter head.">
+    <figcaption>The Five-Star Titan, Vanguard line-up. Concept art.</figcaption>
+  </figure>
+</header>
+
+<section class="panel" id="battle">
+  <h2>One battle</h2>
+  <ol class="strip b4">
+    <li><span class="when">1</span><h3>Roll out</h3><p>Drive one machine, the others follow. Clear the little wind-up bots and find the monster's weak spot.</p></li>
+    <li><span class="when">2</span><h3>Snap</h3><p>Every strike and blast fills the Snap meter. When it is full, press SNAP and tap along as the parts lock in.</p></li>
+    <li><span class="when">3</span><h3>Titan brawl</h3><p>Now you are as big as the monster. Strike, block and blast with the weapons your line-up gave you.</p></li>
+    <li><span class="when">4</span><h3>Finisher</h3><p>Charge the Star Cannon or call the Five-Star Strike. The key pops, the monster unwinds, gears rain down.</p></li>
+  </ol>
+</section>
+
+<section class="panel" id="machines">
+  <h2>The machines</h2>
+  <p class="lede">Each one is an animal and a vehicle. Each has a blaster, a strike, and two shapes it can fold into when it joins a Titan.</p>
+
+  <article class="rig" style="--c: var(--coral)">
+    <figure class="plate"><img src="img/rumble.jpg" width="880" height="880" alt="Tremor, an armoured coral-red rhino bulldozer with gold horns, a steel blade and tank treads."></figure>
+    <div>
+      <h3><span class="dot"></span>Tremor</h3>
+      <p class="kind">Rhino bulldozer. The strong one. Pilot: Boone.</p>
+      <dl class="kit">
+        <div><dt class="label">Blaster</dt><dd><b>Rubble Cannon.</b> Fires chunks of rubble that knock giants back.</dd></div>
+        <div><dt class="label">Strike</dt><dd><b>Horn Charge.</b> Hold to rev, let go to ram.</dd></div>
+      </dl>
+    </div>
+    <div>
+      <div class="shape"><span class="label">Snaps in as legs</span><b>Quake Treads</b><p>Splits nose to tail. Each tread pod stands on end as a boot, the blade halves become toe caps, the horn lands on the knee.</p></div>
+      <div class="shape"><span class="label">Or as an arm</span><b>Horn Hammer</b><p>Treads fold back into a shoulder. The head becomes the fist, horn first.</p></div>
+    </div>
+  </article>
+
+  <article class="rig" style="--c: var(--cobalt)">
+    <figure class="plate"><img src="img/splash.jpg" width="880" height="880" alt="Torrent, an armoured cobalt-blue elephant rescue truck firing its trunk water cannon."></figure>
+    <div>
+      <h3><span class="dot"></span>Torrent</h3>
+      <p class="kind">Elephant rescue truck. The captain. Pilot: Marina.</p>
+      <dl class="kit">
+        <div><dt class="label">Blaster</dt><dd><b>Water Lance.</b> Hold for a high-pressure jet. Soaked giants slow down and short out.</dd></div>
+        <div><dt class="label">Strike</dt><dd><b>Ladder Slam.</b> The ladder swings over like a catapult.</dd></div>
+      </dl>
+    </div>
+    <div>
+      <div class="shape"><span class="label">Snaps in as the core</span><b>Floodgate</b><p>The cab tilts up so the face is the chest. Ears open as chest plates, the ladder straightens into a spine, wheels tuck in at the hips.</p></div>
+      <div class="shape"><span class="label">Or as an arm</span><b>Deluge Cannon</b><p>The truck stands on end as the upper arm. The trunk stretches into a hose forearm.</p></div>
+    </div>
+  </article>
+
+  <article class="rig" style="--c: var(--sun)">
+    <figure class="plate"><img src="img/stretch.jpg" width="880" height="880" alt="Gantry, a yellow giraffe-shaped heavy crane with a telescoping boom neck and a gold hook."></figure>
+    <div>
+      <h3><span class="dot"></span>Gantry</h3>
+      <p class="kind">Giraffe crane. The tall one. Pilot: Tate.</p>
+      <dl class="kit">
+        <div><dt class="label">Blaster</dt><dd><b>Grapple Hook.</b> Fires the hook. Grab, yank, swing and throw.</dd></div>
+        <div><dt class="label">Strike</dt><dd><b>Boom Drop.</b> Brings the whole boom down from above.</dd></div>
+      </dl>
+    </div>
+    <div>
+      <div class="shape"><span class="label">Snaps in as an arm</span><b>Long Reach</b><p>The truck becomes the shoulder, the neck telescopes to three times its length, the hook is the hand.</p></div>
+      <div class="shape"><span class="label">Or as legs</span><b>High Stride</b><p>The boom splits lengthwise into two tall stilt legs. The Titan stands twice as high and steps over buildings.</p></div>
+    </div>
+  </article>
+
+  <article class="rig" style="--c: var(--mint)">
+    <figure class="plate"><img src="img/whirl.jpg" width="880" height="880" alt="Darter, a mint-green dragonfly scout helicopter with a dark faceted canopy and four teal blade wings."></figure>
+    <div>
+      <h3><span class="dot"></span>Darter</h3>
+      <p class="kind">Dragonfly helicopter. The fast one. Pilot: Piper.</p>
+      <dl class="kit">
+        <div><dt class="label">Blaster</dt><dd><b>Gale Cannon.</b> A blast of wind that sends shots back where they came from.</dd></div>
+        <div><dt class="label">Strike</dt><dd><b>Dive Strike.</b> A diving strike from the sky.</dd></div>
+      </dl>
+    </div>
+    <div>
+      <div class="shape"><span class="label">Snaps in as the crest</span><b>Rotor Crest</b><p>Lands on the shoulders as the helmet. The canopy becomes the visor, the wings spread behind as a rotor cape. The Titan can hover.</p></div>
+      <div class="shape"><span class="label">Or as an arm</span><b>Rotor Shield</b><p>The wings spin into a round shield that blocks hits and throws sand, darts and debris back.</p></div>
+    </div>
+  </article>
+
+  <article class="rig" style="--c: var(--violet)">
+    <figure class="plate"><img src="img/bloop.jpg" width="880" height="880" alt="Fathom, an armoured violet whale-shaped submarine hovering on a ring of mist."></figure>
+    <div>
+      <h3><span class="dot"></span>Fathom</h3>
+      <p class="kind">Whale submarine. The calm one. Pilot: Juno.</p>
+      <dl class="kit">
+        <div><dt class="label">Blaster</dt><dd><b>Pressure Cannon.</b> Seals wind-up bots in pressure spheres and lifts them out of the fight.</dd></div>
+        <div><dt class="label">Strike</dt><dd><b>Breach.</b> Surges up from below and throws a giant off its feet.</dd></div>
+      </dl>
+    </div>
+    <div>
+      <div class="shape"><span class="label">Snaps in as an arm</span><b>Depth Cannon</b><p>The tail clamps onto the shoulder and the bow doors open as the muzzle.</p></div>
+      <div class="shape"><span class="label">Or as the core</span><b>Pressure Hull</b><p>Stands up on its tail with the throat plates forward. The fins become shoulder sockets.</p></div>
+    </div>
+  </article>
+</section>
+
+<section class="panel" id="build">
+  <h2>Build a Titan</h2>
+  <p class="lede">A Titan needs a core. Everything else is your choice. All five together make the Five-Star Titan, one gold star for each machine. There are eight ways to build it. Try them.</p>
+
+  <div class="builder">
+    <svg viewBox="0 0 260 340" role="img" aria-labelledby="svgt">
+      <title id="svgt">Block diagram of the Five-Star Titan, seen from the front, coloured by which machine fills each slot.</title>
+      <ellipse class="wing" cx="74" cy="40" rx="34" ry="9" transform="rotate(-18 74 40)"/>
+      <ellipse class="wing" cx="186" cy="40" rx="34" ry="9" transform="rotate(18 186 40)"/>
+      <rect class="part" id="t-crest" x="100" y="12" width="60" height="48" rx="14"/>
+      <rect class="part" id="t-armR" x="34" y="70" width="40" height="112" rx="13"/>
+      <rect class="part" id="t-armL" x="186" y="70" width="40" height="112" rx="13"/>
+      <rect class="part" id="t-legR" x="86" y="166" width="40" height="112" rx="11"/>
+      <rect class="part" id="t-legL" x="134" y="166" width="40" height="112" rx="11"/>
+      <rect class="part" id="t-core" x="80" y="64" width="100" height="98" rx="16"/>
+      <path class="star" d="M130 92l6.5 13.2 14.5 2.1-10.5 10.2 2.5 14.5-13-6.8-13 6.8 2.5-14.5-10.5-10.2 14.5-2.1z"/>
+    </svg>
+
+    <div class="build-ui">
+      <div class="picks">
+        <div class="pick"><span class="label" id="lb-legs">Legs</span>
+          <div class="seg" role="group" aria-labelledby="lb-legs">
+            <button type="button" id="legs-rumble" data-slot="legs" data-rig="rumble" aria-pressed="true">Tremor</button>
+            <button type="button" id="legs-stretch" data-slot="legs" data-rig="stretch" aria-pressed="false">Gantry</button>
+          </div>
+        </div>
+        <div class="pick"><span class="label" id="lb-core">Core</span>
+          <div class="seg" role="group" aria-labelledby="lb-core">
+            <button type="button" id="core-splash" data-slot="core" data-rig="splash" aria-pressed="true">Torrent</button>
+            <button type="button" id="core-bloop" data-slot="core" data-rig="bloop" aria-pressed="false">Fathom</button>
+          </div>
+        </div>
+        <button type="button" class="btn" id="swap-arms">Swap arms</button>
+      </div>
+      <div>
+        <p class="label">Five-Star Titan line-up</p>
+        <p class="lineup-name" id="lineup-name">Vanguard</p>
+        <p id="lineup-note">Sturdy all-rounder. The one on the box.</p>
+      </div>
+      <ul class="loadout" id="loadout" aria-live="polite">
+        <li><span class="label">Right arm</span><span><span class="who"><span class="dot" style="--c: var(--sun)"></span>Gantry</span> · <b>Long Reach.</b> Grabs from far away and pulls monsters in.</span></li>
+        <li><span class="label">Left arm</span><span><span class="who"><span class="dot" style="--c: var(--violet)"></span>Fathom</span> · <b>Depth Cannon.</b> One pressure sphere locks up a giant's arm.</span></li>
+        <li><span class="label">Core</span><span><span class="who"><span class="dot" style="--c: var(--cobalt)"></span>Torrent</span> · <b>Floodgate.</b> A wide water burst from the chest.</span></li>
+        <li><span class="label">Legs</span><span><span class="who"><span class="dot" style="--c: var(--coral)"></span>Tremor</span> · <b>Quake Treads.</b> A stomp sends a shockwave down the street.</span></li>
+        <li><span class="label">Crest</span><span><span class="who"><span class="dot" style="--c: var(--mint)"></span>Darter</span> · <b>Rotor Crest.</b> Hover, glide, and a twister from above.</span></li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="two">
+    <div>
+      <h3 class="sub">Two machines: tag forms</h3>
+      <ul class="forms">
+        <li><span class="nm">Battering Ram</span><span class="who">Tremor + Torrent</span><span>Blade up front, hoses out the sides. Rams and soaks.</span></li>
+        <li><span class="nm">Wrecking Ball</span><span class="who">Gantry + Tremor</span><span>Tremor locks onto the hook and Gantry swings it.</span></li>
+        <li><span class="nm">Sky Hook</span><span class="who">Darter + Gantry</span><span>Darter carries the crane. Pick a monster up and drop it.</span></li>
+        <li><span class="nm">Tidebreaker</span><span class="who">Torrent + Fathom</span><span>The sub rides the truck. Double water makes a wave.</span></li>
+        <li><span class="nm">Thunderhead</span><span class="who">Darter + Fathom</span><span>An airborne whale that drops depth charges.</span></li>
+      </ul>
+    </div>
+    <div>
+      <h3 class="sub">Three machines: half Titans</h3>
+      <ul class="forms">
+        <li><span class="nm">Stomp Titan</span><span class="who">Tremor legs, Torrent core, Darter crest</span><span>The first one that walks. No arms yet, so it stomps, hovers and fountains.</span></li>
+        <li><span class="nm">Brawl Titan</span><span class="who">Torrent core, Tremor arm, Gantry arm</span><span>No legs. Rolls on the truck wheels with a hammer and a hook.</span></li>
+        <li><span class="nm">Spire Titan</span><span class="who">Gantry legs, Fathom core, Darter crest</span><span>High Stride legs and a pressure hull. Wades over the town.</span></li>
+      </ul>
+      <h3 class="sub" style="margin-top: .8rem">Finishers</h3>
+      <ul class="forms">
+        <li><span class="nm">Star Cannon</span><span class="who">Any Titan</span><span>Every blaster on board stacks into one barrel. Hold to charge, let go.</span></li>
+        <li><span class="nm">Five-Star Strike</span><span class="who">All five only</span><span>The Titan leaps and drives one open hand down, leaving a star-shaped crater.</span></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="panel" id="snap">
+  <h2>The snap</h2>
+  <p class="lede">About six seconds, different for every line-up because every machine folds its own way. Each machine also plays its own note, so five machines land as a chord.</p>
+  <ol class="strip b5">
+    <li><span class="when">0.0 s</span><h3>Call</h3><p>The pilot shouts the line-up. The sky tints, the machines peel off and line up at speed.</p></li>
+    <li><span class="when">1.0 s</span><h3>Fold</h3><p>One by one they leap and fold in mid-air: wheels tuck, necks telescope, treads stand on end.</p></li>
+    <li><span class="when">2.8 s</span><h3>Stack</h3><p>Legs slam down and parked cars hop. Core drops on: click. Arms slide in: clack. Crest lands: snap.</p></li>
+    <li><span class="when">4.6 s</span><h3>Power up</h3><p>Colour runs from the boots to the crest. Eyes light. The five cockpits slide into one bridge.</p></li>
+    <li><span class="when">5.4 s</span><h3>Pose</h3><p>Name card, a wide stance, the open hand raised. Then you have the controls again.</p></li>
+  </ol>
+  <ul class="three">
+    <li><h3 class="sub">Tap on the click</h3><p>A ring closes on each part as it docks. Tap as it closes for a Perfect Snap and your first blast comes out charged. Missing costs nothing.</p></li>
+    <li><h3 class="sub">Scatter</h3><p>One button bursts the Titan back into five machines to dodge a big hit. Snapping back takes half the time, and you can pick a new line-up.</p></li>
+    <li><h3 class="sub">Knocked loose</h3><p>A heavy hit can pop an arm off. That machine tumbles clear, rights itself and fights its way back to snap in again.</p></li>
+  </ul>
+</section>
+
+<section class="panel" id="cast">
+  <h2>The crew</h2>
+  <p class="lede">Five pilots, sixteen and seventeen years old, and the engineer who built their machines.</p>
+  <figure class="plate"><img src="img/pilots.jpg" width="1536" height="1024" alt="Six characters in a row: five teenage pilots in armoured flight suits in red, blue, yellow, green and violet, and a veteran engineer in a navy coverall with a seagull drone on her shoulder."></figure>
+  <ol class="roster">
+    <li><b>Boone</b><span>Drives Tremor. The muscle and the morale. First in, last to back down.</span></li>
+    <li><b>Marina</b><span>Drives Torrent. Team captain and harbour rescue swimmer. She calls the line-ups.</span></li>
+    <li><b>Tate</b><span>Drives Gantry. The engineer. Knows every joint of all five machines.</span></li>
+    <li><b>Piper</b><span>Drives Darter. The best flyer on the coast, and she will tell you so.</span></li>
+    <li><b>Juno</b><span>Drives Fathom. Quiet, patient, and the best shot on the team.</span></li>
+    <li><b>Sprocket</b><span>Veteran harbour engineer. Built the machines in the old dry dock. Her seagull drone, Squawk, spots the giants first.</span></li>
+  </ol>
+  <div class="aside">
+    <figure class="plate"><img src="img/clockwork.jpg" width="506" height="392" alt="Dr. Clockwork, a moustached inventor in a purple coat, from the existing concept art."></figure>
+    <div>
+      <h3 class="sub">The villain is already yours</h3>
+      <p>Dr. Clockwork is tired of small robots. This time he winds up giants. He watches every fight from a pocket-watch balloon and floats off shaking his fist when it goes wrong.</p>
+      <p>Zip can cameo on the pier, and the Tick-Tock bots from the Zip game are the foot soldiers. This picture and the Alarm-O-Tron below are from the Zip concept sheet and would be redrawn in the heavier style.</p>
+    </div>
+  </div>
+</section>
+
+<section class="panel" id="monsters">
+  <h2>The giants</h2>
+  <figure class="plate"><img src="img/monsters.jpg" width="1536" height="1024" alt="Five menacing giant clockwork machines in a row: a sundial snapping turtle, a cuckoo-clock bird of prey, an hourglass spirit, a metronome mantis and a walking clock tower fortress, each with a brass wind-up key."></figure>
+  <ol class="roster">
+    <li><b>Gnomon</b><span>Sits on the pier and will not budge. The shell shrugs off blasters. Hook it, flip it, hit the underside.</span></li>
+    <li><b>Grand Cuckoo</b><span>Steals rooftops for its nest and fires spring-loaded darts. Blow the darts back, then lock its wings.</span></li>
+    <li><b>Sandstorm</b><span>Buries the beach in dunes, then flips over to refill. Water turns its sand to mud.</span></li>
+    <li><b>Tempo</b><span>Swings faster and faster and knocks Titans apart. Block on the beat to open it up.</span></li>
+    <li><b>Midnight</b><span>The town clock tower, wound up and walking. Twelve bell hits, then the Five-Star Strike.</span></li>
+  </ol>
+  <div class="aside">
+    <figure class="plate"><img src="img/alarm.jpg" width="500" height="530" alt="Alarm-O-Tron 3000, a giant red alarm clock robot with Zip standing beside it for scale, from the existing concept art."></figure>
+    <div>
+      <h3 class="sub">First up: Alarm-O-Tron 3000</h3>
+      <p>Already in your concept art, and already the right size. It rings so loud the windows shatter. Soak the bells to mute it, then break the key.</p>
+    </div>
+  </div>
+</section>
+
+<section class="panel" id="story">
+  <h2>Story</h2>
+  <ol class="chapters">
+    <li><h3>Wake-up call</h3><p>Alarm-O-Tron 3000 rings the harbour awake at five in the morning. Boone and Marina roll out.</p><p class="new"><b>New:</b> Tremor, Torrent, Battering Ram.</p></li>
+    <li><h3>Slow and steady</h3><p>Gnomon sits down on the pier and the ferry cannot dock. Tate brings the crane.</p><p class="new"><b>New:</b> Gantry, Wrecking Ball, Brawl Titan.</p></li>
+    <li><h3>Nesting season</h3><p>The Grand Cuckoo is taking roofs for its nest. Piper takes off after it.</p><p class="new"><b>New:</b> Darter, Sky Hook, Stomp Titan.</p></li>
+    <li><h3>Sand in the gears</h3><p>Sandstorm turns the beach into a desert. Juno surfaces with Fathom, and all five snap together for the first time.</p><p class="new"><b>New:</b> Fathom, Tidebreaker, Thunderhead, the Five-Star Titan.</p></li>
+    <li><h3>Double time</h3><p>Tempo keeps knocking the Titan to pieces. The crew learns to scatter, swap places and snap back mid-fight.</p><p class="new"><b>New:</b> Scatter, Spire Titan, all eight line-ups.</p></li>
+    <li><h3>Midnight</h3><p>Dr. Clockwork winds up the clock tower itself. When it is over the tower sits back down, and he is sentenced to fix every clock in town.</p><p class="new"><b>New:</b> the final fight and the Five-Star Strike.</p></li>
+  </ol>
+</section>
+
+<section class="panel" id="controls">
+  <h2>Controls</h2>
+  <p class="lede">Two buttons do almost everything. The blaster aims itself at the nearest weak spot. A machine that gets knocked out is back after a short repair.</p>
+  <div class="scroll">
+    <table>
+      <thead><tr><th class="label">Do this</th><th class="label">Keyboard</th><th class="label">Gamepad</th><th class="label">Phone</th></tr></thead>
+      <tbody>
+        <tr><td><b>Move</b></td><td><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></td><td>Left stick</td><td>Left thumb stick</td></tr>
+        <tr><td><b>Blast</b> (hold)</td><td><kbd>J</kbd> or mouse</td><td>X</td><td>BLAST</td></tr>
+        <tr><td><b>Strike</b> (hold to charge)</td><td><kbd>K</kbd></td><td>A</td><td>STRIKE</td></tr>
+        <tr><td><b>Jump</b></td><td><kbd>Space</kbd></td><td>B</td><td>Swipe up</td></tr>
+        <tr><td><b>Switch machine</b></td><td><kbd>1</kbd> to <kbd>5</kbd></td><td>Bumpers</td><td>Tap a portrait</td></tr>
+        <tr><td><b>Snap</b> / Scatter</td><td><kbd>Enter</kbd></td><td>Y</td><td>SNAP (lights up when full)</td></tr>
+        <tr><td><b>Camera</b>: chase, cockpit, cinema</td><td><kbd>C</kbd></td><td>Right stick click</td><td>CAM</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="panel" id="next">
+  <h2>What gets built, in order</h2>
+  <div class="two">
+    <div>
+      <h3 class="sub">Same flow as Zip</h3>
+      <ol class="steps">
+        <li><span><span class="now">This board.</span> Your notes on the machines, names and line-ups.</span></li>
+        <li><span><b>Block-out game.</b> The five machines as simple shapes in the Zip town, every fold and snap animated, Alarm-O-Tron to fight. Playable in the browser. No Tripo credits.</span></li>
+        <li><span><b>Real models, one machine at a time.</b> Four-view sheet, Tripo with parts split so they can fold, Blender, then into the game. About 100 credits each, your click every time.</span></li>
+        <li><span><b>The rest.</b> The other giants, cockpit cut-ins for the pilots, sound, chapters two to six.</span></li>
+      </ol>
+    </div>
+    <div>
+      <h3 class="sub">Calls I made that you can flip</h3>
+      <ul class="calls">
+        <li>The look is now older: teenage pilots, armoured machines, menacing giants.</li>
+        <li>It lives in Zip's world, with Dr. Clockwork as the villain.</li>
+        <li>Animals crossed with vehicles, instead of dinosaurs or big cats.</li>
+        <li>Beaten giants unwind and collapse into gears.</li>
+        <li>A browser game like Zip Speed, so it runs on this Mac and on a phone.</li>
+        <li>Every name on this page is a working name.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<p class="foot">All designs and names here are original. The combining-robot genre is the inspiration. Nothing is taken from an existing show or toy line. Concept art was generated for this board and is not final.</p>
+
+</div>
+
+<script>
+(function () {
+  var R = {
+    rumble:  { n: 'Tremor',  c: 'var(--coral)',  arm: ['Horn Hammer', 'A heavy strike that cracks armour.'], legs: ['Quake Treads', 'A stomp sends a shockwave down the street.'] },
+    splash:  { n: 'Torrent',  c: 'var(--cobalt)', arm: ['Deluge Cannon', 'A long soak that shorts out bells and gears.'], core: ['Floodgate', 'A wide water burst from the chest.'] },
+    stretch: { n: 'Gantry', c: 'var(--sun)',    arm: ['Long Reach', 'Grabs from far away and pulls monsters in.'], legs: ['High Stride', 'Twice as tall. Steps over buildings.'] },
+    bloop:   { n: 'Fathom',   c: 'var(--violet)', arm: ['Depth Cannon', 'One pressure sphere locks up a giant’s arm.'], core: ['Pressure Hull', 'A pressure shield around the whole Titan.'] },
+    whirl:   { n: 'Darter',   c: 'var(--mint)',   crest: ['Rotor Crest', 'Hover, glide, and a twister from above.'] }
+  };
+  var NAMES = {
+    'rumble+splash':  ['Vanguard', 'Sturdy all-rounder. The one on the box.'],
+    'rumble+bloop':   ['Bulwark', 'Hard to knock over and hard to hurt.'],
+    'stretch+splash': ['Highrise', 'Tall, with a long reach. Strikes from above.'],
+    'stretch+bloop':  ['Colossus', 'The tallest, and the hardest to control.']
+  };
+  var s = { legs: 'rumble', core: 'splash', swap: false };
+  var $ = function (id) { return document.getElementById(id); };
+
+  function arms() {
+    var a = ['stretch', 'bloop', 'rumble', 'splash'].filter(function (k) { return k !== s.legs && k !== s.core; });
+    return s.swap ? [a[1], a[0]] : a;
+  }
+  function row(slot, key, kind) {
+    var r = R[key], w = r[kind];
+    return '<li><span class="label">' + slot + '</span><span><span class="who"><span class="dot" style="--c: ' + r.c + '"></span>' + r.n +
+      '</span> · <b>' + w[0] + '.</b> ' + w[1] + '</span></li>';
+  }
+  function size(el, h) { el.setAttribute('height', h); }
+  function render() {
+    var a = arms(), nm = NAMES[s.legs + '+' + s.core];
+    $('t-crest').style.fill = R.whirl.c;
+    $('t-core').style.fill = R[s.core].c;
+    $('t-armR').style.fill = R[a[0]].c;
+    $('t-armL').style.fill = R[a[1]].c;
+    $('t-legR').style.fill = $('t-legL').style.fill = R[s.legs].c;
+    size($('t-armR'), a[0] === 'stretch' ? 150 : 112);
+    size($('t-armL'), a[1] === 'stretch' ? 150 : 112);
+    size($('t-legR'), s.legs === 'stretch' ? 164 : 112);
+    size($('t-legL'), s.legs === 'stretch' ? 164 : 112);
+    $('lineup-name').textContent = nm[0];
+    $('lineup-note').textContent = nm[1];
+    $('loadout').innerHTML = row('Right arm', a[0], 'arm') + row('Left arm', a[1], 'arm') +
+      row('Core', s.core, 'core') + row('Legs', s.legs, 'legs') + row('Crest', 'whirl', 'crest');
+    var bs = document.querySelectorAll('.seg button');
+    for (var i = 0; i < bs.length; i++) {
+      bs[i].setAttribute('aria-pressed', String(s[bs[i].dataset.slot] === bs[i].dataset.rig));
+    }
+  }
+  var bs = document.querySelectorAll('.seg button');
+  for (var i = 0; i < bs.length; i++) {
+    bs[i].addEventListener('click', function () { s[this.dataset.slot] = this.dataset.rig; render(); });
+  }
+  $('swap-arms').addEventListener('click', function () { s.swap = !s.swap; render(); });
+  render();
+})();
+</script>

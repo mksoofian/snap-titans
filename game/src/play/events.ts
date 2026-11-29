@@ -1,0 +1,137 @@
+/**
+ * The play event bus (ctx.events). Gameplay owners only EMIT; the fx + camera + audio owner listens and makes every
+ * effect, sound and camera move from these. The game also listens to ember.breach / ember.slam to apply damage.
+ *   ctx.events.on('hit', (e) => fx.sparks(e.at, ...));   ctx.events.emit('hit', { from: 'KITSUNE', at, amount: 6 });
+ * Positions in payloads are the emitter's own vectors: COPY them if you keep them past the handler.
+ * Only ADD event names here (shared file). Emitters are listed in the doc's Contracts section.
+ */
+import type * as THREE from 'three';
+import type { EmberState, MachineId, ModuleKey, Phase, TrenchSide } from './types';
+
+type Who = MachineId | 'CHIMERA';
+
+export interface PlayEvents {
+  /** game: a new phase */
+  phase: { phase: Phase; prev: Phase };
+  /** game: the player switched machine */
+  switch: { id: MachineId; prev: MachineId };
+  /** game: a vehicle weapon shot (J). power 0..1 (Aspidochelone heavy ~1, chin gun ~0.3) */
+  fire: { from: MachineId; at: THREE.Vector3; to: THREE.Vector3; power: number };
+  /** game: a shot or attack landed on the Ridgeback */
+  hit: { from: Who; at: THREE.Vector3; amount: number; core: boolean };
+  /** game: a machine or CHIMERA took damage */
+  damage: { to: Who; at: THREE.Vector3; amount: number; hp: number };
+  /** game: a machine reached 0 HP */
+  disabled: { id: MachineId; at: THREE.Vector3 };
+  /** game: Phoenix drones healed / revived */
+  repair: { from: MachineId; to: MachineId; at: THREE.Vector3; revived: boolean };
+  /** game: a K special fired. kind: salvo | dig | ram | hook | drones | shell */
+  special: { id: MachineId; kind: string; at: THREE.Vector3; to?: THREE.Vector3 };
+  /** level: digging this tick (emitted at most 4 times a second per segment) */
+  'trench.dig': { side: TrenchSide; at: THREE.Vector3; progress: number };
+  /** level: a segment finished */
+  'trench.done': { side: TrenchSide; at: THREE.Vector3; count: number };
+  /** game: the LINK meter is full */
+  'link.full': { link: number };
+  /** ember: state change */
+  'ember.state': { state: EmberState; prev: EmberState; at: THREE.Vector3 };
+  /** ember: a tremor pulse along the burrow line (about every 0.4 s while burrowed) */
+  'ember.tremor': { at: THREE.Vector3; heat: number };
+  /** ember: a tell. kind 'breach' (ground bulge, 1.6 s) or 'slam' (spine plates up, 1.4 s) */
+  'ember.tell': { kind: 'breach' | 'slam'; at: THREE.Vector3; seconds: number };
+  /** ember: bursts up. damage 0 in build mode. The game applies damage from this. */
+  'ember.breach': { at: THREE.Vector3; radius: number; damage: number };
+  /** ember: ridge slam. damage 0 in build mode (the berm). The game applies damage from this. */
+  'ember.slam': { at: THREE.Vector3; radius: number; damage: number; berm: boolean };
+  /** ember: core opened or shut */
+  'ember.core': { open: boolean; at: THREE.Vector3; seconds: number };
+  /** ember: heat crossed a band (0 cold, 1 warm, 2 hot) */
+  'ember.heat': { heat: number; band: number };
+  /** ember: killed by the breaker strike */
+  'ember.death': { at: THREE.Vector3 };
+  /** game: Enter pressed with the call unlocked */
+  'combine.call': { site: THREE.Vector3 };
+  /** game: one consent key turned (5 in 2 s) */
+  'combine.key': { id: MachineId; index: number };
+  /** combine: a beat starts (CALL CLUSTER BURST BUILD LOCK RISE) */
+  'combine.beat': { name: string; t: number };
+  /** combine: a module leaves its vehicle */
+  'combine.launch': { key: ModuleKey; at: THREE.Vector3 };
+  /** combine: a module reaches its socket. perfect when tapped on time (stage locks only) */
+  'combine.lock': { key: ModuleKey; at: THREE.Vector3; stage: string; perfect: boolean; /** (optional, combine owner) the module's largest side, m */ size?: number; /** (optional) this lock is a tap ring's lock */ ring?: boolean };
+  /** combine: a build stage is complete (one tap ring each) */
+  'combine.stage': { stage: string; index: number; at: THREE.Vector3; perfect: boolean };
+  /** combine: a tap press. offset = seconds from the nearest ring's lock (negative = early) */
+  'combine.tap': { offset: number; perfect: boolean };
+  /** combine: the build is finished (or skipped) */
+  'combine.done': { skipped: boolean; perfects: number };
+  /** chimera: a foot lands */
+  'chimera.step': { foot: ModuleKey; at: THREE.Vector3 };
+  /** chimera: a volley */
+  'chimera.fire': { at: THREE.Vector3; to: THREE.Vector3 };
+  /** chimera: charge starts */
+  'chimera.charge': { at: THREE.Vector3; dir: THREE.Vector3 };
+  /** game: the charge bit the Ridgeback (pinned 3 s, core forced open 4 s) */
+  'chimera.pin': { at: THREE.Vector3 };
+  /** chimera: brace on / off */
+  'chimera.brace': { on: boolean; at: THREE.Vector3 };
+  /** chimera: the breaker strike starts (lunge) */
+  'strike.start': { at: THREE.Vector3; to: THREE.Vector3 };
+  /** game: one of the five bank pulses (index 0..4, one note each) */
+  'strike.pulse': { index: number; at: THREE.Vector3 };
+  /** game: the core cracks */
+  'strike.hit': { at: THREE.Vector3 };
+  /** game: Enter at the wrong time ("Not yet") */
+  'strike.miss': { reason: string };
+  win: { time: number; perfects: number; damageTaken: number };
+  lose: { reason: string };
+  /** game/hud: ui sound moments. kind: tick | select | ready | perfect | buzz | pause */
+  ui: { kind: string };
+  // ---- added 28 Nov (Rulings of 28 Nov, R1 and R3) ----
+  /** game: a gun module fired covering fire during the build (hold J). from = its muzzle, to = the aim point;
+   *  hit = it landed on the Ridgeback (counts at 60 % damage); perfect = inside a Perfect tap's 2 s double damage */
+  'combine.cover': { key: ModuleKey; from: THREE.Vector3; to: THREE.Vector3; hit: boolean; amount: number; perfect: boolean };
+  /** game/combine: shell guard on or off (K during the build; 3 s on, 6 s cooldown, damage to the forming beast halved) */
+  'combine.guard': { on: boolean; at: THREE.Vector3; cooldown: number };
+  /** ember: a tell or attack was cancelled (12+ covering-fire hits during a tell): the Ridgeback staggers */
+  'ember.stagger': { at: THREE.Vector3; hits: number };
+  /** game: the call boost (R1 b): at the call every machine gets a boost toward its start pose */
+  'call.boost': { id: MachineId; from: THREE.Vector3; to: THREE.Vector3; seconds: number };
+  /** combine (added 28 Nov): a tap ring opens `lead` seconds before its lock; at = the ring's world point (the centre of
+   *  the modules that lock on it). index 0.. in build order */
+  'combine.ring': { index: number; stage: string; at: THREE.Vector3; lead: number };
+  /** machines (added 28 Nov): a disabled machine smokes; emitted about 3 times a second while it is disabled and in its
+   *  vehicle. at = a point on top of its core (world); k 0..1 how far it has sagged. The fx owner draws the smoke */
+  'machine.smoke': { id: MachineId; at: THREE.Vector3; k: number };
+}
+export type PlayEventName = keyof PlayEvents;
+type Handler<K extends PlayEventName> = (e: PlayEvents[K]) => void;
+
+export class EventBus {
+  private map = new Map<PlayEventName, Handler<PlayEventName>[]>();
+  /** the last 256 emits (name and sim time) for tests: __play.events() */
+  readonly log: { t: number; name: PlayEventName }[] = [];
+  /** set by main.ts each tick */
+  now = 0;
+  on<K extends PlayEventName>(name: K, fn: Handler<K>): () => void {
+    const list = this.map.get(name) ?? [];
+    list.push(fn as unknown as Handler<PlayEventName>);
+    this.map.set(name, list);
+    return () => this.off(name, fn);
+  }
+  off<K extends PlayEventName>(name: K, fn: Handler<K>): void {
+    const list = this.map.get(name);
+    if (!list) return;
+    const i = list.indexOf(fn as unknown as Handler<PlayEventName>);
+    if (i >= 0) list.splice(i, 1);
+  }
+  emit<K extends PlayEventName>(name: K, e: PlayEvents[K]): void {
+    if (this.log.length >= 256) this.log.shift();
+    this.log.push({ t: this.now, name });
+    const list = this.map.get(name);
+    if (!list) return;
+    for (let i = 0; i < list.length; i++) {
+      try { (list[i] as unknown as Handler<K>)(e); } catch (err) { console.warn(`[events] ${name} handler threw`, err); }
+    }
+  }
+}

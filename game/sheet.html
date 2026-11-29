@@ -1,0 +1,35 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>contact sheet</title>
+<style>html,body{margin:0;background:#111;color:#fff;font:12px/1 Menlo,monospace}canvas{display:block}</style></head>
+<body><canvas id="c"></canvas>
+<script type="module">
+// Dev contact sheet for frame packs: sheet.html?files=captures/a.png,captures/b.png&cols=4&w=480
+const q = new URLSearchParams(location.search);
+const files = (q.get('files') || '').split(',').filter(Boolean);
+const cols = +(q.get('cols') || 4), w = +(q.get('w') || 480), h = Math.round(w * 9 / 16);
+const rows = Math.max(1, Math.ceil(files.length / cols));
+const c = document.getElementById('c'); c.width = cols * w; c.height = rows * h;
+const g = c.getContext('2d');
+// video mode: sheet.html?video=captures/assembly.mp4&times=1,3,5 draws those frames of the video (decode check)
+let imgs;
+if (q.get('video')) {
+  const v = document.createElement('video'); v.muted = true; v.src = URL.createObjectURL(await (await fetch('/' + q.get('video') + '?v=' + Date.now())).blob());
+  await new Promise((r, j) => { v.onloadeddata = r; v.onerror = () => j(new Error('video failed to load')); });
+  const times = (q.get('times') || '1').split(',').map(Number);
+  files.length = 0; imgs = [];
+  for (const t of times) {
+    await new Promise((r) => { v.onseeked = r; v.currentTime = t; });
+    const cv = document.createElement('canvas'); cv.width = v.videoWidth; cv.height = v.videoHeight; cv.getContext('2d').drawImage(v, 0, 0);
+    imgs.push(cv); files.push(`t=${t}s (${v.videoWidth}x${v.videoHeight}, ${v.duration.toFixed(2)}s)`);
+  }
+  c.height = Math.ceil(imgs.length / cols) * h;
+} else imgs = await Promise.all(files.map((f) => new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = '/' + f + '?v=' + Date.now(); })));
+imgs.forEach((im, k) => {
+  const x = (k % cols) * w, y = Math.floor(k / cols) * h;
+  if (im) g.drawImage(im, x, y, w, h);
+  g.fillStyle = 'rgba(0,0,0,0.6)'; g.fillRect(x, y, 260, 18);
+  g.fillStyle = '#ffe08a'; g.font = 'bold 13px Menlo, monospace'; g.fillText(files[k].split('/').pop().replace('.png', ''), x + 4, y + 13);
+  g.strokeStyle = '#000'; g.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+});
+window.__ready = true;
+</script></body></html>

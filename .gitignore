@@ -1,0 +1,9 @@
+# big art sources (Tripo models, concept pictures) stay on the SSD only
+/art/
+# scratch, agent reports, backups
+/.work/
+/game/.backup-*/
+/game/captures/
+node_modules/
+dist/
+.DS_Store

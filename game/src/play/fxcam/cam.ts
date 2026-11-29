@@ -1,0 +1,351 @@
+/**
+ * The level camera (fx + camera owner). It owns ctx.camera every tick (the src/camera director is used only for
+ * hit-stop, never for shots, because it runs before fxcam in the tick and would be overwritten):
+ *  - chase: per machine (Phoenix higher, Aspidochelone wider), C toggles near/far, speed widens the view, a gentle
+ *    lean toward the Ridgeback during its tells, ground clamp.
+ *  - call: one tracking shot over the drive, framing the five machines and the site.
+ *  - build: the combine director, five or six shots framed from ctx.planInfo (beats and stage locks as played) and the
+ *    Ridgeback's live position: wide and tracking two-shots that keep the Ember in frame, at most two close shots of
+ *    0.8 s on stage locks. cam=wide: one fixed wide three-quarter view for the call and the build, no cuts, no shake.
+ *  - strike (push in, hit-stop on contact, orbit on the crumble), breach look, win orbit.
+ * Every hand-over blends from the live camera pose, so control always comes back cleanly. Shake is our own trauma
+ * shake (deterministic noise from src/core/rng). No allocations in update().
+ */
+import * as THREE from 'three';
+import { noise1 } from '../../core/rng';
+import type { MachineId, PlayCtx, Site } from '../types';
+
+type Mode = 'chase' | 'call' | 'build' | 'strike' | 'breach' | 'win';
+interface ChaseSpec { back: number; up: number; look: number; fov: number }
+const CHASE: Record<MachineId | 'CHIMERA', ChaseSpec> = {
+  KITSUNE: { back: 13, up: 5, look: 2, fov: 55 },
+  BEHEMOTH: { back: 16, up: 6.5, look: 2.5, fov: 52 },
+  LADON: { back: 17, up: 7, look: 3, fov: 52 },
+  PHOENIX: { back: 19, up: 7.5, look: -1.5, fov: 54 },
+  ASPIDOCHELONE: { back: 22, up: 8.5, look: 3, fov: 60 },
+  CHIMERA: { back: 40, up: 17, look: 8, fov: 52 },
+};
+const FAR = [1, 1.55];
+const smooth = (x: number): number => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+
+/** one shot of the combine director: [t0, t1) in build seconds; kind picks the framing */
+interface BuildShot { t0: number; t1: number; kind: 'two' | 'track' | 'close' | 'crane' | 'rise'; side: number; at: THREE.Vector3; keys: string[] }
+
+export class PlayCam {
+  mode: Mode = 'chase';
+  wide = false;
+  target: THREE.Object3D | null = null;
+  kind: MachineId | 'CHIMERA' = 'KITSUNE';
+  far = 0;
+  // live pose
+  private pos = new THREE.Vector3(0, 10, -190);
+  private look = new THREE.Vector3(0, 2, -170);
+  private fov = 52;
+  // blend from a frozen pose
+  private bPos = new THREE.Vector3(); private bLook = new THREE.Vector3(); private bFov = 52; private bT = 0; private bDur = 0;
+  // chase state
+  private camYaw = 0; private snap = true; private lean = 0; private leanT = 0; private leanAt = new THREE.Vector3();
+  // cinematic state
+  private clock = 0;
+  private site = new THREE.Vector3();
+  private shots: BuildShot[] = [];
+  private shotIdx = -1;
+  private emb = new THREE.Vector3(); private embHas = false;
+  private cen = new THREE.Vector3(); private cenHas = false;
+  private focus = new THREE.Vector3();
+  private orbitA = 0;
+  // shake
+  private trauma = 0; private shakeClock = 0;
+  // scratch
+  private wPos = new THREE.Vector3(); private wLook = new THREE.Vector3(); private v1 = new THREE.Vector3(); private v2 = new THREE.Vector3(); private v3 = new THREE.Vector3();
+  private e = new THREE.Euler(); private q = new THREE.Quaternion();
+
+  constructor(private ctx: PlayCtx) {
+    this.wide = ctx.flags.get('cam') === 'wide';
+  }
+
+  /** the first 'wide' framing: fixed three-quarter for the call and the build (R3 h) */
+  private widePose(outPos: THREE.Vector3, outLook: THREE.Vector3): number {
+    const r = Math.max(46, this.ctx.planInfo.site.radius);
+    outPos.set(this.site.x - r * 1.25, this.site.y + r * 0.95, this.site.z - r * 1.45);
+    outLook.set(this.site.x, this.site.y + 4, this.site.z);
+    return 50;
+  }
+
+  private beginBlend(dur: number): void {
+    this.bPos.copy(this.pos); this.bLook.copy(this.look); this.bFov = this.fov; this.bT = 0; this.bDur = dur;
+  }
+
+  chase(obj: THREE.Object3D, kind: MachineId | 'CHIMERA'): void {
+    const wasCine = this.mode !== 'chase';
+    const same = this.target === obj && !wasCine;
+    this.target = obj; this.kind = kind; this.mode = 'chase';
+    if (same) return;
+    if (this.snap) { this.camYaw = obj.rotation.y; return; }
+    this.camYaw = obj.rotation.y;
+    this.beginBlend(wasCine ? 0.9 : 0.45);
+  }
+  cycle(): void { this.far = (this.far + 1) % FAR.length; }
+
+  call(site: THREE.Vector3): void {
+    this.site.copy(site); this.mode = 'call'; this.clock = 0; this.cenHas = false;
+    if (this.wide) { this.fov = this.widePose(this.pos, this.look); this.bDur = 0; return; }
+    this.beginBlend(1.1);
+  }
+
+  /** build the combine director's shot list from the plan as played (ctx.planInfo, rewritten by a retime) */
+  build(site: Site, duration: number): void {
+    this.site.copy(site.pos); this.mode = 'build'; this.clock = 0; this.shotIdx = -1;
+    const P = this.ctx.planInfo, D = Math.max(1, duration || P.duration);
+    const beat = (n: string, d: number): number => { const b = P.beats.find((x) => x.name === n); return b ? b.t : d; };
+    const tBuild = Math.min(D * 0.6, beat('BUILD', D * 0.35)), tRise = Math.min(D - 0.6, beat('RISE', D * 0.88));
+    const locks = P.locks.filter((l) => l.t > 0.5 && l.t < D);
+    const closeA = locks[0], closeB = locks.length > 2 ? locks.find((l) => /head|tail/.test(l.stage)) ?? locks[locks.length - 2] : null;
+    const S: BuildShot[] = [];
+    const add = (t0: number, t1: number, kind: BuildShot['kind'], side: number, keys: string[] = []): void => {
+      if (t1 - t0 < 0.25) return;
+      S.push({ t0, t1, kind, side, at: new THREE.Vector3(), keys });
+    };
+    // 1 wide two-shot over the cluster and the burst; 2 a tracking orbit while the parts fly
+    add(0, tBuild, 'two', 1);
+    let t = tBuild;
+    if (closeA && closeA.t - 0.25 > t) { add(t, closeA.t - 0.25, 'track', -1); add(closeA.t - 0.25, closeA.t + 0.55, 'close', 1, closeA.keys); t = closeA.t + 0.55; }
+    if (closeB && closeB.t - 0.25 > t + 0.6 && closeB.t + 0.55 < tRise) { add(t, closeB.t - 0.25, 'crane', -1); add(closeB.t - 0.25, closeB.t + 0.55, 'close', -1, closeB.keys); t = closeB.t + 0.55; }
+    if (tRise > t + 0.3) add(t, tRise, 'crane', 1);
+    add(Math.max(t, tRise), D + 3, 'rise', 1);
+    this.shots = S;
+    if (this.wide) { this.fov = this.widePose(this.pos, this.look); this.bDur = 0; }
+  }
+
+  strike(target: THREE.Vector3): void { this.mode = 'strike'; this.clock = 0; this.focus.copy(target); this.orbitA = -1; this.beginBlend(0.35); }
+  crumble(): void { if (this.mode === 'strike') this.orbitA = this.clock; }
+  breach(at: THREE.Vector3): void { this.mode = 'breach'; this.clock = 0; this.focus.copy(at); this.beginBlend(0.5); }
+  win(at: THREE.Vector3): void {
+    this.mode = 'win'; this.clock = 0; this.focus.copy(at);
+    this.orbitA = Math.atan2(this.pos.x - at.x, this.pos.z - at.z);
+    this.beginBlend(1.2);
+  }
+  release(): void { if (this.target) this.chase(this.target, this.kind); else this.mode = 'chase'; }
+  /** skip: a hard cut (the white flash covers it) */
+  cut(): void { this.bDur = 0; this.snap = true; }
+
+  shake(amount: number): void {
+    if (this.wide && (this.mode === 'build' || this.mode === 'call')) return;
+    this.trauma = Math.min(1.3, this.trauma + amount);
+  }
+  /** the Ridgeback is about to come up: lean toward it for `seconds` */
+  threat(at: THREE.Vector3, seconds: number): void { this.leanAt.copy(at); this.leanT = seconds + 0.6; }
+
+  reset(): void { this.mode = 'chase'; this.snap = true; this.trauma = 0; this.leanT = 0; this.lean = 0; this.bDur = 0; this.shotIdx = -1; this.embHas = false; }
+
+  /** live Ridgeback point the cameras frame (body when up, the bulge in a tell, the burrow head otherwise), smoothed */
+  private ember(dt: number): THREE.Vector3 {
+    const em = this.ctx.ember;
+    if (em.exposed || em.state === 'dead') em.aimPoint(this.v3);
+    else if (em.state === 'tell') this.v3.set(em.target.x, 2, em.target.z);
+    else this.v3.set(em.pos.x, 2, em.pos.z);
+    if (!this.embHas) { this.emb.copy(this.v3); this.embHas = true; } else this.emb.lerp(this.v3, 1 - Math.exp(-dt * 2.5));
+    return this.emb;
+  }
+
+  /** a two-shot: the forming beast at the site and the Ember both in frame. side swings the camera left/right */
+  private twoShot(side: number, height: number, distK: number, drift: number, outPos: THREE.Vector3, outLook: THREE.Vector3): number {
+    const S = this.site, E = this.emb;
+    let dx = E.x - S.x, dz = E.z - S.z;
+    let L = Math.hypot(dx, dz);
+    if (L < 1) { dx = 0; dz = 1; L = 1; }
+    const ux = dx / L, uz = dz / L;
+    const a = side * (0.62 + drift); // radians off the line, behind the site
+    const ca = Math.cos(a), sa = Math.sin(a);
+    const bx = -(ux * ca - uz * sa), bz = -(ux * sa + uz * ca);
+    const R = Math.min(150, Math.max(56, 0.5 * Math.min(L, 160) + 36)) * distK;
+    outPos.set(S.x + bx * R, S.y + height, S.z + bz * R);
+    const lk = Math.min(L * 0.42, 45);
+    outLook.set(S.x + ux * lk, S.y + 5, S.z + uz * lk);
+    return L > 110 ? 56 : 50;
+  }
+
+  private groundClamp(p: THREE.Vector3, min: number): void {
+    const g = this.ctx.level.groundY(p.x, p.z) + min;
+    if (p.y < g) p.y = g;
+  }
+
+  update(dt: number): void {
+    this.clock += dt;
+    this.shakeClock += dt;
+    this.trauma *= Math.exp(-3.2 * dt); if (this.trauma < 0.002) this.trauma = 0;
+    const em = this.ember(dt);
+    let fov = 52;
+    const P = this.wPos, Lk = this.wLook;
+    switch (this.mode) {
+      case 'chase': fov = this.chasePose(dt, P, Lk); break;
+      case 'call': {
+        if (this.wide) { fov = this.widePose(P, Lk); break; }
+        // centroid of the five machines (they converge on the site): high three-quarter tracking shot
+        const U = this.ctx.machines.units; let n = 0; this.v1.set(0, 0, 0);
+        for (const id in U) { const u = U[id as MachineId]; this.v1.x += u.root.position.x; this.v1.z += u.root.position.z; n++; }
+        this.v1.multiplyScalar(1 / Math.max(1, n));
+        if (!this.cenHas) { this.cen.copy(this.v1); this.cenHas = true; } else this.cen.lerp(this.v1, 1 - Math.exp(-dt * 1.5));
+        const k = smooth(this.clock / 5);
+        const r = 70 + 12 * k;
+        P.set(this.cen.x - r * 0.55, 30 + 8 * k, this.cen.z - r * 0.85);
+        Lk.set(this.cen.x * 0.6 + this.site.x * 0.4, 3, this.cen.z * 0.6 + this.site.z * 0.4);
+        fov = 52; break;
+      }
+      case 'build': fov = this.wide ? this.widePose(P, Lk) : this.buildPose(P, Lk); break;
+      case 'strike': {
+        // push in on the core from the side of CHIMERA's head; after contact, a slow orbit on the crumble
+        const F = this.focus;
+        const head = this.ctx.chimera.headPos(this.v1);
+        let dx = F.x - head.x, dz = F.z - head.z; const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
+        if (this.orbitA < 0) {
+          const k = smooth(this.clock / 1.4);
+          const back = 30 - 12 * k, side = 22 - 6 * k;
+          P.set(F.x - dx * back + dz * side, F.y + 9 - 3 * k, F.z - dz * back - dx * side);
+          Lk.set(F.x, F.y + 1, F.z); fov = 46 - 8 * k;
+        } else {
+          const a0 = Math.atan2(-dx * 18 + dz * 16, -dz * 18 - dx * 16), s = this.clock - this.orbitA;
+          const a = a0 + s * 0.35, r = 26 + s * 3;
+          P.set(F.x + Math.sin(a) * r, F.y + 8 + s * 1.2, F.z + Math.cos(a) * r);
+          Lk.set(F.x, F.y - 1, F.z); fov = 44;
+        }
+        break;
+      }
+      case 'breach': {
+        const F = this.focus;
+        this.v1.copy(this.pos).sub(F); this.v1.y = 0; const L = this.v1.length() || 1; this.v1.multiplyScalar(1 / L);
+        const r = Math.max(45, Math.min(70, L));
+        P.set(F.x + this.v1.x * r, F.y + 16, F.z + this.v1.z * r);
+        Lk.set(F.x, F.y + 8, F.z); fov = 50;
+        if (this.clock > 2.2) this.release();
+        break;
+      }
+      case 'win': {
+        const F = this.focus, a = this.orbitA + this.clock * 0.09, r = 58;
+        P.set(F.x + Math.sin(a) * r, F.y + 16, F.z + Math.cos(a) * r);
+        Lk.set(F.x, F.y + 3, F.z); fov = 44; break;
+      }
+    }
+    if (this.mode !== 'win' && this.mode !== 'build' && this.mode !== 'call') this.groundClamp(P, 1.6);
+    else this.groundClamp(P, 2.5);
+    // blend from the frozen pose
+    if (this.bDur > 0 && this.bT < this.bDur) {
+      this.bT += dt;
+      const w = smooth(this.bT / this.bDur);
+      P.lerpVectors(this.bPos, P, w); Lk.lerpVectors(this.bLook, Lk, w); fov = this.bFov + (fov - this.bFov) * w;
+    }
+    this.pos.copy(P); this.look.copy(Lk); this.fov = fov;
+    this.snap = false;
+    // write the camera, then the shake on top
+    const cam = this.ctx.camera;
+    cam.position.copy(P);
+    cam.up.set(0, 1, 0);
+    cam.lookAt(Lk);
+    const tr = this.trauma * this.trauma;
+    if (tr > 0) {
+      const t = this.shakeClock * 22, a = THREE.MathUtils.degToRad(2.4) * tr;
+      this.e.set(noise1(t, 101) * a, noise1(t, 202) * a, noise1(t * 0.8, 303) * a * 1.3, 'YXZ');
+      cam.quaternion.multiply(this.q.setFromEuler(this.e));
+      this.v2.set(noise1(t, 404), noise1(t, 505), 0).multiplyScalar(0.6 * tr).applyQuaternion(cam.quaternion);
+      cam.position.add(this.v2);
+    }
+    if (Math.abs(cam.fov - fov) > 1e-3) { cam.fov = fov; cam.updateProjectionMatrix(); }
+    cam.updateMatrixWorld();
+    void em;
+  }
+
+  private chasePose(dt: number, P: THREE.Vector3, Lk: THREE.Vector3): number {
+    const T = this.target;
+    if (!T) { P.copy(this.pos); Lk.copy(this.look); return this.fov; }
+    const S = CHASE[this.kind] ?? CHASE.KITSUNE, far = FAR[this.far];
+    const tp = T.position;
+    // camera yaw trails the vehicle yaw (wrap-safe)
+    let dy = T.rotation.y - this.camYaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+    this.camYaw += this.snap ? dy : dy * (1 - Math.exp(-dt * 3.2));
+    const U = this.kind !== 'CHIMERA' ? this.ctx.machines.units[this.kind] : null;
+    const spd = U ? Math.abs(U.speed) : 0, sk = Math.min(1, spd / 26);
+    const back = S.back * far * (1 + 0.18 * sk), up = S.up * far * (1 + 0.1 * sk);
+    const sy = Math.sin(this.camYaw), cy = Math.cos(this.camYaw);
+    P.set(tp.x - sy * back, tp.y + up, tp.z - cy * back);
+    const ahead = 8 + spd * 0.35;
+    Lk.set(tp.x + sy * ahead, tp.y + S.look * (this.kind === 'PHOENIX' ? 1 : 1), tp.z + cy * ahead);
+    // lean toward the threat during a tell (look point drifts toward it, the camera rises a touch)
+    this.leanT = Math.max(0, this.leanT - dt);
+    const want = this.leanT > 0 && this.leanAt.distanceToSquared(tp) < 160 * 160 ? 1 : 0;
+    this.lean += (want - this.lean) * (1 - Math.exp(-dt * 2.5));
+    if (this.lean > 0.01) {
+      Lk.lerp(this.v1.set(this.leanAt.x, tp.y + 2, this.leanAt.z), 0.28 * this.lean);
+      P.y += 3 * this.lean;
+    }
+    if (!this.snap) {
+      // springy follow: position eases, so speed and turns read
+      P.lerpVectors(this.pos, P, 1 - Math.exp(-dt * 6));
+    }
+    return S.fov * (far > 1 ? 0.95 : 1) + 7 * sk;
+  }
+
+  private buildPose(P: THREE.Vector3, Lk: THREE.Vector3): number {
+    const t = this.ctx.combine.running ? this.ctx.combine.time : this.clock;
+    let i = 0;
+    while (i < this.shots.length - 1 && t >= this.shots[i].t1) i++;
+    const sh = this.shots[i];
+    if (!sh) { return this.twoShot(1, 26, 1, 0, P, Lk); }
+    if (i !== this.shotIdx) {
+      const prev = this.shotIdx; this.shotIdx = i;
+      if (sh.kind === 'close') this.closePoint(sh);
+      // tracking shots blend in; close shots and the first cut are hard cuts
+      if (prev >= 0 && sh.kind !== 'close' && this.shots[prev].kind !== 'close') this.beginBlend(0.6);
+      else if (prev < 0) this.beginBlend(0.8);
+      else this.bDur = 0;
+    }
+    const s = t - sh.t0, k = Math.min(1, s / Math.max(0.3, sh.t1 - sh.t0));
+    switch (sh.kind) {
+      case 'two': return this.twoShot(sh.side, 24 - 4 * k, 1.05, 0.1 * k, P, Lk);
+      case 'track': return this.twoShot(sh.side, 14 + 4 * k, 0.85, -0.25 + 0.4 * k, P, Lk);
+      case 'crane': return this.twoShot(sh.side, 30 + 10 * k, 1.0, 0.15 - 0.2 * k, P, Lk);
+      case 'close': {
+        // 0.8 s on the locking modules, from the site-facing side, a small push
+        // the camera stays OUTSIDE the forming body (the beast is about 34 m long): on the lock's side of the site,
+        // at least 30 m from its centre, a little above the lock, pushing in 3 m
+        const A = sh.at;
+        this.v1.set(A.x - this.site.x, 0, A.z - this.site.z); const L = this.v1.length();
+        if (L < 2) this.v1.set(sh.side, 0, 0.4); this.v1.normalize();
+        const side = this.v2.set(this.v1.z, 0, -this.v1.x).multiplyScalar(0.55 * sh.side);
+        this.v1.add(side).normalize();
+        // telephoto from outside the build circle: flying parts never pass between the lens and close to it
+        const r = Math.max(this.ctx.planInfo.site.radius + 8, L + 30) - 3 * k;
+        P.set(this.site.x + this.v1.x * r, A.y + 9, this.site.z + this.v1.z * r);
+        Lk.copy(A); return 24 - 2 * k;
+      }
+      case 'rise': {
+        // low hero angle on the standing beast, the Ember beyond it
+        const S = this.site, E = this.emb;
+        let dx = E.x - S.x, dz = E.z - S.z; const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
+        const r = 44 - 4 * k;
+        P.set(S.x - dx * r + dz * 16, S.y + 4 + 2 * k, S.z - dz * r - dx * 16);
+        Lk.set(S.x + dx * 10, S.y + 9, S.z + dz * 10); return 48;
+      }
+    }
+    return 50;
+  }
+
+  private closePoint(sh: BuildShot): void {
+    const C = this.ctx.combine;
+    if (C.nextRing && Number.isFinite(C.nextRing(sh.at))) { sh.at.y = Math.max(sh.at.y, 3); return; }
+    // else: where the stage's modules sit in the finished beast (last frame of the baked plan), in the world
+    const M = this.ctx.machines.modules, plan = this.ctx.plan;
+    sh.at.set(0, 0, 0); let n = 0;
+    for (const k of sh.keys) {
+      const idx = plan ? plan.header.keys.indexOf(k) : -1;
+      if (plan && idx >= 0) {
+        const o = ((plan.header.frames - 1) * plan.header.keys.length + idx) * plan.header.stride;
+        sh.at.x += plan.data[o] + this.site.x; sh.at.y += plan.data[o + 1] + this.site.y; sh.at.z += plan.data[o + 2] + this.site.z; n++;
+        continue;
+      }
+      const m = M[k]; if (!m) continue; m.obj.getWorldPosition(this.v2); sh.at.add(this.v2); n++;
+    }
+    if (n) sh.at.multiplyScalar(1 / n); else sh.at.set(this.site.x, this.site.y + 6, this.site.z);
+    // aim at where they will be: the locks finish within the shot, so bias toward the beast's body height
+    sh.at.y = Math.max(sh.at.y, 3);
+  }
+}
