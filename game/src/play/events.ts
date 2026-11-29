@@ -38,7 +38,7 @@ export interface PlayEvents {
   /** ember: a tremor pulse along the burrow line (about every 0.4 s while burrowed) */
   'ember.tremor': { at: THREE.Vector3; heat: number };
   /** ember: a tell. kind 'breach' (ground bulge, 1.6 s) or 'slam' (spine plates up, 1.4 s) */
-  'ember.tell': { kind: 'breach' | 'slam'; at: THREE.Vector3; seconds: number };
+  'ember.tell': { kind: 'breach' | 'slam'; at: THREE.Vector3; seconds: number; slot?: number; attack?: 'slam' | 'sweep' | 'throw' | 'breach' };
   /** (R15 horde) ember: flings a slab of slag and wreckage at a machine (the game fires it through the weapons) */
   'ember.throw': { from: THREE.Vector3; to: THREE.Vector3; damage: number };
   /** (R15 horde) the wave flow: a wave starts (banner), is cleared, or the breather begins */
@@ -46,9 +46,9 @@ export interface PlayEvents {
   /** (R15 horde) a Scuttler bit a machine / died */
   'swarm.die': { at: THREE.Vector3; n: number };
   /** ember: bursts up. damage 0 in build mode. The game applies damage from this. */
-  'ember.breach': { at: THREE.Vector3; radius: number; damage: number };
+  'ember.breach': { at: THREE.Vector3; radius: number; damage: number; slot?: number };
   /** ember: ridge slam. damage 0 in build mode (the berm). The game applies damage from this. */
-  'ember.slam': { at: THREE.Vector3; radius: number; damage: number; berm: boolean };
+  'ember.slam': { at: THREE.Vector3; radius: number; damage: number; berm: boolean; slot?: number; attack?: 'slam' | 'sweep' };
   /** ember: core opened or shut */
   'ember.core': { open: boolean; at: THREE.Vector3; seconds: number };
   /** ember: heat crossed a band (0 cold, 1 warm, 2 hot) */
@@ -127,6 +127,24 @@ export interface PlayEvents {
   'ember.topple': { at: THREE.Vector3; seconds: number; side: number };
   /** fight integrator 29 Nov (R7): a squad machine's live state word changed or it landed a hit */
   'squad.word': { id: string; word: string };
+  // ---- chimera owner 29 Nov (R9): the grapple, the brace counter, the shell guard, the weapon row ----
+  /** CHIMERA took a Ridgeback in its jaw (a hold starts) / let go (why: let | slam | broke | strike | dead | split) */
+  'chimera.grab': { at: THREE.Vector3; slot: number };
+  'chimera.release': { at: THREE.Vector3; slot: number; why: string };
+  /** a wrench press on the ring: good or not; open = this press forced the core open (or kept it open) */
+  'chimera.wrench': { at: THREE.Vector3; good: boolean; open: boolean };
+  /** a buck in the hold: the Ridgeback heaves (dir L R U D); answered true / false when it resolves */
+  'chimera.buck': { at: THREE.Vector3; dir: string; answered: boolean | null };
+  /** CHIMERA slammed the held Ridgeback down at `at`; hits = other Embers caught in the blast */
+  'chimera.slam': { at: THREE.Vector3; slot: number; hits: number };
+  /** a perfect brace: no knock-back, the attacker staggered, a free bite window */
+  'chimera.counter': { at: THREE.Vector3; slot: number };
+  /** CHIMERA was thrown / knocked back (break-free counter, an unbraced hit) */
+  'chimera.thrown': { at: THREE.Vector3; amount: number };
+  /** the shell guard (R9): the wings flare, damage halved while on */
+  'chimera.guard': { on: boolean; at: THREE.Vector3 };
+  /** the weapon row: the selected slot changed */
+  'chimera.weapon': { slot: number; id: string };
 }
 export type PlayEventName = keyof PlayEvents;
 type Handler<K extends PlayEventName> = (e: PlayEvents[K]) => void;

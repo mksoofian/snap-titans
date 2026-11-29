@@ -575,7 +575,13 @@ export function createWeapons(deps: WeaponsDeps): Weapons {
     // the flash, glow and light of the next ones are scaled down by it (fireballs keep their shape, lose glare)
     blastLoad += 1;
     const kk = 1 / (1 + 0.8 * Math.max(0, blastLoad - 1));
-    const lobes = Math.min(16, Math.round(4 + R * 0.75));
+    // chimera owner 29 Nov: a blast near the camera (CHIMERA's mortars on a Ridgeback at its jaw, the bite range) must
+    // not bury the target: within ~40 m the fireball shrinks and thins and the smoke is fewer, smaller and fainter;
+    // overlapping blasts cap the smoke's alpha through the same load
+    let near = 0;
+    if (deps.listener) { deps.listener.getWorldPosition(v4); near = Math.max(0, Math.min(1, (40 - v4.distanceTo(at)) / 28)); }
+    const fbK = 1 - 0.55 * near, smK = 1 - 0.55 * near, smA = (1 - 0.55 * near) / (1 + 0.45 * Math.max(0, blastLoad - 1));
+    const lobes = Math.max(3, Math.round(Math.min(16, Math.round(4 + R * 0.75)) * (1 - 0.5 * near)));
     for (let i = 0; i < lobes; i++) {
       if (fbN >= FB) recycleFireball();
       const j = fbN++;
@@ -585,7 +591,7 @@ export function createWeapons(deps: WeaponsDeps): Weapons {
       const sp = R * rng.range(0.5, 1.1) * (i === 0 ? 0.3 : 1);
       fbVel[j * 3] = v3.x * sp; fbVel[j * 3 + 1] = v3.y * sp + R * 0.5; fbVel[j * 3 + 2] = v3.z * sp;
       fbAge[j] = -i * 0.012; fbLife[j] = life * rng.range(0.8, 1.15);
-      fbS0[j] = R * (i === 0 ? 0.6 : rng.range(0.32, 0.5)) * (0.65 + 0.35 * kk); fbS1[j] = fbS0[j] * rng.range(2.0, 2.6);
+      fbS0[j] = R * (i === 0 ? 0.6 : rng.range(0.32, 0.5)) * (0.65 + 0.35 * kk) * fbK; fbS1[j] = fbS0[j] * rng.range(2.0, 2.6) * (1 - 0.2 * near);
       fbSeed[j] = rng.next(); fbHeat[j] = (i === 0 ? 1.1 : rng.range(0.7, 0.95)) * (0.45 + 0.55 * kk);
     }
     // flash, glow and fire streaks
@@ -614,10 +620,10 @@ export function createWeapons(deps: WeaponsDeps): Weapons {
       ring(at, R * 1.8, 0xffe8c8, 0.35, R * 0.25, false, 2.4);
     }
     // black smoke that takes over as the fire dies
-    const sm = Math.round(6 + R * 0.7);
+    const sm = Math.max(2, Math.round((6 + R * 0.7) * (1 - 0.6 * near)));
     for (let i = 0; i < sm; i++) {
       coneDir(UP, 0.7, v3);
-      puff(at.x + v3.x * R * 0.4, Math.max(gy + R * 0.3, at.y) + v3.y * R * 0.3, at.z + v3.z * R * 0.4, v3.x * R * 0.35, R * rng.range(0.25, 0.6), v3.z * R * 0.35, R * 0.5, R * rng.range(1.2, 1.7), C.smokeBlack, 4.5 + R * 0.15, 1.6, 1.0, 0.16, 0.95, 0x34323a);
+      puff(at.x + v3.x * R * 0.4, Math.max(gy + R * 0.3, at.y) + v3.y * R * 0.3, at.z + v3.z * R * 0.4, v3.x * R * 0.35, R * rng.range(0.25, 0.6), v3.z * R * 0.35, R * 0.5 * smK, R * rng.range(1.2, 1.7) * smK, C.smokeBlack, (4.5 + R * 0.15) * (1 - 0.35 * near), 1.6, 1.0, 0.16, 0.95 * smA, 0x34323a);
     }
     shake(WEAPON_SPECS[kind].shake, at);
     if (kind === 'bowcannon' && (what === 'body' || what === 'core' || what === 'plate')) hitStop(WEAPON_SPECS[kind].hitStop, at);

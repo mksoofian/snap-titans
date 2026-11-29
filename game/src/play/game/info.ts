@@ -49,4 +49,25 @@ export const INFO = {
   /** wave number, kills this run, live Ridgebacks, queued ones, breather seconds left, CHIMERA's link charge 0..1,
    *  CHIMERA splits so far, FIRST KILL banner seconds */
   wave: 1, kills: 0, alive: 1, queue: 0, breather: 0, charge: 0, splits: 0, banner: 0,
+  // ---- chimera owner 29 Nov (R9): the weapon row, the hold (grapple), brace ----
+  chim: {
+    /** selected slot (0..5) and per slot: cooldown left, its full length, ammo left (-1 = no ammo), on-time left */
+    sel: 0,
+    cd: [0, 0, 0, 0, 0, 0], max: [1, 1, 1, 1, 1, 1], ammo: [-1, -1, -1, -1, -1, -1], on: [0, 0, 0, 0, 0, 0], flash: [0, 0, 0, 0, 0, 0],
+    /** hold: on, seconds held, struggle meter 1..0 (0: it breaks free), the buck prompt ('' none | L R U D), its time
+     *  left and window, last answer (+1 good, -1 bad) and its age; wrench progress (0..WRENCH_NEED), the ring phase 0..1
+     *  and its good window, last press result and age; slam cooldown */
+    hold: false, holdT: 0, struggle: 1, buck: '' as string, buckLeft: 0, buckWin: 1, buckRes: 0, buckAge: 9,
+    wrench: 0, wrenchNeed: 3, ring: 0, ringLo: 0.7, ringHi: 0.92, wrenchRes: 0, wrenchAge: 9, slamCd: 0,
+    /** brace stamina 1..0, the counter (free bite) window left (s), and its flash age */
+    brace: 1, counterT: 0, counterAge: 9,
+    /** tests: what the player (or bot) has used this CHIMERA run */
+    used: { gunpod: 0, mortar: 0, salvo: 0, lance: 0, tusk: 0, guard: 0, grab: 0, wrench: 0, wrenchGood: 0, slam: 0, slamHits: 0, strike: 0, counter: 0, buckGood: 0, buckBad: 0, breakFree: 0, broken: 0 } as Record<string, number>,
+    /** the bot plays badly (never braces or grapples): __gameInfo.chim.botBad = true or URL botbad=1 */
+    botBad: false,
+    /** the bot never grapples but uses everything else (guns-only measure): botguns=1 */
+    botGuns: false,
+    /** seconds of CHIMERA fighting so far and when the last Ridgeback died in it (tests) */
+    fightT: 0, killAt: [] as number[],
+  },
 };

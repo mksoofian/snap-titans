@@ -246,6 +246,17 @@ export interface EmberLike {
   readonly staggered?: number;
   /** true when the last breach was forced up at a dug trench segment (it tripped) */
   readonly tripped?: boolean;
+  // ---- added 29 Nov (chimera owner: R9). Optional. ----
+  /** a stagger from any state while it is up (tusk charge, a braced counter, a slam's blast): no attacks for `seconds`,
+   *  the current wind-up is cancelled, the core opens (staggered counts as open) */
+  stun?(seconds: number): void;
+  /** held in CHIMERA's jaw: no attacks, no move, no dive while > 0 (call each tick with a short time) */
+  held?(seconds: number): void;
+  /** thrown by CHIMERA's slam: lifted on an arc over `seconds`, moved (dx, dz), then it lands toppled on `side` */
+  toss?(dx: number, dz: number, side: number, seconds: number, down: number): void;
+  /** the current attack wind-up: 'slam' | 'sweep' | 'throw' | '' and seconds until it lands */
+  readonly windup?: string;
+  readonly windLeft?: number;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -385,6 +396,27 @@ export interface ChimeraLike {
   strike(target: THREE.Vector3): number;
   readonly striking: boolean;
   reset(): void;
+  // ---- added 29 Nov (chimera owner: R9). Optional. ----
+  /** the named-group rig every animation goes through (a segmented model maps onto the same groups later) */
+  readonly rig?: ChimeraRig;
+  /** shell guard on/off (wings flare) */
+  guard?(on: boolean): void;
+  /** the hold: jaw clamped on a Ridgeback (head low, body braced); the slam throw and the hit flinch / knock-back */
+  grip?(on: boolean): void;
+  slam?(side: number): void;
+  knock?(dx: number, dz: number, k: number): void;
+  /** wrench pose kick (a timed press heaves the head) */
+  wrench?(good: boolean): void;
+}
+/** chimera owner 29 Nov: the CHIMERA rig. Each is a THREE.Group with its pivot at its joint (rest rotation identity).
+ *  root: ground origin between the feet, faces +Z. body rides root (bob, lean, lunge, crouch). Legs pivot at the hip
+ *  (pitch about X then roll about Z). head pivots at the neck (yaw, pitch), jaw at its hinge (pitch). tail at its root
+ *  (yaw). carapace L/R at each wing's inner edge (roll: flare). gunMounts: one group per gun at its rest centre (recoil
+ *  moves it back along its own axis). */
+export interface ChimeraRig {
+  root: THREE.Group; body: THREE.Group; head: THREE.Group; jaw: THREE.Group; tail: THREE.Group;
+  foreLegL: THREE.Group; foreLegR: THREE.Group; hindLegL: THREE.Group; hindLegR: THREE.Group;
+  carapaceL: THREE.Group; carapaceR: THREE.Group; gunMounts: THREE.Group[];
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -414,6 +446,8 @@ export interface FxCamLike {
   /** 'C' cycles the chase distance */
   cycle(): void;
   reset(): void;
+  /** chimera owner 29 Nov (R9): the hold camera (close, side-on, both beasts in frame); null ends it */
+  hold?(e: EmberLike | null): void;
 }
 
 // ---------------------------------------------------------------------------------------------------------------

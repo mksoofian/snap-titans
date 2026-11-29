@@ -11,6 +11,7 @@
 import * as THREE from 'three';
 import type { MachineId, PlayCtx, SightKind, WeaponKind } from '../types';
 import { WEAPON_SPECS as W } from '../weapons/specs';
+import { INFO } from '../game/info';
 
 export interface SightSpec {
   sight: SightKind;
@@ -46,8 +47,9 @@ export const SIGHTS: Record<WeaponKind, SightSpec> = {
 export const MACHINE_WEAPONS: Record<MachineId, [WeaponKind, WeaponKind | '']> = {
   KITSUNE: ['autocannon', 'salvo'], BEHEMOTH: ['mortar', 'ram'], LADON: ['crusher', 'hook'], PHOENIX: ['chin', 'drones'], ASPIDOCHELONE: ['bowcannon', ''],
 };
-/** CHIMERA's weapons for next / prev (R9; tusk charge uses the ram sight; shell guard has none) */
-export const CHIMERA_WEAPONS: readonly WeaponKind[] = ['gunpod', 'mortar', 'salvo', 'lance', 'ram'];
+/** CHIMERA's weapon row (R9, game/rules.ts CHIMERA_ROW order): gun pods, mortars, salvo, lance, tusk charge (the ram's
+ *  reach arc), shell guard ('': its own guard sight, drawn by the CHIMERA overlay) */
+export const CHIMERA_WEAPONS: readonly (WeaponKind | '')[] = ['gunpod', 'mortar', 'salvo', 'lance', 'ram', ''];
 
 const ICE = '#e8f0fa', STEEL = '#86acd9', LOCKC = '#bfe9ff', CORE = '#ff4058', SHADOW = 'rgba(0,0,0,0.55)', DIMC = 'rgba(232,240,250,0.5)';
 
@@ -274,6 +276,76 @@ export function createSights(ctx: PlayCtx, parent: HTMLElement): Sights {
     }
   }
 
+  // ------------------------------------------------------------- chimera owner 29 Nov (R9): the CHIMERA overlay
+  const ARROW: Record<string, [number, number]> = { L: [-1, 0], R: [1, 0], U: [0, -1], D: [0, 1] };
+  const BUCK_KEY: Record<string, [string, string]> = { L: ['A', 'STICK LEFT'], R: ['D', 'STICK RIGHT'], U: ['W', 'STICK UP'], D: ['S', 'STICK DOWN'] };
+  /** a fat arrow pointing (dx, dy) at x, y */
+  function arrow(x: number, y: number, dx: number, dy: number, r: number, color: string): void {
+    const px = -dy, py = dx;
+    g.beginPath();
+    g.moveTo(x + dx * r, y + dy * r);
+    g.lineTo(x + px * r * 0.8, y + py * r * 0.8); g.lineTo(x + px * r * 0.32, y + py * r * 0.32);
+    g.lineTo(x + px * r * 0.32 - dx * r * 0.9, y + py * r * 0.32 - dy * r * 0.9); g.lineTo(x - px * r * 0.32 - dx * r * 0.9, y - py * r * 0.32 - dy * r * 0.9);
+    g.lineTo(x - px * r * 0.32, y - py * r * 0.32); g.lineTo(x - px * r * 0.8, y - py * r * 0.8); g.closePath();
+    g.fillStyle = color; g.fill(); stroke(SHADOW, 1);
+  }
+  function guardSight(): void {
+    const C = INFO.chim, on = C.on[5] > 0;
+    const r = 26 * u;
+    g.beginPath(); g.arc(cx, cy, r, Math.PI * 0.62, Math.PI * 1.38); stroke(on ? LOCKC : ICE, 2);
+    g.beginPath(); g.arc(cx, cy, r, -Math.PI * 0.38, Math.PI * 0.38); stroke(on ? LOCKC : ICE, 2);
+    label(on ? 'SHELL GUARD ON: damage halved' : C.cd[5] > 0 ? `SHELL GUARD ${Math.ceil(C.cd[5])} s` : 'SHELL GUARD: halves damage 2.5 s', cx, cy + r + 12 * u, on ? LOCKC : DIMC, 'center', 10);
+  }
+  function chimOverlay(): void {
+    const C = INFO.chim;
+    if (!C.hold && C.sel === 5) guardSight();
+    // brace stamina: a short arc under the sight while it is not full
+    if (!C.hold && (C.brace < 0.999 || ctx.chimera.bracing)) {
+      g.beginPath(); g.arc(cx, cy, 34 * u, Math.PI * (0.5 - 0.3 * C.brace), Math.PI * (0.5 + 0.3 * C.brace));
+      stroke(ctx.chimera.bracing ? ICE : STEEL, ctx.chimera.bracing ? 3 : 2);
+      if (ctx.chimera.bracing) label('BRACED', cx, cy + 44 * u, ICE, 'center', 10);
+    }
+    if (C.counterT > 0 && !C.hold) {
+      const k = Math.min(1, C.counterAge / 0.15);
+      label('BRACED: BITE NOW', cx, cy - 70 * u, LOCKC, 'center', 20 + 8 * (1 - k));
+    }
+    if (!C.hold) return;
+    // grip meter (the struggle): drains; empty = it breaks free
+    const bw = 220 * u, bh = 8 * u, bx = cx - bw / 2, by = H * 0.78;
+    g.fillStyle = 'rgba(8,13,22,0.7)'; g.fillRect(bx - 2 * u, by - 2 * u, bw + 4 * u, bh + 4 * u);
+    g.fillStyle = C.struggle < 0.3 ? CORE : ICE; g.fillRect(bx, by, bw * Math.max(0, C.struggle), bh);
+    label('GRIP', bx - 8 * u, by + bh / 2, C.struggle < 0.3 ? CORE : ICE, 'right', 11);
+    // the buck prompt: an arrow and the key, a shrinking timer ring
+    if (C.buck) {
+      const a = ARROW[C.buck], bxp = cx - 170 * u, byp = cy + 10 * u, R = 30 * u;
+      g.beginPath(); g.arc(bxp, byp, R + 10 * u, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0, C.buckLeft / C.buckWin)); stroke(ICE, 3);
+      arrow(bxp, byp, a[0], a[1], R, ICE);
+      const pad = ctx.controls?.device === 'pad';
+      label(`BUCK!  ${pad ? BUCK_KEY[C.buck][1] : BUCK_KEY[C.buck][0]}`, bxp, byp + R + 26 * u, ICE, 'center', 14);
+    } else if (C.buckAge < 0.6) {
+      label(C.buckRes > 0 ? 'HELD' : 'SLIPPING', cx - 170 * u, cy + 10 * u, C.buckRes > 0 ? LOCKC : CORE, 'center', 16);
+    }
+    // the wrench ring on the core: press when the moving ring is inside the band
+    const e = ctx.ember;
+    e.corePos(tmp);
+    if (proj(tmp)) {
+      const x = v.x, y = v.y, R0 = 22 * u;
+      const rOf = (p: number): number => R0 * (3 - 2.4 * p);
+      const rIn = rOf(C.ringHi), rOut = rOf(C.ringLo);
+      g.beginPath(); g.arc(x, y, (rIn + rOut) / 2, 0, Math.PI * 2);
+      g.lineWidth = rOut - rIn; g.strokeStyle = 'rgba(191,233,255,0.22)'; g.stroke();
+      g.beginPath(); g.arc(x, y, rIn, 0, Math.PI * 2); stroke(DIMC, 1);
+      g.beginPath(); g.arc(x, y, rOut, 0, Math.PI * 2); stroke(DIMC, 1);
+      const inBand = C.ring >= C.ringLo && C.ring <= C.ringHi;
+      g.beginPath(); g.arc(x, y, Math.max(2, rOf(C.ring)), 0, Math.PI * 2); stroke(inBand ? LOCKC : ICE, inBand ? 3.2 : 2);
+      const open = e.coreOpen > 0;
+      for (let i = 0; i < C.wrenchNeed; i++) diamond(x - ((C.wrenchNeed - 1) * 9 * u) / 2 + i * 9 * u, y + rOut + 10 * u, 3.4 * u, i < C.wrench, i < C.wrench ? LOCKC : DIMC);
+      const pad = ctx.controls?.device === 'pad';
+      label(open ? `CORE OPEN ${e.coreOpen.toFixed(1)} s` : `WRENCH  ${pad ? 'X' : 'F'}`, x, y - rOut - 12 * u, open ? CORE : ICE, 'center', 12);
+      if (C.wrenchAge < 0.4) label(C.wrenchRes > 0 ? 'GOOD' : 'MISS', x + rOut + 10 * u, y, C.wrenchRes > 0 ? LOCKC : CORE, 'left', 14);
+    }
+  }
+
   return {
     el: cv,
     draw(dt) {
@@ -297,6 +369,7 @@ export function createSights(ctx: PlayCtx, parent: HTMLElement): Sights {
       g.lineCap = 'round'; g.lineJoin = 'round';
       if (A.sight2 !== 'none' && A.weapon2) drawSight(A.sight2, A.weapon2, false);
       drawSight(A.sight, A.weapon, true);
+      if (ph === 'chimera' && ctx.chimera.active) chimOverlay();
       // hit confirm: four short ticks round the centre
       if (hitFlash > 0) {
         const k = 9 * u, e = 5 * u;

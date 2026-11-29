@@ -20,7 +20,7 @@ import * as THREE from 'three';
 import { COMBOS } from '../../sandbox/data';
 import { boxDepth, placeForm, worldBoxes, worldCorners, type WorldPiece } from '../../sandbox/measure';
 import type { Mat3 } from '../../sandbox/math';
-import type { ChimeraLike, ModuleKey, PlayCtx } from '../types';
+import type { ChimeraLike, ChimeraRig, ModuleKey, PlayCtx } from '../types';
 
 const DEG = Math.PI / 180;
 export const CHIMERA = {
@@ -120,6 +120,30 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
   const tailPivot = has('lad.boom#0') ? new THREE.Vector3(0, rest['lad.boom#0'].pos.y, maxZ('lad.boom#0')) : new THREE.Vector3(0, 11.3, -5.16);
   tail.position.copy(tailPivot); pivotOf.set(tail, tailPivot.clone());
   for (const k of ['lad.boom#0', 'phx.tail#0', 'kit.tail#0']) if (has(k)) parentOf[k] = tail;
+  // chimera owner 29 Nov (R9): carapace and gun-mount groups, so every animation goes through a named rig group
+  // (ChimeraRig in types.ts) that a segmented model can be mapped onto later. Each pivot sits at its joint in the body
+  // frame with an identity rest rotation: the wings at their inner edge (flare = roll about the wing's long axis), the
+  // guns at their own centre (recoil = a slide back along the barrel).
+  const wingKeys = ['asp.wing#0', 'asp.wing#1'].filter(has);
+  const gunKeys = ['asp.gun#0', 'asp.gun#1', 'beh.mortar#0', 'beh.mortar#1'].filter(has);
+  const carapaceL = new THREE.Group(); carapaceL.name = 'chimera-carapace-L'; body.add(carapaceL);
+  const carapaceR = new THREE.Group(); carapaceR.name = 'chimera-carapace-R'; body.add(carapaceR);
+  const wingAxis = new Map<ModuleKey, THREE.Vector3>(), wingSide = new Map<ModuleKey, number>(), wingGroup = new Map<ModuleKey, THREE.Group>();
+  for (const k of wingKeys) {
+    const side = rest[k].pos.x < 0 ? 1 : -1; // beast right wing: inner edge on its local +X
+    const size = ctx.machines.modules[k]?.piece.size ?? [5, 0.6, 10];
+    const g = rest[k].pos.x >= 0 ? carapaceL : carapaceR;
+    const pv = new THREE.Vector3(side * size[0] / 2, -size[1] / 2, 0).applyQuaternion(rest[k].quat).add(rest[k].pos);
+    g.position.copy(pv); pivotOf.set(g, pv.clone()); parentOf[k] = g;
+    wingAxis.set(k, new THREE.Vector3(0, 0, 1).applyQuaternion(rest[k].quat)); wingSide.set(k, side); wingGroup.set(k, g);
+  }
+  const gunMounts: THREE.Group[] = [];
+  const gunGroup = new Map<ModuleKey, THREE.Group>();
+  for (const k of gunKeys) {
+    const g = new THREE.Group(); g.name = `chimera-gun-${k}`; body.add(g);
+    g.position.copy(rest[k].pos); pivotOf.set(g, rest[k].pos.clone()); parentOf[k] = g;
+    gunMounts.push(g); gunGroup.set(k, g);
+  }
   for (const k in rest) if (!parentOf[k]) parentOf[k] = body;
   const keys = Object.keys(rest);
   // local rest pose of each module in its parent group's frame (groups at rest have identity rotation)
@@ -129,8 +153,6 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
     const pv = p === body ? null : pivotOf.get(p)!;
     local[k] = { pos: pv ? rest[k].pos.clone().sub(pv) : rest[k].pos.clone(), quat: rest[k].quat.clone() };
   }
-  const gunKeys = ['asp.gun#0', 'asp.gun#1', 'beh.mortar#0', 'beh.mortar#1'].filter(has);
-  const wingKeys = ['asp.wing#0', 'asp.wing#1'].filter(has);
   const hornKeys = ['beh.horn#0', 'beh.horn#1'].filter(has);
   const recoil: Record<ModuleKey, number> = {};
   for (const k of gunKeys) recoil[k] = 0;
@@ -285,6 +307,9 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
   let fireCd = 0, chargeT = 0, chargeCd = 0, bracing = false, strikeT = -1, gunTurn = 0;
   let phase = 0, speed = 0, turnRate = 0, frozen = true;
   let headYaw = 0, headPitch = 0, jawOpen = 0, biteT = 0, crouch = 0, lunge = 0, tusk = 0;
+  /** chimera owner 29 Nov (R9): shell guard flare, the hold, the slam throw, knock-back, wrench kick, lean */
+  let guardOn = false, flare = 0, gripping = false, gripK = 0, slamT = -1, slamSide = 1, knockT = 0, wrenchK = 0, lean = 0, jolt = 0;
+  const knockV = new THREE.Vector3();
   const strikeTo = new THREE.Vector3();
   const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3(), tmp3 = new THREE.Vector3();
   const q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), qx = new THREE.Quaternion(), qz = new THREE.Quaternion();
@@ -401,19 +426,28 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
     const roll = 0; // no body roll: it would swing the hips sideways over planted paws (a visible slide)
     chargeS += ((chargeT > 0 ? 1 : 0) - chargeS) * Math.min(1, dt * 6); // fixer 2: eased (a step tipped the tail 0.4 m)
     const chargeK = chargeS;
-    crouch += ((bracing ? 0.55 : 0) + (strikeT >= 0 && strikeT < CHIMERA.strikeWind ? 0.12 * Math.ceil((strikeT / CHIMERA.strikeWind) * 5) : 0) - crouch) * Math.min(1, dt * 7);
+    gripK += ((gripping ? 1 : 0) - gripK) * Math.min(1, dt * 6);
+    wrenchK = Math.max(0, wrenchK - dt * 4);
+    jolt *= Math.exp(-dt * 6);
+    // lean into turns (a heavy body swings out over the planted legs), a jolt on hits
+    lean += (THREE.MathUtils.clamp(-turnRate * 0.06, -0.045, 0.045) - lean) * Math.min(1, dt * 3);
+    const slamU = slamT >= 0 ? Math.min(1, slamT / 0.9) : -1;
+    crouch += ((bracing ? 0.55 : 0) + 0.3 * gripK + (strikeT >= 0 && strikeT < CHIMERA.strikeWind ? 0.12 * Math.ceil((strikeT / CHIMERA.strikeWind) * 5) : 0) - crouch) * Math.min(1, dt * 7);
     const lungeGoal = strikeT >= CHIMERA.strikeWind ? 1.2 : 0;
     lunge += (lungeGoal - lunge) * Math.min(1, dt * (lungeGoal > lunge ? 14 : 4));
     body.position.set(0, (bob - crouch) * w + lift, lunge * w);
-    body.rotation.set((-1.5 * chargeK * DEG + (strikeT >= CHIMERA.strikeWind ? 2.5 * DEG : 0)) * w, 0, roll * w);
+    const slamRoll = slamU >= 0 ? slamSide * 7 * DEG * Math.sin(Math.PI * slamU) : 0;
+    body.rotation.set((-1.5 * chargeK * DEG + (strikeT >= CHIMERA.strikeWind ? 2.5 * DEG : 0) + 2 * DEG * gripK + 3 * DEG * wrenchK) * w, 0, (roll + lean + slamRoll + jolt) * w);
     // head: turn toward the Ridgeback (limited), low for the charge and the lunge
     let yawGoal = 0;
     if (ctx.ember && ctx.ember.state !== 'dead') {
       ctx.ember.aimPoint(tmp); root.worldToLocal(tmp);
       yawGoal = THREE.MathUtils.clamp(Math.atan2(tmp.x, Math.max(1, tmp.z - 8)), -10 * DEG, 10 * DEG);
     }
-    headYaw += (yawGoal - headYaw) * Math.min(1, dt * 2.5);
-    const pitchGoal = 8 * chargeK * DEG + (strikeT >= CHIMERA.strikeWind ? 6 * DEG : 0) + 1.2 * DEG * moving * Math.sin(4 * Math.PI * phase + 0.6);
+    // the slam: the head hauls the Ridgeback round and down to one side
+    if (slamU >= 0) yawGoal = slamSide * 24 * DEG * Math.sin(Math.PI * Math.min(1, slamU * 1.3));
+    headYaw += (yawGoal - headYaw) * Math.min(1, dt * (slamU >= 0 ? 9 : 2.5));
+    const pitchGoal = 10 * gripK * DEG - 9 * DEG * wrenchK + (slamU >= 0 ? 14 * DEG * Math.sin(Math.PI * slamU) : 0) + 8 * chargeK * DEG + (strikeT >= CHIMERA.strikeWind ? 6 * DEG : 0) + 1.2 * DEG * moving * Math.sin(4 * Math.PI * phase + 0.6);
     headPitch += (pitchGoal - headPitch) * Math.min(1, dt * 6);
     // the neck slides forward a little as the head turns, so the head's back corners never cut into the hull
     const hw = has('kit.core#0') ? 1.6 : 1.5;
@@ -422,7 +456,7 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
     head.quaternion.copy(q1).multiply(q2);
     // jaw: open while charging or lunging, clamps on a bite
     biteT = Math.max(0, biteT - dt);
-    const jawGoal = biteT > 0 ? 0 : (chargeT > 0 || (strikeT >= 0 && strikeT < CHIMERA.strikeWind + 0.25)) ? 20 * DEG : 2 * DEG * (0.5 + 0.5 * Math.sin(t * 0.7));
+    const jawGoal = biteT > 0 || gripK > 0.5 ? 0 : (chargeT > 0 || (strikeT >= 0 && strikeT < CHIMERA.strikeWind + 0.25)) ? 20 * DEG : 2 * DEG * (0.5 + 0.5 * Math.sin(t * 0.7));
     jawOpen += (jawGoal - jawOpen) * Math.min(1, dt * (jawGoal < jawOpen ? 10 : 6)); // fixer 2: 18 popped the chin gun 1.21 m a step in a charge bite
     jaw.quaternion.setFromAxisAngle(X, jawOpen * w);
     // tail: yaw sway only (the boom, the balance tail and the fan touch the deck and rotor on flat faces by design)
@@ -436,16 +470,13 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
       pose('kit.tail#0', lpos('kit.tail#0', lp), quat);
     }
     // carapace: breathe about the inner edge (outer edge up only, away from the guns below)
+    // the shell guard flares both wings up (outer edges high, a wall over the flanks)
+    flare += ((guardOn ? 1 : 0) - flare) * Math.min(1, dt * (guardOn ? 10 : 3));
     for (const k of wingKeys) {
-      const side = rest[k].pos.x < 0 ? 1 : -1; // beast right wing: inner edge on its local +X
-      const size = ctx.machines.modules[k]?.piece.size ?? [5, 0.6, 10];
-      const a = (1.2 + 1.2 * Math.sin(t * 1.1 + (side > 0 ? 0 : 1.7)) + 1.5 * moving * (0.5 + 0.5 * Math.sin(4 * Math.PI * phase))) * DEG * w;
-      q1.setFromAxisAngle(Z, -side * a);
-      tmp.set(side * size[0] / 2, -size[1] / 2, 0);
-      tmp2.copy(tmp).applyQuaternion(q1).sub(tmp).negate().applyQuaternion(local[k].quat);
-      lpos(k, pos).add(tmp2);
-      quat.copy(local[k].quat).multiply(q1);
-      pose(k, pos, quat);
+      const side = wingSide.get(k)!;
+      const a = (1.2 + 1.2 * Math.sin(t * 1.1 + (side > 0 ? 0 : 1.7)) + 1.5 * moving * (0.5 + 0.5 * Math.sin(4 * Math.PI * phase)) + 26 * flare) * DEG * w;
+      wingGroup.get(k)!.quaternion.setFromAxisAngle(wingAxis.get(k)!, -side * a);
+      restPose(k);
     }
     // tusks: lift for the strike (about their root end, up and away from the forelegs)
     tusk += ((strikeT >= 0 ? 1 : chargeK * 0.4) - tusk) * Math.min(1, dt * 6);
@@ -462,8 +493,16 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
     for (const k in recoil) {
       recoil[k] = Math.max(0, recoil[k] - dt * 3);
       const r = recoil[k] * recoil[k];
+      const g = gunGroup.get(k);
+      if (g) {
+        // the mount slides back along the barrel (mortars kick up)
+        g.position.copy(pivotOf.get(g)!);
+        if (k.startsWith('beh.mortar')) g.position.y += 0.12 * r; else { tmp.set(0, 0, -0.3 * r).applyQuaternion(local[k].quat); g.position.add(tmp); }
+        restPose(k);
+        continue;
+      }
       lpos(k, pos);
-      if (k.startsWith('beh.mortar')) pos.y += 0.12 * r; else { tmp.set(0, 0, -0.3 * r).applyQuaternion(local[k].quat); pos.add(tmp); }
+      tmp.set(0, 0, -0.3 * r).applyQuaternion(local[k].quat); pos.add(tmp);
       pose(k, pos, local[k].quat);
     }
   }
@@ -517,6 +556,8 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
       const d = Math.hypot(dx, dz) - (CHIMERA.head[2] + 2);
       if (d > 0) v = Math.min(strikeT >= CHIMERA.strikeWind ? 18 : 8, d / Math.max(dt, CHIMERA.strikeWind + CHIMERA.strikeLunge - strikeT));
       if (strikeT >= CHIMERA.strikeWind + CHIMERA.strikeLunge + 0.6) strikeT = -1;
+    } else if (gripping) {
+      v = 0; turn = -input.turn * CHIMERA.turn * 0.25;
     } else if (chargeT > 0) {
       chargeT -= dt;
       v = CHIMERA.chargeSpeed;
@@ -532,6 +573,13 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
     api.yaw += turnRate * dt;
     root.position.x += Math.sin(api.yaw) * speed * dt;
     root.position.z += Math.cos(api.yaw) * speed * dt;
+    if (slamT >= 0) { slamT += dt; if (slamT > 1.1) slamT = -1; }
+    if (knockT > 0) {
+      // knocked back: the push eases out over 0.45 s
+      const k = Math.min(dt, knockT) / 0.45 * 2 * (knockT / 0.45);
+      root.position.x += knockV.x * k; root.position.z += knockV.z * k;
+      knockT = Math.max(0, knockT - dt);
+    }
     ctx.level.clampToArena(root.position);
     groundRoot();
     root.updateMatrixWorld(true);
@@ -555,6 +603,7 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
     root.rotation.set(-rootPitch, api.yaw, 0, 'YXZ');
   }
 
+  function legG(n: LegName): THREE.Group { return legs.find((L) => L.name === n)?.group ?? body; }
   const api: ChimeraLike = {
     root,
     get active() { return active; },
@@ -574,6 +623,8 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
       for (const L of legs) { L.group.quaternion.identity(); L.group.position.copy(L.hip); L.rise = 0; L.lift = 0; L.pth = 0; L.pph = 0; L.psl = 0; }
       lift = 0; chargeS = 0; rootPitch = 0;
       head.position.copy(headPivot); head.quaternion.identity(); jaw.quaternion.identity(); tail.quaternion.identity();
+      carapaceL.quaternion.identity(); carapaceR.quaternion.identity();
+      for (const g of gunMounts) g.position.copy(pivotOf.get(g)!);
       root.updateMatrixWorld(true);
       for (const k of keys) {
         ctx.machines.takeModule(k, parentOf[k]);
@@ -586,6 +637,9 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
       }
       wake = 0; phase = 0; speed = 0; turnRate = 0; frozen = true;
       headYaw = 0; headPitch = 0; jawOpen = 0; crouch = 0; lunge = 0; tusk = 0; strikeT = -1; chargeT = 0;
+      guardOn = false; flare = 0; gripping = false; gripK = 0; slamT = -1; knockT = 0; wrenchK = 0; lean = 0; jolt = 0;
+      carapaceL.quaternion.identity(); carapaceR.quaternion.identity();
+      for (const g of gunMounts) g.position.copy(pivotOf.get(g)!);
     },
     end() { active = false; root.visible = false; },
     update(dt, input) {
@@ -644,7 +698,14 @@ export function createChimera(ctx: PlayCtx): ChimeraLike {
       active = false; root.visible = false; fireCd = 0; chargeT = 0; chargeCd = 0; bracing = false; strikeT = -1;
       api.integrity = CHIMERA.integrity;
       speed = 0; turnRate = 0; wake = 0; crouch = 0; lunge = 0;
+      guardOn = false; gripping = false; slamT = -1; knockT = 0;
     },
+    rig: { root, body, head, jaw, tail, foreLegL: legG('LF'), foreLegR: legG('RF'), hindLegL: legG('LH'), hindLegR: legG('RH'), carapaceL, carapaceR, gunMounts } as ChimeraRig,
+    guard(on) { if (on === guardOn) return; guardOn = on; ctx.events.emit('chimera.guard', { on, at: root.position }); },
+    grip(on) { gripping = on; if (on) { chargeT = 0; biteT = 0.8; } },
+    slam(side) { slamT = 0; slamSide = side >= 0 ? 1 : -1; },
+    knock(dx, dz, k) { knockV.set(dx, 0, dz); knockT = 0.45; jolt += 0.06 * k * (dx * Math.cos(api.yaw) - dz * Math.sin(api.yaw) >= 0 ? 1 : -1); },
+    wrench(good) { wrenchK = good ? 1 : 0.4; jolt += good ? 0.025 : -0.02; },
   };
   // the bite clamps the jaw shut
   ctx.events.on('chimera.pin', () => { biteT = 0.8; });

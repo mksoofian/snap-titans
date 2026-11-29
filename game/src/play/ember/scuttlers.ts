@@ -11,7 +11,7 @@ import { PartBuilder } from '../../gfx/build';
 import { rampTexture } from '../../gfx/materials';
 import { GLOW } from './model';
 
-export const SCUTTLER = { max: 12, speed: 9, bite: 7, biteGap: 0.8, reach: 5, rise: 0.9, hitR: 2.6 } as const;
+export const SCUTTLER = { max: 12, speed: 9, bite: 7, biteGap: 0.8, reach: 5, rise: 0.9, hitR: 3.4 } as const;
 
 export function createSwarm(ctx: PlayCtx): SwarmLike {
   const N = SCUTTLER.max;
@@ -29,7 +29,9 @@ export function createSwarm(ctx: PlayCtx): SwarmLike {
   });
   const bodyGeo = body.geometry();
   const glow = new PartBuilder(0xffffff);
-  for (const s of [1, -1]) glow.box([0.6, 0.12, 0.16], { at: [s * 0.42, 1.18, 2.82], rot: [-20, 0, s * -10] });
+  // chimera owner 29 Nov: they read from the chase camera: big glowing eyes and a molten dorsal beacon (a few tris)
+  for (const s of [1, -1]) glow.box([0.85, 0.3, 0.22], { at: [s * 0.45, 1.2, 2.84], rot: [-20, 0, s * -10] });
+  glow.box([0.34, 1.6, 0.34], { at: [0, 2.9, -0.2], taper: [0.2, 0.2] });
   glow.box([0.18, 0.06, 2.8], { at: [0.55, 1.72, -0.2], rot: [-4, 0, 0] });
   glow.box([0.18, 0.06, 2.4], { at: [-0.6, 1.70, -0.1], rot: [-4, 0, 0] });
   const glowGeo = glow.geometry();
@@ -145,7 +147,7 @@ export function createSwarm(ctx: PlayCtx): SwarmLike {
         const gait = rising ? 0 : 0.12 * Math.abs(Math.sin(clock * 11 + ph[i]));
         eu.set(rising ? -0.5 * (1 - age[i] / SCUTTLER.rise) : 0.04 * Math.sin(clock * 9 + ph[i]), yaw[i], 0.06 * Math.sin(clock * 11 + ph[i]));
         q.setFromEuler(eu);
-        m4.compose(p3.set(px[i], g + up + gait, pz[i]), q, sc.set(1, 1, 1));
+        m4.compose(p3.set(px[i], g + up + gait, pz[i]), q, sc.set(1.55, 1.55, 1.55));
         bodies.setMatrixAt(i, m4);
       }
       bodies.instanceMatrix.needsUpdate = true;

@@ -126,21 +126,59 @@ export function botTick(ctx: PlayCtx, game: GameLike, dt: number): void {
       break;
     }
     case 'chimera': {
+      // chimera owner 29 Nov (R9): the full kit. Brace on the tells (a perfect brace staggers the attacker), grab on
+      // openings, answer the bucks, wrench on the ring, strike when the core is open, slam it into another Ember,
+      // weapons picked by range. INFO.chim.botBad: walks in and fires the gun pods only (never braces or grapples).
+      const C = INFO.chim, bad = C.botBad;
       const head = chimera.headPos(v1);
-      if (ember.exposed) {
-        ember.corePos(v2);
-        const reach = RULES.strikeReach * (1 + RULES.perfectReach * combine.perfects);
-        const dCore = head.distanceTo(v2);
-        // R8: the strike needs the core open AND it held (the bite pins it 3 s)
-        if (ember.coreOpen > 0.25 && dCore <= reach - 2 && game.state.prompt === 'ENTER: BREAKER STRIKE') { input.tap('enter'); break; }
+      const list = ctx.embers ?? [ember];
+      const live = (e: typeof ember): boolean => e.spawned !== false && e.state !== 'dead';
+      if (!bad && !C.hold) {
+        for (const e of list) {
+          if (!live(e)) continue;
+          const wu = e.windup ?? '', left = e.windLeft ?? 9;
+          const near = wu === 'breach' ? Math.hypot(e.target.x - chimera.pos.x, e.target.z - chimera.pos.z) < 26
+            : wu === 'slam' || wu === 'sweep' ? Math.hypot(e.pos.x - chimera.pos.x, e.pos.z - chimera.pos.z) < 48 : false;
+          if (near && left < 0.42) keys.shift = true;
+        }
+      }
+      const want = (slot: number): void => { if (C.sel !== slot) input.tap(((slot - C.sel + 6) % 6) <= 3 ? 'e' : 'q'); };
+      if (C.hold) {
+        if (C.buck === 'L') keys.a = true; else if (C.buck === 'R') keys.d = true; else if (C.buck === 'U') keys.w = true; else if (C.buck === 'D') keys.s = true;
+        let other = false;
+        for (const e of list) if (e !== ember && live(e) && e.exposed && Math.hypot(e.pos.x - ember.pos.x, e.pos.z - ember.pos.z) < 40) other = true;
+        if (game.state.prompt === 'ENTER: BREAKER STRIKE') input.tap('enter');
+        else if (other && C.slamCd <= 0 && C.holdT > 0.6) input.tap('k');
+        else if (!C.buck && C.ring >= C.ringLo + 0.04 && C.ring <= C.ringHi - 0.04) input.tap('f');
+        else if (C.struggle < 0.12 && !C.buck && C.slamCd <= 0) input.tap('k');
+        ember.aimPoint(v2); aimAt(ctx, v2, 520, head);
+        keys.j = C.sel === 0;
+        break;
+      }
+      const guns = C.botGuns;
+      if (!bad && !guns && C.counterT > 0) { input.tap('f'); break; }
+      if (ember.exposed && live(ember)) {
+        const d = Math.hypot(ember.pos.x - head.x, ember.pos.z - head.z);
+        const down = (ember.staggered ?? 0) > 0 || (ember.toppled ?? 0) > 0;
+        const wu = ember.windup ?? '';
         goal.set(ember.pos.x, 0, ember.pos.z);
-        const d = steer(chimera.pos, chimera.yaw, goal, 16);
-        if (d < 30 && chimera.chargeCd <= 0 && !chimera.charging && game.state.prompt !== 'ENTER: BREAKER STRIKE') input.tap('k');
-        ember.aimPoint(v2);
-        aimAt(ctx, v2, 130, head);
-        keys.j = true;
-      } else if (ember.state === 'tell') {
-        keys.space = true;
+        if (!keys.shift) steer(chimera.pos, chimera.yaw, goal, bad ? 26 : 22);
+        if (!bad) {
+          if (!guns && d < 24 && (down || (wu !== 'slam' && wu !== 'sweep' && ember.state === 'surface'))) input.tap('f');
+          else if (d < 34 && d > 12 && !chimera.charging && C.cd[4] <= 0 && wu !== 'slam') input.tap('k');
+        }
+        // weapons by range (bad: the gun pods only)
+        const open = ember.coreOpen > 0 || down;
+        const slot = bad ? 0 : guns && open && C.cd[3] <= 0 ? 3 : d > 70 ? (C.cd[2] <= 0 && ctx.aim && ctx.aim.lock.count >= 4 ? 2 : 1) : ember.coreOpen > 0 && C.cd[3] <= 0 ? 3 : 0;
+        want(slot);
+        if (ember.coreOpen > 0 && slot === 3) ember.corePos(v2); else ember.aimPoint(v2);
+        aimAt(ctx, v2, slot === 1 ? 60 : 520, head);
+        const on = ctx.aim ? ctx.aim.hit !== 'ground' && ctx.aim.hit !== 'nothing' : true;
+        keys.j = on || slot === 1;
+      } else {
+        // burrowed: keep near the deck, turn to face where it will come up
+        goal.set(0, 0, 0);
+        if (!keys.shift) steer(chimera.pos, chimera.yaw, goal, 30);
       }
       break;
     }

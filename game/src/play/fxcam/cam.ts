@@ -13,7 +13,7 @@
  */
 import * as THREE from 'three';
 import { noise1 } from '../../core/rng';
-import type { LevelSolid, MachineId, PlayCtx, Site } from '../types';
+import type { EmberLike, LevelSolid, MachineId, PlayCtx, Site } from '../types';
 
 type Mode = 'chase' | 'call' | 'build' | 'strike' | 'breach' | 'win';
 /** round 2 (R6): over-the-shoulder chase per machine. back / up: orbit distance and lift (m); side: shoulder offset to
@@ -67,6 +67,8 @@ export class PlayCam {
   private orbitA = 0;
   // shake
   private trauma = 0; private shakeClock = 0;
+  // chimera owner 29 Nov (R9): the hold camera (close, side-on, both beasts in frame), blended over the chase
+  private holdE: EmberLike | null = null; private holdK = 0; private holdSide = 1; private hPos = new THREE.Vector3(); private hLook = new THREE.Vector3();
   // scratch
   private wPos = new THREE.Vector3(); private wLook = new THREE.Vector3(); private v1 = new THREE.Vector3(); private v2 = new THREE.Vector3(); private v3 = new THREE.Vector3();
   private e = new THREE.Euler(); private q = new THREE.Quaternion();
@@ -150,7 +152,58 @@ export class PlayCam {
   /** the Ridgeback is about to come up: lean toward it for `seconds` */
   threat(at: THREE.Vector3, seconds: number): void { this.leanAt.copy(at); this.leanT = seconds + 0.6; }
 
-  reset(): void { this.mode = 'chase'; this.snap = true; this.trauma = 0; this.leanT = 0; this.lean = 0; this.bDur = 0; this.shotIdx = -1; this.embHas = false; }
+  /** chimera owner: start / end the hold camera. The side is picked once (the side the camera is already on) */
+  hold(e: EmberLike | null): void {
+    if (e && !this.holdE) {
+      const ch = this.ctx.chimera;
+      const ux = e.pos.x - ch.pos.x, uz = e.pos.z - ch.pos.z, L = Math.hypot(ux, uz) || 1;
+      this.holdSide = (this.pos.x - ch.pos.x) * (uz / L) + (this.pos.z - ch.pos.z) * (-ux / L) >= 0 ? 1 : -1;
+    }
+    this.holdE = e;
+  }
+  /** the two beasts side-on: CHIMERA's head and the held Ridgeback in one frame, outside both bodies */
+  private holdPose(P: THREE.Vector3, Lk: THREE.Vector3): void {
+    const ch = this.ctx.chimera, e = this.holdE;
+    if (!e) return;
+    const h = ch.headPos(this.v1);
+    const ux0 = e.pos.x - ch.pos.x, uz0 = e.pos.z - ch.pos.z, L = Math.hypot(ux0, uz0) || 1, ux = ux0 / L, uz = uz0 / L;
+    const nx = uz * this.holdSide, nz = -ux * this.holdSide;
+    const mx = (h.x + e.pos.x) / 2 - ux * 2, mz = (h.z + e.pos.z) / 2 - uz * 2, my = Math.max(h.y, e.root.position.y + 5) - 1;
+    P.set(mx + nx * 44 - ux * 6, my + 9, mz + nz * 44 - uz * 6);
+    Lk.set(mx, my - 1, mz);
+  }
+  /** never inside CHIMERA (a 34 m beast: 24 m from its centre) or a live Ridgeback (18 m): pushed out sideways */
+  private outOfBeasts(P: THREE.Vector3): void {
+    const ch = this.ctx.chimera;
+    const push = (x: number, z: number, r: number): void => {
+      const dx = P.x - x, dz = P.z - z, d = Math.hypot(dx, dz);
+      if (d >= r) return;
+      const ux = d > 0.01 ? dx / d : 1, uz = d > 0.01 ? dz / d : 0;
+      P.x = x + ux * r; P.z = z + uz * r;
+    };
+    if (ch.active) push(ch.pos.x, ch.pos.z, 24);
+    for (const e of this.ctx.embers ?? [this.ctx.ember]) if (e.spawned !== false && e.state !== 'dead' && e.exposed) push(e.pos.x, e.pos.z, 18);
+  }
+  /** never inside a building, a prop or a wreck: lift the camera above any solid it stands in */
+  private outOfSolids(P: THREE.Vector3): void {
+    const L = this.ctx.level;
+    if (!L.solidsNear) return;
+    L.solidsNear(P.x, P.z, 4, this.near);
+    for (let j = 0; j < this.near.length; j++) {
+      const sd = this.near[j];
+      if (!sd.active || sd.kind === 'berm') continue;
+      if (Math.hypot(sd.x - P.x, sd.z - P.z) < sd.r + 3) { const top = L.groundY(sd.x, sd.z) + sd.h + 2.5; if (P.y < top) P.y = top; }
+    }
+    const W = this.ctx.horde?.wrecks;
+    if (W) for (const w of W) {
+      if (!w.on) continue;
+      const fx = Math.sin(w.yaw), fz = Math.cos(w.yaw), dx = P.x - w.x, dz = P.z - w.z;
+      const along = Math.max(-17, Math.min(17, dx * fx + dz * fz)), off = Math.hypot(dx - fx * along, dz - fz * along);
+      if (off < 9) { const top = L.groundY(w.x, w.z) + 11; if (P.y < top) P.y = top; }
+    }
+  }
+
+  reset(): void { this.holdE = null; this.holdK = 0; this.mode = 'chase'; this.snap = true; this.trauma = 0; this.leanT = 0; this.lean = 0; this.bDur = 0; this.shotIdx = -1; this.embHas = false; }
 
   /** live Ridgeback point the cameras frame (body when up, the bulge in a tell, the burrow head otherwise), smoothed */
   private ember(dt: number): THREE.Vector3 {
@@ -192,7 +245,18 @@ export class PlayCam {
     let fov = 52;
     const P = this.wPos, Lk = this.wLook;
     switch (this.mode) {
-      case 'chase': fov = this.chasePose(dt, P, Lk); break;
+      case 'chase': {
+        fov = this.chasePose(dt, P, Lk);
+        const want = this.holdE && this.kind === 'CHIMERA' ? 1 : 0;
+        this.holdK += (want - this.holdK) * (1 - Math.exp(-dt * (want ? 4 : 3)));
+        if (this.holdK > 0.002) {
+          if (this.holdE) this.holdPose(this.hPos, this.hLook);
+          const w = smooth(this.holdK);
+          P.lerp(this.hPos, w); Lk.lerp(this.hLook, w); fov += (50 - fov) * w;
+          this.outOfBeasts(P); this.outOfSolids(P);
+        }
+        break;
+      }
       case 'call': {
         if (this.wide) { fov = this.widePose(P, Lk); break; }
         // centroid of the five machines (they converge on the site): high three-quarter tracking shot
@@ -216,8 +280,9 @@ export class PlayCam {
           // fixer 2: beside the head (about 18 m off the head-core line, 6 m up), aimed between head and core, so the
           // lens is never inside the carapace and the five-bank pulse and the core read in one frame
           const k = smooth(this.clock / 1.4);
-          const mx = (head.x + F.x) / 2, mz = (head.z + F.z) / 2, side = 21 - 3 * k;
-          P.set(mx + dz * side - dx * 3, head.y + 6 - 1 * k, mz - dx * side - dz * 3);
+          // chimera owner: 40 m off the line (21 m put the lens inside the lunging beast's carapace)
+          const mx = (head.x + F.x) / 2, mz = (head.z + F.z) / 2, side = (40 - 5 * k) * this.holdSide;
+          P.set(mx + dz * side - dx * 8, head.y + 8 - 2 * k, mz - dx * side - dz * 8);
           Lk.set(mx, (head.y + F.y) / 2, mz); fov = 50 - 6 * k;
         } else {
           // the orbit starts on that side and swings round the front of the core, away from the beast's body
@@ -245,6 +310,9 @@ export class PlayCam {
     }
     if (this.mode !== 'win' && this.mode !== 'build' && this.mode !== 'call') this.groundClamp(P, 1.6);
     else this.groundClamp(P, 2.5);
+    // chimera owner: the strike, the crumble orbit, the breach look and the win orbit never end up inside a building,
+    // CHIMERA's body or a Ridgeback
+    if (this.mode === 'strike' || this.mode === 'win' || this.mode === 'breach') { this.outOfBeasts(P); this.outOfSolids(P); }
     // blend from the frozen pose
     if (this.bDur > 0 && this.bT < this.bDur) {
       this.bT += dt;

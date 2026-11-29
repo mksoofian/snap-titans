@@ -14,7 +14,7 @@
  */
 import * as THREE from 'three';
 import { LEVEL, UNIT_ORDER, type EmberLike, type EmberTune, type WeaponKind, type GameLike, type GotoName, type LevelSolid, type MachineId, type MachineUnit, type Phase, type PlayCtx, type PlayState, type Site } from '../types';
-import { ARMS, CHIMERA_ARMS, DRUM, FIGHT, GRAVITY, HANDLING, HOP_COOLDOWN, KEY_NAMES, RULES, SLOTS, SPECIAL, SPEED, WEAPON } from './rules';
+import { ARMS, CHIMERA_ROW, DRUM, GRAPPLE, FIGHT, GRAVITY, HANDLING, HOP_COOLDOWN, KEY_NAMES, RULES, SLOTS, SPECIAL, SPEED, WEAPON } from './rules';
 import { createBoxTarget, createWeapons, emberTarget, WEAPON_SPECS, type FireOpts, type HookInfo, type WeaponHit, type WeaponTarget } from '../weapons';
 import { botTick } from './bot';
 import { bodySeg, fitBodies, rectDepth, segSeg } from './bodies';
@@ -148,7 +148,6 @@ export function createGame(ctx: PlayCtx): GameLike {
   const repairT: Record<MachineId, number> = { KITSUNE: 0, BEHEMOTH: 0, LADON: 0, PHOENIX: 0, ASPIDOCHELONE: 0 };
   const digT: Record<MachineId, number> = { KITSUNE: 0, BEHEMOTH: 0, LADON: 0, PHOENIX: 0, ASPIDOCHELONE: 0 };
   let aspCannonCd = 0, drumCd = 0;
-  const chimCd: Record<string, number> = { gunpod: 0, mortar: 0, salvo: 0, lance: 0 };
   let chimGun = 0, strikeCd = 0, heldT = 0;
   /** horde: the Ember CHIMERA has in its jaw, and the one the strike is going into; CHIMERA's link charge lasts this long (s) */
   let heldE: EmberLike | null = null, strikeE: EmberLike | null = null;
@@ -213,15 +212,10 @@ export function createGame(ctx: PlayCtx): GameLike {
         // horde owner: a wreck between the blast and the machine is cover
         if (d <= radius) damageUnit(u, behindWreck(at, u.root.position) ? amount * 0.35 : amount, at);
       }
-    } else if (phase === 'chimera' && chimera.active) {
+    } else if ((phase === 'chimera' || phase === 'strike') && chimera.active) {
+      // chimera owner (R9): it fights CHIMERA as an equal (x vsChimera); guard and brace halve; unbraced = knock-back
       const d = Math.hypot(chimera.pos.x - at.x, chimera.pos.z - at.z);
-      if (d <= radius + 8) {
-        const a = chimera.bracing ? amount * 0.5 : amount;
-        chimera.integrity = Math.max(0, chimera.integrity - a);
-        damageTaken += a;
-        INFO.hurtAge = 0; INFO.hurtAmount = a;
-        events.emit('damage', { to: 'CHIMERA', at, amount: a, hp: chimera.integrity });
-      }
+      if (d <= radius + 8) hurtChimera(amount * GRAPPLE.vsChimera, at, true);
     }
   }
   /** a wreck lies across the line from a to b (cover) */
@@ -245,8 +239,8 @@ export function createGame(ctx: PlayCtx): GameLike {
     INFO.hurtAge = 0; INFO.hurtAmount = a;
     events.emit('damage', { to: 'CHIMERA', at, amount: a, hp: INFO.buildIntegrity });
   }
-  events.on('ember.breach', (e) => { areaDamage(e.at, e.radius, e.damage); if (phase === 'approach') setPhase('fight'); });
-  events.on('ember.slam', (e) => areaDamage(e.at, e.radius, e.damage));
+  events.on('ember.breach', (e) => { if (!braceCounter(e.at, e.radius, e.damage, e.slot)) areaDamage(e.at, e.radius, e.damage); if (phase === 'approach') setPhase('fight'); });
+  events.on('ember.slam', (e) => { if (!braceCounter(e.at, e.radius, e.damage, e.slot)) areaDamage(e.at, e.radius, e.damage); });
   events.on('ember.tell', (e) => {
     INFO.tellKind = e.kind; INFO.tellLeft = e.seconds;
     INFO.tellHits = 0; tellCancelled = false;
@@ -969,7 +963,7 @@ export function createGame(ctx: PlayCtx): GameLike {
     H.pendingSwarm = 0; H.charge = 0; H.splits = 0; H.spawnIdx = 0; H.endTime = 0; H.best = readBest(); heldE = null; strikeE = null;
     INFO.wave = 1; INFO.kills = 0; INFO.alive = 1; INFO.splits = 0;
     tow.on = false; tow.id = 0; tow.tension = 0; tow.footing = 1; tow.over = 0; tow.flying = 0; INFO.tow.on = false;
-    aspCannonCd = 0; drumCd = 0; strikeCd = 0; heldT = 0; chimGun = 0; for (const k in chimCd) chimCd[k] = 0;
+    aspCannonCd = 0; drumCd = 0; strikeCd = 0; heldT = 0; chimGun = 0; resetChim();
     for (const k in taught) delete taught[k];
     for (const id of UNIT_ORDER) { lastFire[id] = -9; repairT[id] = 0; digT[id] = 0; INFO.squadFlash[id] = 0; INFO.squadWord[id] = 'MOVING'; }
     ctx.fx.reset('play'); ctx.director.release(); ctx.director.reset();
@@ -1299,6 +1293,8 @@ export function createGame(ctx: PlayCtx): GameLike {
     INFO.guardT = 0; setGuard(false);
     chimera.begin(site);
     chimera.integrity = INFO.buildIntegrity;
+    resetChim();
+    teach('chimrow', `CHIMERA: six tools on the row. ${keyName('next', controls.device)} pick, ${keyName('fire', controls.device)} fire, ${keyName('special', controls.device)} tusk charge, ${keyName('grab', controls.device)} grab, ${keyName('brace', controls.device)} brace on the hit`, 4);
     for (const e of embers) if (live(e)) e.setMode('chimera', site.pos);
     H.charge = 1;
     fxcam.chase(chimera.root, 'chimera');
@@ -1386,6 +1382,7 @@ export function createGame(ctx: PlayCtx): GameLike {
   }
   function onKill(e: EmberLike): void {
     H.kills++; INFO.kills = H.kills;
+    if (chimera.active) { CH.killAt.push(CH.fightT); if (holdE === e) releaseHold('dead'); }
     if (H.wave <= 1 && H.kills === 1) { H.firstKill = 3; hud.banner?.('FIRST KILL', 'more are coming', 3); }
     if (tow.on && tow.ember === e) { weapons.release(tow.id); tow.on = false; }
   }
@@ -1425,6 +1422,8 @@ export function createGame(ctx: PlayCtx): GameLike {
   /** CHIMERA (horde): lasts while its integrity and the link charge hold, then splits back into the five machines at
    *  the health they had at the call (half of it when it was broken). A white-flash cut, not a reverse of the build. */
   function split(broken: boolean): void {
+    releaseHold('split'); chimera.guard?.(false); slamLand.t = -1; fxcam.hold?.(null);
+    if (broken) CH.used.broken = (CH.used.broken ?? 0) + 1;
     ctx.fx.post.flash(1, 0xffffff, 2.5);
     v1.copy(chimera.pos); const cy = chimera.yaw, cs = Math.cos(cy), sn = Math.sin(cy);
     chimera.end(); combine.reset(); machines.returnAll();
@@ -1441,7 +1440,8 @@ export function createGame(ctx: PlayCtx): GameLike {
     H.splits++; H.charge = 0; INFO.splits = H.splits;
     setPhase('fight');
     fxcam.chase(units[active].root, 'vehicle');
-    hud.message(broken ? 'CHIMERA broke apart: the machines are hurt' : 'Link spent: CHIMERA splits back into the five', 2.4);
+    if (broken) hud.banner?.('CHIMERA BROKEN', 'it beat you: the machines come back hurt', 2.6);
+    hud.message(broken ? 'CHIMERA broke apart: brace on its wind-ups and grab it, do not stand and trade' : 'Link spent: CHIMERA splits back into the five', 2.6);
   }
 
   /** R7: one live word per machine for the squad rows, and a flash when it lands a hit */
@@ -1495,36 +1495,278 @@ export function createGame(ctx: PlayCtx): GameLike {
     if (down >= RULES.loseDisabled) lose('Three machines are down.');
   }
 
-  /** CHIMERA's guns through the weapons module (gun pods, mortars, nine-tail salvo, chin lance; the tusk charge on fire
-   *  when the ram is picked). Each from its real gun module's muzzle where the combine can say, else the head. */
-  function chimeraShoot(head: THREE.Vector3): void {
-    const kind = CHIMERA_WEAPONS[chimeraWeapon];
-    if (kind === 'ram') { if (chimera.charge()) biteDone = false; return; }
-    const C = CHIMERA_ARMS[kind];
-    if (!C || chimCd[kind] > 0) return;
-    chimCd[kind] = C.gap;
+  // ------------------------------------------------------------------ CHIMERA fight (chimera owner 29 Nov: R9)
+  // A weapon row of six tools (each its own cooldown / ammo, damage, sight and effect through src/play/weapons), the
+  // HOLD (grab -> wrench the core open on a ring, slam, let go; it struggles and bucks), BRACE with a job (a brace that
+  // lands just before a hit: no damage, no knock-back, the attacker staggers, a free bite window), and the breaker
+  // strike as a finisher on a held Ridgeback with its core open. State for the HUD and tests: INFO.chim.
+  const CH = INFO.chim;
+  const crng = ctx.rng.fork('chimera-fight');
+  let holdE: EmberLike | null = null, regrabT = 0, buckNext = 0, braceAt = -9, braceOn = false, braceLock = 0;
+  let counterE: EmberLike | null = null, holdFresh = false;
+  const slamLand = { t: -1, e: null as EmberLike | null, slot: 0 };
+  const BUCKS = ['L', 'R', 'U', 'D'];
+  const iSlot = (id: string): number => CHIMERA_ROW.findIndex((r) => r.id === id);
+  const GUARD_I = iSlot('guard'), TUSK_I = iSlot('tusk');
+  if (ctx.flags.get('botbad') === '1') CH.botBad = true;
+  if (ctx.flags.get('botguns') === '1') CH.botGuns = true;
+  function resetChim(): void {
+    CH.sel = 0; CH.hold = false; CH.holdT = 0; CH.struggle = 1; CH.buck = ''; CH.buckLeft = 0; CH.buckRes = 0; CH.buckAge = 9;
+    CH.wrench = 0; CH.wrenchNeed = GRAPPLE.need; CH.ring = 0; CH.ringLo = 0.68; CH.ringHi = 0.92; CH.wrenchRes = 0; CH.wrenchAge = 9; CH.slamCd = 0;
+    CH.brace = 1; CH.counterT = 0; CH.counterAge = 9; CH.fightT = 0; CH.killAt.length = 0;
+    for (let i = 0; i < CHIMERA_ROW.length; i++) { CH.cd[i] = 0; CH.max[i] = CHIMERA_ROW[i].gap; CH.ammo[i] = CHIMERA_ROW[i].ammo; CH.on[i] = 0; CH.flash[i] = 0; }
+    for (const k in CH.used) CH.used[k] = 0;
+    holdE = null; regrabT = 0; buckNext = 0; braceAt = -9; braceOn = false; braceLock = 0; counterE = null; slamLand.t = -1; slamLand.e = null;
+    chimeraWeapon = 0;
+  }
+  /** point the player's focus (HUD panel, head turn) at e, as Tab would */
+  function focusOn(e: EmberLike): void { for (let k = 0; k < 3 && horde.focus !== e; k++) horde.cycle(1, chimera.pos); }
+  /** every hit on CHIMERA: shell guard and brace halve it; unbraced heavy hits knock it back */
+  function hurtChimera(amount: number, at: THREE.Vector3, knock: boolean): void {
+    if (amount <= 0) return;
+    let a = amount;
+    if (CH.on[GUARD_I] > 0) a *= 0.5;
+    if (chimera.bracing) a *= 0.5;
+    chimera.integrity = Math.max(0, chimera.integrity - a);
+    damageTaken += a;
+    INFO.hurtAge = 0; INFO.hurtAmount = a;
+    events.emit('damage', { to: 'CHIMERA', at, amount: a, hp: chimera.integrity });
+    if (knock && !chimera.bracing) {
+      let dx = chimera.pos.x - at.x, dz = chimera.pos.z - at.z; const d = Math.hypot(dx, dz) || 1; dx /= d; dz /= d;
+      const k = Math.min(1, a / 30);
+      chimera.knock?.(dx * GRAPPLE.knockBack * k, dz * GRAPPLE.knockBack * k, k);
+      events.emit('chimera.thrown', { at: chimera.pos, amount: a });
+      // a heavy hit shakes the grip
+      if (holdE) CH.struggle -= 0.12 * k;
+    }
+  }
+  /** R9 brace: a Ridgeback attack is about to land on CHIMERA at `at`. A brace pressed at most braceWindow s before it
+   *  lands is perfect: no damage, no knock-back, the attacker staggers and a free bite window opens. True = countered */
+  function braceCounter(at: THREE.Vector3, radius: number, damage: number, slot: number | undefined): boolean {
+    if (phase !== 'chimera' || !chimera.active || damage <= 0 || radius <= 0) return false;
+    if (Math.hypot(chimera.pos.x - at.x, chimera.pos.z - at.z) > radius + 8) return false;
+    if (!chimera.bracing || time - braceAt > GRAPPLE.braceWindow) return false;
+    const E = slot !== undefined ? embers[slot] : null;
+    if (E && live(E)) { E.stun?.(GRAPPLE.counterStun); counterE = E; focusOn(E); }
+    CH.counterT = GRAPPLE.counterS; CH.counterAge = 0; CH.used.counter++;
+    CH.brace = Math.min(1, CH.brace + 0.4);
+    events.emit('chimera.counter', { at: chimera.pos, slot: slot ?? -1 });
+    hud.message(`Braced: bite now (${keyName('grab', controls.device)})`, 1.8);
+    return true;
+  }
+  function chimeraFireGun(kind: WeaponKind, damage: number, head: THREE.Vector3): void {
     const S = SIGHTS[kind];
     let key = '';
     if (kind === 'gunpod') { key = POD_KEYS[chimGun & 1]; chimGun++; chimera.fire(aim.point); }
     else if (kind === 'mortar') { key = MORTAR_KEYS[chimGun & 1]; chimGun++; }
     else if (kind === 'salvo') key = 'kit.tail#0';
     else if (kind === 'lance') key = 'phx.gun#0';
-    v1.copy(aim.point);
     if (!(key && combine.gunMuzzle && combine.gunMuzzle(key, m0, m1))) { m0.copy(head); m0.y += 1.5; }
     aimIn.point = aim.point; aimIn.dir = null;
-    const o = fo0(); o.damage = C.damage; o.spread = Math.max(S.spread0, aim.spread);
+    const o = fo0(); o.damage = damage; o.spread = Math.max(S.spread0, aim.spread);
     if (kind === 'salvo') { o.lock = aim.lock.count >= 3 && ember.exposed ? tgtOf((aim.emberSlot ?? -1) >= 0 ? embers[aim.emberSlot!] : ember) : null; o.up = UPV; aim.lock.count = 0; aim.lock.t = 0; }
     if (kind === 'lance') m1.subVectors(aim.point, m0).normalize();
     weapons.fire(kind, m0, kind === 'lance' ? m1 : aimIn, 'CHIMERA', o);
     aim.spread = Math.min(S.spreadMax, aim.spread + S.spreadMax * 0.15);
   }
+  /** fire / use weapon-row slot i (R9) */
+  function useSlot(i: number, head: THREE.Vector3): void {
+    const S = CHIMERA_ROW[i];
+    if (CH.cd[i] > 0 || CH.on[i] > 0) return;
+    if (S.id === 'tusk') {
+      if (holdE || !chimera.charge()) return;
+      biteDone = false; CH.cd[i] = S.gap; CH.max[i] = S.gap; CH.used.tusk++; CH.flash[i] = 0.25;
+      return;
+    }
+    if (S.id === 'guard') {
+      chimera.guard?.(true); CH.on[i] = S.on; CH.cd[i] = S.gap; CH.max[i] = S.gap; CH.used.guard++; CH.flash[i] = 0.25;
+      return;
+    }
+    if (S.ammo > 0 && CH.ammo[i] <= 0) return;
+    chimeraFireGun(S.id as WeaponKind, S.damage, head);
+    CH.used[S.id]++; CH.flash[i] = 0.15;
+    if (S.ammo > 0) {
+      CH.ammo[i]--;
+      if (CH.ammo[i] <= 0) { CH.cd[i] = S.reload; CH.max[i] = S.reload; return; }
+    }
+    CH.cd[i] = S.gap; CH.max[i] = S.gap;
+  }
+  /** the strike target: the held one, else a toppled one with its core open in reach of the head */
+  function strikeTry(head: THREE.Vector3): void {
+    const reach = RULES.strikeReach * (1 + RULES.perfectReach * combine.perfects);
+    let T: EmberLike | null = holdE;
+    if (!T) for (const e of embers) if (live(e) && e.exposed && (e.toppled ?? 0) > 0 && head.distanceTo(e.corePos(v2)) <= reach + 6) T = e;
+    const open = !!T && (T.coreOpen > 0 || (T.toppled ?? 0) > 0);
+    const why = !T ? `Grab it first (${keyName('grab', controls.device)}): the strike needs it held` : !open ? `Core is shut: wrench it open (${keyName('grab', controls.device)} on the ring)` : strikeCd > 0 ? `Strike recharging ${Math.ceil(strikeCd)} s` : '';
+    if (why) {
+      events.emit('strike.miss', { reason: why }); events.emit('ui', { kind: 'buzz' });
+      hud.message(why, 1.4); INFO.strikeWhy = why; INFO.strikeWhyT = 1.4;
+      return;
+    }
+    T!.corePos(v2);
+    setPhase('strike');
+    strikeE = T; heldE = T; heldT = 3;
+    strikeAt = chimera.strike(v2);
+    struck = false; pulses = 0; CH.used.strike++;
+    fxcam.playStrike(v2);
+  }
+  function startHold(e: EmberLike, countered: boolean): void {
+    holdE = e; holdFresh = true; heldE = e; heldT = 999;
+    CH.hold = true; CH.holdT = 0; CH.struggle = countered ? 1 : 0.85; CH.wrench = countered ? 1 : 0; CH.ring = 0; CH.buck = ''; CH.buckAge = 9; CH.wrenchAge = 9;
+    buckNext = countered ? 1.8 : 1.1;
+    e.held?.(0.3); focusOn(e);
+    chimera.grip?.(true);
+    CH.used.grab++;
+    const head = chimera.headPos(v3);
+    ember = e; dealToEmber('CHIMERA', RULES.biteDamage, head, 'body', 'crusher'); ember = focusE();
+    events.emit('chimera.pin', { at: head });
+    events.emit('chimera.grab', { at: head, slot: e.slot ?? 0 });
+    fxcam.hold?.(e);
+    CH.counterT = 0; counterE = null;
+    teach('hold', `HOLD: push the arrow when it bucks. ${keyName('grab', controls.device)} on the ring wrenches the core open. ${keyName('special', controls.device)} slam, ${keyName('hop', controls.device)} let go`, 4);
+  }
+  function releaseHold(why: string): void {
+    if (!holdE) return;
+    const e = holdE;
+    holdE = null; heldT = 0; CH.hold = false; CH.buck = '';
+    chimera.grip?.(false);
+    // the slam keeps the hold camera on the throw until it lands
+    if (why !== 'slam') fxcam.hold?.(null);
+    events.emit('chimera.release', { at: chimera.pos, slot: e.slot ?? 0, why });
+  }
+  function doSlam(): void {
+    const e = holdE!;
+    // throw it INTO another Ember when one is near, else down to the side
+    let tx = 0, tz = 0, best = 48;
+    for (const o of embers) {
+      if (o === e || !live(o) || !o.exposed) continue;
+      const d = Math.hypot(o.pos.x - e.pos.x, o.pos.z - e.pos.z);
+      if (d < best) { best = d; tx = (o.pos.x - e.pos.x) / (d || 1); tz = (o.pos.z - e.pos.z) / (d || 1); }
+    }
+    const lx = Math.cos(chimera.yaw), lz = -Math.sin(chimera.yaw); // CHIMERA's left
+    if (best >= 48) { const sd = (e.pos.x - chimera.pos.x) * lx + (e.pos.z - chimera.pos.z) * lz >= 0 ? 1 : -1; tx = lx * sd; tz = lz * sd; }
+    const throwM = best < 48 ? Math.max(4, Math.min(GRAPPLE.slamThrow + 6, best - 12)) : GRAPPLE.slamThrow;
+    // which way it rolls: the side of its own body the throw goes toward
+    const rs = (tx * Math.cos(e.yaw) - tz * Math.sin(e.yaw)) >= 0 ? 1 : -1;
+    const csd = tx * lx + tz * lz >= 0 ? 1 : -1;
+    releaseHold('slam');
+    e.toss?.(tx * throwM, tz * throwM, rs, 0.75, GRAPPLE.slamDown);
+    chimera.slam?.(csd);
+    slamLand.t = 0.75; slamLand.e = e; slamLand.slot = e.slot ?? 0;
+    CH.slamCd = GRAPPLE.slamCd; CH.used.slam++;
+    regrabT = 0.6;
+  }
+  function slamLands(): void {
+    const e = slamLand.e!; slamLand.t = -1; slamLand.e = null;
+    if (!holdE) fxcam.hold?.(null);
+    if (!live(e)) return;
+    v3.set(e.pos.x, level.groundY(e.pos.x, e.pos.z), e.pos.z);
+    ember = e; dealToEmber('CHIMERA', GRAPPLE.slamDamage, v3, 'body', 'ram'); ember = focusE();
+    let hits = 0;
+    for (const o of embers) {
+      if (o === e || !live(o) || !o.exposed) continue;
+      if (Math.hypot(o.pos.x - v3.x, o.pos.z - v3.z) > GRAPPLE.slamR) continue;
+      o.stun?.(1.8); ember = o; dealToEmber('CHIMERA', GRAPPLE.slamArea, o.pos, 'body', 'ram'); ember = focusE();
+      hits++;
+    }
+    if (swarm.alive > 0) swarm.blast(v3, 16);
+    CH.used.slamHits += hits;
+    events.emit('chimera.slam', { at: v3, slot: e.slot ?? 0, hits });
+    events.emit('cam.hitstop', { frames: 5, at: v3 });
+  }
+  function breakFree(): void {
+    const e = holdE!;
+    CH.used.breakFree++;
+    releaseHold('broke');
+    regrabT = GRAPPLE.regrab;
+    e.flinch?.(1, 1);
+    hurtChimera(GRAPPLE.breakDamage * (H.tune.damage + 0.4), e.pos, true);
+    hud.message('It broke free and threw you: answer its bucks (push the arrow)', 2.2);
+  }
+  /** one tick of the hold: bucks, struggle, wrench ring, slam, let go */
+  function holdTick(dt: number): void {
+    const e = holdE!;
+    if (!live(e) || !e.exposed) { releaseHold('dead'); return; }
+    e.held?.(0.25);
+    CH.holdT += dt;
+    CH.struggle -= GRAPPLE.drain * dt;
+    // bucks: a direction to push within the window
+    CH.buckAge += dt; CH.wrenchAge += dt;
+    if (!CH.buck) {
+      buckNext -= dt;
+      if (buckNext <= 0) {
+        CH.buck = BUCKS[crng.int(0, 3)]; CH.buckWin = GRAPPLE.window * H.tune.tells; CH.buckLeft = CH.buckWin;
+        e.flinch?.(CH.buck === 'L' ? -1 : 1, 1);
+        events.emit('chimera.buck', { at: e.pos, dir: CH.buck, answered: null });
+      }
+    } else {
+      CH.buckLeft -= dt;
+      const mx = controls.moveX, my = controls.moveY;
+      const want = CH.buck === 'L' ? -mx : CH.buck === 'R' ? mx : CH.buck === 'U' ? my : -my;
+      const other = Math.max(CH.buck === 'L' || CH.buck === 'R' ? Math.abs(my) : Math.abs(mx), CH.buck === 'L' ? mx : CH.buck === 'R' ? -mx : CH.buck === 'U' ? -my : my);
+      let res = 0;
+      if (want > 0.5 && want >= other) res = 1; else if (other > 0.6 && CH.buckLeft < CH.buckWin - 0.12) res = -1; else if (CH.buckLeft <= 0) res = -1;
+      if (res !== 0) {
+        CH.buckRes = res; CH.buckAge = 0;
+        if (res > 0) { CH.struggle = Math.min(1, CH.struggle + GRAPPLE.good); CH.used.buckGood++; chimera.wrench?.(true); }
+        else { CH.struggle -= GRAPPLE.bad; CH.used.buckBad++; hurtChimera(5, e.pos, false); }
+        events.emit('chimera.buck', { at: e.pos, dir: CH.buck, answered: res > 0 });
+        CH.buck = ''; buckNext = crng.range(GRAPPLE.buckGap0, GRAPPLE.buckGap1);
+      }
+    }
+    // the wrench ring: a press while the ring is in the band
+    CH.ring += dt / GRAPPLE.ringPeriod; if (CH.ring >= 1) CH.ring -= 1;
+    if (controls.hit('grab') && !holdFresh) {
+      const good = CH.ring >= CH.ringLo && CH.ring <= CH.ringHi;
+      CH.used.wrench++; CH.wrenchRes = good ? 1 : -1; CH.wrenchAge = 0;
+      let opened = false;
+      if (good) {
+        CH.used.wrenchGood++;
+        CH.wrench = Math.min(GRAPPLE.need, CH.wrench + 1);
+        if (CH.wrench >= GRAPPLE.need) {
+          const was = e.coreOpen > 0;
+          e.forceOpen(was ? Math.min(9, e.coreOpen + GRAPPLE.keepS) : GRAPPLE.openS);
+          opened = true;
+          if (!was) teach('wrenched', `CORE FORCED OPEN: ${keyName('call', controls.device)} breaker strike, or keep wrenching to hold it open`, 3);
+        }
+        e.corePos(v3);
+        ember = e; dealToEmber('CHIMERA', GRAPPLE.pressDamage, v3, e.coreOpen > 0 ? 'core' : 'body', 'crusher'); ember = focusE();
+      } else { CH.wrench = Math.max(0, CH.wrench - 1); CH.struggle -= 0.08; }
+      chimera.wrench?.(good);
+      CH.ring = 0;
+      events.emit('chimera.wrench', { at: e.corePos(v3), good, open: opened });
+    }
+    holdFresh = false;
+    if (controls.hit('special') && CH.slamCd <= 0 && CH.holdT > 0.4) { doSlam(); return; }
+    if (controls.hit('hop')) { releaseHold('let'); return; }
+    if (CH.struggle <= 0) breakFree();
+  }
   function chimeraPlay(dt: number): void {
     const head = chimera.headPos(v1);
-    chimera.brace(controls.down('brace') || input.down('space'));
-    // R6: camera-relative walking; the beast turns toward the stick at its own turn rate
+    CH.fightT += dt;
+    // timers
+    for (let i = 0; i < CHIMERA_ROW.length; i++) {
+      const S = CHIMERA_ROW[i];
+      CH.cd[i] = Math.max(0, CH.cd[i] - dt); CH.flash[i] = Math.max(0, CH.flash[i] - dt);
+      if (S.ammo > 0 && CH.ammo[i] <= 0 && CH.cd[i] <= 0) CH.ammo[i] = S.ammo;
+      if (CH.on[i] > 0) { CH.on[i] = Math.max(0, CH.on[i] - dt); if (CH.on[i] <= 0 && i === GUARD_I) chimera.guard?.(false); }
+    }
+    regrabT = Math.max(0, regrabT - dt); CH.slamCd = Math.max(0, CH.slamCd - dt);
+    CH.counterT = Math.max(0, CH.counterT - dt); CH.counterAge += dt;
+    if (CH.counterT <= 0) counterE = null;
+    if (slamLand.t >= 0) { slamLand.t -= dt; if (slamLand.t <= 0) slamLands(); }
+    // brace (R9): stamina drains while braced, so it is a timed answer, not a turtle
+    braceLock = Math.max(0, braceLock - dt);
+    const wantBrace = controls.down('brace') && !holdE && braceLock <= 0;
+    if (wantBrace && !braceOn && CH.brace >= GRAPPLE.braceMin) { braceOn = true; braceAt = time; }
+    else if (!wantBrace) braceOn = false;
+    if (braceOn) { CH.brace -= GRAPPLE.braceDrain * dt; if (CH.brace <= 0) { CH.brace = 0; braceOn = false; braceLock = 0.6; hud.message('Brace spent: time it to the hit', 1.2); } }
+    else CH.brace = Math.min(1, CH.brace + GRAPPLE.braceFill * dt);
+    chimera.brace(braceOn);
+    // R6: camera-relative walking; the beast turns toward the stick at its own turn rate (not while it holds)
     const mx = controls.moveX, my = controls.moveY, mag = Math.min(1, Math.hypot(mx, my));
     let move = 0, turn = 0;
-    if (mag > 0.08) {
+    if (mag > 0.08 && !holdE) {
       const cy = Math.cos(aim.yaw), sy = Math.sin(aim.yaw);
       const wx = sy * my - cy * mx, wz = cy * my + sy * mx;
       let diff = wrap(Math.atan2(wx, wz) - chimera.yaw);
@@ -1533,51 +1775,65 @@ export function createGame(ctx: PlayCtx): GameLike {
       turn = clamp(-diff * 2.5, -1, 1);
     }
     chimera.update(dt, { move, turn });
-    // R9 / R11: next / prev weapon (the sight follows); every weapon fires where the sight points, at any distance
+    // R9: the weapon row. Q / E (LB / RB) pick; RT / LMB fires the picked tool; LT / RMB is the tusk charge (the shell
+    // guard when the tusk is picked; the slam in a hold)
     const ws = (controls.hit('next') ? 1 : 0) - (controls.hit('prev') ? 1 : 0);
-    if (ws !== 0) { chimeraWeapon = (chimeraWeapon + ws + CHIMERA_WEAPONS.length) % CHIMERA_WEAPONS.length; hud.message(SIGHTS[CHIMERA_WEAPONS[chimeraWeapon]].label.toUpperCase(), 0.8); }
-    for (const k in chimCd) chimCd[k] = Math.max(0, chimCd[k] - dt);
-    strikeCd = Math.max(0, strikeCd - dt); heldT = Math.max(0, heldT - dt);
-    if (controls.down('fire')) chimeraShoot(head);
-    if ((controls.hit('special') || controls.hit('grab')) && chimera.charge()) biteDone = false;
-    // horde: it stamps Scuttlers flat; the bite takes the nearest surfaced Ember to the jaw
-    if (swarm.alive > 0) swarm.blast(chimera.pos, 9);
-    let biteE: EmberLike | null = null, biteD: number = RULES.biteRange;
-    for (const e of embers) { if (!live(e) || !e.exposed) continue; const d = Math.hypot(e.pos.x - head.x, e.pos.z - head.z); if (d <= biteD) { biteD = d; biteE = e; } }
-    if (heldT > 0 && heldE && live(heldE)) ember = heldE;
-    if (chimera.charging && !biteDone && biteE) {
-      ember = biteE; heldE = biteE;
-      biteDone = true;
-      ember.pin(3); ember.forceOpen(4); heldT = 3;
-      dealToEmber('CHIMERA', RULES.biteDamage, head, 'body', 'ram');
-      events.emit('chimera.pin', { at: head });
-      teach('bite', 'BITTEN: it is pinned and its core is open. Now the breaker strike', 2.5);
+    if (ws !== 0) {
+      CH.sel = (CH.sel + ws + CHIMERA_ROW.length) % CHIMERA_ROW.length; chimeraWeapon = CH.sel;
+      events.emit('chimera.weapon', { slot: CH.sel, id: CHIMERA_ROW[CH.sel].id }); events.emit('ui', { kind: 'select' });
+      if (!taught[`slot${CH.sel}`] && H.wave <= 1) teach(`slot${CH.sel}`, CHIMERA_ROW[CH.sel].why, 3.4); else hud.message(CHIMERA_ROW[CH.sel].label, 0.8);
     }
-    if (controls.hit('call')) {
-      // R8: the breaker strike is a finisher: core open AND held (bitten, pinned or toppled); a third of its core
-      const reach = RULES.strikeReach * (1 + RULES.perfectReach * combine.perfects);
-      ember.corePos(v2);
-      const open = ember.coreOpen > 0 || (ember.toppled ?? 0) > 0, held = heldT > 0 || (ember.toppled ?? 0) > 0;
-      const why = !ember.exposed ? 'It is underground' : !open ? 'Core is shut: bite it open first' : !held ? 'Pin it first: charge in and bite' : strikeCd > 0 ? `Strike recharging ${strikeCd.toFixed(0)} s` : head.distanceTo(v2) > reach ? 'Too far: get the head on it' : '';
-      if (!why) {
-        setPhase('strike');
-        strikeE = ember;
-        strikeAt = chimera.strike(v2);
-        struck = false; pulses = 0;
-        fxcam.playStrike(v2);
-      } else {
-        events.emit('strike.miss', { reason: why });
-        events.emit('ui', { kind: 'buzz' });
-        hud.message(why, 1.4);
-        INFO.strikeWhy = why; INFO.strikeWhyT = 1.4;
+    strikeCd = Math.max(0, strikeCd - dt); heldT = holdE ? 999 : Math.max(0, heldT - dt);
+    if (controls.down('fire')) useSlot(CH.sel, head);
+    if (holdE) holdTick(dt);
+    else {
+      if (controls.hit('special')) useSlot(CH.sel === TUSK_I ? GUARD_I : TUSK_I, head);
+      // the tusk charge: the first Ember it reaches is staggered and shoved (the ram's dust wedge and shock ring)
+      if (chimera.charging && !biteDone) {
+        for (const e of embers) {
+          if (!live(e) || !e.exposed) continue;
+          if (Math.hypot(e.pos.x - head.x, e.pos.z - head.z) > RULES.biteRange) continue;
+          biteDone = true;
+          m1.set(Math.sin(chimera.yaw), 0, Math.cos(chimera.yaw));
+          const o = fo0(); o.damage = CHIMERA_ROW[TUSK_I].damage; o.reach = 16; o.scale = 1.6;
+          weapons.fire('ram', head, m1, 'CHIMERA', o);
+          e.stun?.(1.8); focusOn(e);
+          teach('tusk', `STAGGERED: grab it now (${keyName('grab', controls.device)})`, 2.4);
+          break;
+        }
+      }
+      // grab: a surfaced, staggered or toppled Ridgeback in reach of the jaw
+      if (controls.hit('grab')) {
+        const reach = GRAPPLE.reach + (CH.counterT > 0 ? GRAPPLE.counterReach : 0);
+        let best: EmberLike | null = null, bd = reach, why = 'Nothing in reach: get the jaw within 25 m';
+        for (const e of embers) {
+          if (!live(e)) continue;
+          if (!e.exposed) { if (why.startsWith('Nothing')) why = 'It is underground: brace for the ambush'; continue; }
+          const d = Math.hypot(e.pos.x - head.x, e.pos.z - head.z);
+          if (d > bd) continue;
+          const down = (e.staggered ?? 0) > 0 || (e.toppled ?? 0) > 0 || e === counterE;
+          const wu = e.windup ?? '';
+          if (!down && (e.state === 'breach' || e.state === 'dive')) { why = 'Too slippery while it breaches or dives'; continue; }
+          if (!down && (wu === 'slam' || wu === 'sweep')) { why = `It is winding up: brace (${keyName('brace', controls.device)}) on the hit, then bite`; continue; }
+          best = e; bd = d;
+        }
+        if (best && regrabT > 0) { why = `Shaken loose: grab again in ${Math.ceil(regrabT)} s`; best = null; }
+        if (best) startHold(best, best === counterE && CH.counterT > 0);
+        else { events.emit('ui', { kind: 'buzz' }); hud.message(why, 1.3); }
       }
     }
+    // horde: it stamps Scuttlers flat
+    if (swarm.alive > 0) swarm.blast(chimera.pos, 9);
+    if (heldT > 0 && heldE && live(heldE)) ember = heldE;
+    if (controls.hit('call')) strikeTry(head);
     // horde: the link charge drains while CHIMERA holds together; at 0 (or integrity 0) it splits
     H.charge = Math.max(0, H.charge - dt / CHARGE_S);
     // the five rest inside the beast: their own armour is patched while CHIMERA fights (they split at this health)
     for (const id of UNIT_ORDER) H.hpAt[id] = Math.min(100, H.hpAt[id] + 1.2 * dt);
-    if (chimera.integrity <= 0) split(true);
-    else if (H.charge <= 0) split(false);
+    if (phase === 'chimera') {
+      if (chimera.integrity <= 0) split(true);
+      else if (H.charge <= 0) split(false);
+    }
     ember = focusE();
   }
 
@@ -1688,6 +1944,8 @@ export function createGame(ctx: PlayCtx): GameLike {
         break;
       case 'strike':
         ember = strikeE ?? focusE();
+        if (holdE && live(holdE)) holdE.held?.(0.25);
+        CH.fightT += dt;
         chimera.update(dt, { move: 0, turn: 0 });
         while (!struck && pulses < 5 && phaseTime >= strikeAt - 0.4 + pulses * 0.08) {
           events.emit('strike.pulse', { index: pulses, at: chimera.headPos(v1) });
@@ -1702,8 +1960,12 @@ export function createGame(ctx: PlayCtx): GameLike {
           if ((ember.coreHp ?? 1) <= 0) { if (tow.on) { weapons.release(tow.id); tow.on = false; } ember.kill(); onKill(ember); }
           else hud.message(`BREAKER STRIKE: core ${Math.ceil(100 * (ember.coreHp ?? 0) / (ember.coreMax ?? FIGHT.coreMax))}% left`, 2);
         }
-        if (struck && ember.state === 'dead' && phaseTime >= strikeAt + RULES.winHold) { setPhase('chimera'); fxcam.chase(chimera.root, 'chimera'); }
-        else if (struck && ember.state !== 'dead' && phaseTime >= strikeAt + 0.8) { setPhase('chimera'); fxcam.chase(chimera.root, 'chimera'); }
+        if (struck && ember.state === 'dead' && phaseTime >= strikeAt + RULES.winHold) { releaseHold('dead'); setPhase('chimera'); fxcam.chase(chimera.root, 'chimera'); }
+        else if (struck && ember.state !== 'dead' && phaseTime >= strikeAt + 0.8) {
+          // the finisher tears it out of the jaw: it reels (staggered) and CHIMERA can take it again
+          const e = holdE; releaseHold('strike'); if (e && live(e)) e.stun?.(1.6);
+          setPhase('chimera'); fxcam.chase(chimera.root, 'chimera');
+        }
         break;
       case 'win':
         if (winCard && phaseTime >= 2.5) { winCard = false; hud.card('FIRST KILL', winLines); }
@@ -1760,12 +2022,11 @@ export function createGame(ctx: PlayCtx): GameLike {
       case 'call': return 'CHIMERA: turning keys';
       case 'build': return 'Hold J: covering fire. K: shell guard. Tap Space on each lock. Hold Enter to skip';
       case 'chimera': {
-        ember.corePos(v3);
-        const reach = RULES.strikeReach * (1 + RULES.perfectReach * combine.perfects);
-        const open = ember.coreOpen > 0 || (ember.toppled ?? 0) > 0, held = heldT > 0 || (ember.toppled ?? 0) > 0;
-        if (open && held && strikeCd <= 0 && chimera.headPos(v2).distanceTo(v3) <= reach) return 'ENTER: BREAKER STRIKE';
-        if (open) return 'Core open: pin it and strike, or fire!';
-        return 'Walk, aim and fire, charge (the bite pins it and opens the core), brace';
+        const T = holdE;
+        if (T && (T.coreOpen > 0 || (T.toppled ?? 0) > 0) && strikeCd <= 0) return 'ENTER: BREAKER STRIKE';
+        if (T) return 'HOLD: answer the bucks, wrench the core open, slam or let go';
+        if (CH.counterT > 0) return 'Braced: bite now';
+        return 'Pick a tool and fire, tusk charge, grab it, brace on the hit';
       }
       case 'strike': return '';
       case 'win': return '';
@@ -1809,7 +2070,17 @@ export function createGame(ctx: PlayCtx): GameLike {
         else h = `Hold ${K('fire')}: every gun fires at the Ridgeback`;
         break;
       }
-      case 'chimera': o = H.wave <= 1 && H.kills === 0 ? `Crack the core  |  ${Math.ceil(100 * (ember.coreHp ?? 0) / (ember.coreMax ?? FIGHT.coreMax))}%` : !H.inWave ? `WAVE ${H.wave} CLEARED  |  next wave in ${Math.ceil(Math.max(0, H.breather))} s` : `WAVE ${H.wave}  |  Ridgebacks ${horde.alive()}${H.queue ? ` (+${H.queue})` : ''}  |  Kills ${H.kills}  |  Link charge ${Math.ceil(H.charge * 100)}%`; h = ember.coreOpen > 0 ? (heldT > 0 ? `Pinned with the core open: ${K('call')} breaker strike` : `Core open: bite to pin it (${K('special')}), then ${K('call')}`) : ember.exposed ? `Charge it with ${K('special')}: the bite opens the core` : ember.state === 'tell' ? `It is coming up: brace (${K('brace')}) or move` : `It is burrowing: brace with ${K('brace')} when the ground bulges`; break;
+      case 'chimera': {
+        o = H.wave <= 1 && H.kills === 0 ? `Kill it as CHIMERA  |  core ${Math.ceil(100 * (ember.coreHp ?? 0) / (ember.coreMax ?? FIGHT.coreMax))}%  |  Link charge ${Math.ceil(H.charge * 100)}%` : !H.inWave ? `WAVE ${H.wave} CLEARED  |  next wave in ${Math.ceil(Math.max(0, H.breather))} s` : `WAVE ${H.wave}  |  Ridgebacks ${horde.alive()}${H.queue ? ` (+${H.queue})` : ''}  |  Kills ${H.kills}  |  Link charge ${Math.ceil(H.charge * 100)}%`;
+        const T = holdE, wu = ember.windup ?? '';
+        if (T) h = T.coreOpen > 0 ? (strikeCd <= 0 ? `Core open in your jaw: ${K('call')} BREAKER STRIKE` : `Core open: keep wrenching (${K('grab')} on the ring), strike in ${Math.ceil(strikeCd)} s`) : `Wrench: ${K('grab')} when the ring is in the band (${CH.wrench}/${GRAPPLE.need}). ${K('special')} slam it, ${K('hop')} let go`;
+        else if (CH.counterT > 0) h = `Braced! It is reeling: ${K('grab')} grab it now`;
+        else if (wu === 'slam' || wu === 'sweep' || (wu === 'breach' && Math.hypot(ember.target.x - chimera.pos.x, ember.target.z - chimera.pos.z) < 30)) h = `${wu === 'sweep' ? 'Tail whip' : wu === 'breach' ? 'It is coming up under you' : 'Ridge slam'} coming: ${K('brace')} brace just before it lands`;
+        else if (ember.exposed && ((ember.staggered ?? 0) > 0 || (ember.toppled ?? 0) > 0)) h = `It is reeling: ${K('grab')} grab it`;
+        else if (ember.exposed) h = `${K('special')} tusk charge to stagger it, or walk up and ${K('grab')} grab it. ${K('next')} weapons`;
+        else h = `It is burrowing: it will come up under you. ${K('brace')} brace when the ground bulges`;
+        break;
+      }
       case 'strike': o = 'BREAKER STRIKE'; h = ''; break;
       case 'win': o = 'Ridgeback destroyed'; h = winCard ? 'R: play again' : ''; break;
       case 'lose': o = 'The line broke'; h = ''; break;

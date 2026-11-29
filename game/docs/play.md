@@ -11,7 +11,7 @@
 - Enter: start, then "call CHIMERA" once LINK is full and the trench is 4/4.
 - Build (about 12 s): hold J covering fire from every gun module, K shell guard (3 s, 6 s cooldown), Space on each tap
   ring (Perfect = 2 s double covering fire), hold Enter 1 s to skip (white flash cut).
-- CHIMERA: W/S walk, A/D turn, J cannons, K charge (the bite opens the core), Space brace, Enter breaker strike.
+- CHIMERA: see "CHIMERA (round 2, R9)" below (the 28 Nov J / K / Space layout is gone).
 
 ## Controls (round 2, R6 and R11; controls owner, 29 Nov)
 - One action state for every device: `src/play/input/index.ts` (`ctx.controls`: moveX/moveY camera relative, lookX/lookY,
@@ -68,6 +68,44 @@
 - Tests: `wave=N` (starts at wave N with the trench dug; implies phase=fight), `__play.state.horde` {wave, cleared, kills,
   alive, queue, breather, best, scuttlers, charge, splits}, `__gameInfo.wave / kills / alive / charge / splits`. Wait for
   `__play.ctx.machines.modelsReady` first. The bot no longer presses R on the loss card.
+
+## CHIMERA (round 2, R9, chimera owner 29 Nov)
+- Walk camera relative (heavy: eased speed, leans into turns, footfall dust and shake). Numbers: `game/rules.ts`
+  `CHIMERA_ROW` (the weapon row) and `GRAPPLE` (hold, brace, attacks on CHIMERA).
+- WEAPON ROW (HUD, always shown as CHIMERA; Q / E or LB / RB pick, LMB / RT fire the picked tool, RMB / LT is always the
+  tusk charge, or the shell guard when the tusk is picked). Each tool is taught once in wave 1 when first picked.
+  | slot | tool | sight | numbers |
+  | --- | --- | --- | --- |
+  | 1 | gun pods | cross + spread ring | 8 dmg, 0.2 s, 40 rounds then 2.4 s reload |
+  | 2 | stack mortars | ground ring + dotted arc | 30 dmg blast, 1.1 s |
+  | 3 | nine-tail salvo | lock box (fly straight without a lock) | 9 x 14, 8 s |
+  | 4 | chin lance | cross | 42, 1.4 s, x2 on the core (weapons module) |
+  | 5 | tusk charge | reach arc | 2.5 s charge, the first Ember reached is staggered 1.8 s + a ram hit (34), 6 s |
+  | 6 | shell guard | guard brackets | wings flare, damage halved 2.5 s, 9 s |
+- GRAPPLE: F / X near a surfaced, staggered or toppled Ridgeback (jaw within 25 m; +10 m in a braced counter window)
+  starts a HOLD (refused while it winds up a slam or sweep, breaches or dives, and 3 s after it broke free; each refusal
+  says why). In a hold the camera goes side-on; CHIMERA cannot walk. WRENCH: F / X when the moving ring is in the band
+  (period 1 s, band 0.68-0.92): 3 good presses force the core open 6 s, each further good press keeps it open +2.5 s;
+  each good press does 46 (to the core while open). SLAM: RMB / LT (7 s cooldown): throws it (into another Ember if one
+  is within 48 m), 60 to it, then it lies toppled 3.2 s; Embers within 24 m of the landing are staggered and take 80;
+  Scuttlers there die; 5 frames hit-stop. LET GO: Space / A. STRUGGLE (GRIP bar): drains 0.045/s; a BUCK every 1.5-2.3
+  s shows an arrow (W A S D / stick) for 1 s x the wave's tells: right +0.14, wrong or late -0.26 and 5 damage. Empty:
+  it breaks free and throws CHIMERA (34 x (wave damage + 0.4), knock-back).
+- BREAKER STRIKE (Enter / Y): on the HELD Ridgeback with its core open (or a toppled one with its core open in reach);
+  35 % of that Ember's core, 10 s cooldown, the lunge and five-bank pulse; afterwards it is torn out of the jaw (stagger
+  1.6 s). Refusals: "Grab it first", "Core is shut: wrench it open", "Strike recharging N s".
+- BRACE (Shift / B): a brace pressed at most 0.75 s before a ridge slam, tail whip or the burrow ambush lands is
+  PERFECT: no damage, no knock-back, the attacker staggers 2.2 s and "Braced: bite now" opens a 2.2 s free bite (the hold
+  starts with one wrench done). A held brace halves damage but drains stamina (0.55/s, refill 0.3/s): no turtling.
+  Unbraced heavy hits knock CHIMERA back.
+- The Ridgeback vs CHIMERA: its hits on CHIMERA x1.8; ridge slam (1.4 s wind-up x tells), tail whip when CHIMERA is at
+  its flank or behind (0.9 s), burrow ambush under CHIMERA (1.6 s bulge); with 2-3 alive the ambushes flank (each slot
+  its own side, 13 m out). Other Embers keep attacking during a hold. Integrity 0 = CHIMERA BROKEN (the five split back
+  hurt, x0.6 health): the way to lose as CHIMERA.
+- Rig for the model swap: `chimera.rig` (types.ts `ChimeraRig`): root, body, head, jaw, tail, foreLegL/R, hindLegL/R,
+  carapaceL/R, gunMounts[4]; every pose goes through these groups (pivots at the joints, identity at rest).
+- Tests: `__gameInfo.chim` (sel, cd, ammo, hold, struggle, buck, wrench, ring, brace, counterT, used{...}, fightT,
+  killAt[]). URL `botbad=1` (the bot walks in on gun pods only: never braces or grapples), `botguns=1` (no grapple).
 
 ## URL flags
 `wave=N` (horde: start at wave N), `nochimera=1` (the bot never calls CHIMERA; also `__gameInfo.noChimera = true`), `manual=1` (no rAF loop), `w`, `h`, `dpr`, `phase=<start|approach|fight|ready|build|chimera|win|lose>`, `bot=1`,

@@ -9,7 +9,7 @@
 import * as THREE from 'three';
 import { UNIT_ORDER, type HudLike, type MachineId, type PlayCtx } from '../types';
 import { INFO } from '../game/info';
-import { KEY_NAMES, RULES } from '../game/rules';
+import { CHIMERA_ROW, GRAPPLE, KEY_NAMES, RULES } from '../game/rules';
 import { HUD_CSS } from './style';
 import { createSights } from './sights';
 import { keyName, LAYOUT } from './prompts';
@@ -43,6 +43,7 @@ export function createHud(ctx: PlayCtx): HudLike {
     <div class="chw"><div class="lt"><span>Link charge</span><b class="cgv mono"></b></div><div class="bar chg"><i></i></div></div></div>
   <div class="prompt"></div>
   <div class="call"><kbd>ENTER</kbd>CALL CHIMERA</div>
+  <div class="wrow"></div>
   <div class="keys"></div>
   <div class="ring"><div class="o"></div><div class="t"></div><div class="l">SPACE</div></div>
   <div class="tapres"></div>
@@ -67,7 +68,7 @@ export function createHud(ctx: PlayCtx): HudLike {
     strike: q('.strike'), msg: q('.msg'), name: q('.name'), card: q('.card'), start: q('.start'), pause: q('.pause'), mks: q('.mks'),
     emb: q('.emb'), bl: q('.bl'), callK: q('.call kbd'), strikeK: q('.strike span'),
     chv: q('.chv'), chb: q('.chb'), chbi: q('.chb i'), ftw: q('.ftw'), ftv: q('.ftv'), ftb: q('.ftb'), ftbi: q('.ftb i'),
-    tow: q('.tow'), tv: q('.tv'), tbi: q('.tb i'),
+    tow: q('.tow'), tv: q('.tv'), tbi: q('.tb i'), wrow: q('.wrow'),
     enm: q('.enm'), tg: q('.tg'), banner: q('.banner'), bh: q('.banner h1'), bp: q('.banner p'), chw: q('.chw'), cgv: q('.cgv'), cgb: q('.chg i'),
   };
   let bannerT = 0, bannerMax = 1, msgMax = 1;
@@ -88,6 +89,31 @@ export function createHud(ctx: PlayCtx): HudLike {
     const kbd = document.createElement('kbd'); const txt = document.createElement('span'); const fill = document.createElement('div'); fill.className = 'fill';
     box.append(kbd, txt, fill); el.keys.appendChild(box); keyEls.push({ box, kbd, txt, fill });
   }
+  // chimera owner 29 Nov (R9): CHIMERA's weapon row, always shown as CHIMERA: picked tool, ready / cooling, ammo
+  if (!document.getElementById('hud-wrow-css')) {
+    const st = document.createElement('style'); st.id = 'hud-wrow-css';
+    st.textContent = `#hud .wrow{position:absolute;left:50%;bottom:3.4em;transform:translateX(-50%);display:none;gap:.35em}
+#hud .wc{position:relative;min-width:6.6em;padding:.28em .5em .38em;background:var(--panel);border:1px solid rgba(134,172,217,.35);font-size:.74em;letter-spacing:.04em;overflow:hidden}
+#hud .wc b{display:inline-block;min-width:1.2em;margin-right:.35em;text-align:center;background:rgba(134,172,217,.25);color:var(--ice);font-weight:600}
+#hud .wc .wa{float:right;color:var(--dim);margin-left:.4em}
+#hud .wc i{position:absolute;left:0;bottom:0;height:3px;background:var(--steel)}
+#hud .wc.rd i{background:var(--ice);box-shadow:0 0 .4em rgba(200,225,255,.7)}
+#hud .wc.cd{color:var(--dim)}
+#hud .wc.sel{border-color:var(--ice);box-shadow:0 0 .7em rgba(200,225,255,.45);transform:translateY(-.35em)}
+#hud .wc.sel b{background:var(--ice);color:#0b1220}
+#hud .wc.on{border-color:#cfc4ff;box-shadow:0 0 .8em rgba(190,170,255,.6)}
+#hud .wc.fl{background:rgba(200,225,255,.22)}`;
+    document.head.appendChild(st);
+  }
+  const wcells = CHIMERA_ROW.map((S, i) => {
+    const c = document.createElement('div'); c.className = 'wc';
+    const b = document.createElement('b'); b.textContent = String(i + 1);
+    const l = document.createElement('span'); l.textContent = S.label;
+    const a = document.createElement('span'); a.className = 'wa';
+    const f = document.createElement('i');
+    c.append(b, l, a, f); el.wrow.appendChild(c);
+    return { c, a, f };
+  });
   // world markers: a small pool
   const MK = 8;
   const marks: HTMLElement[] = [];
@@ -280,12 +306,32 @@ export function createHud(ctx: PlayCtx): HudLike {
         keySlot(n++, K('skip'), 'skip', 0, 0, INFO.skipHold > 0);
         sty(keyEls[n - 1].fill, 'width', pct(INFO.skipHold)); // fixer 2: the hold shows as a filling bar
       } else if (phase === 'chimera') {
-        const fireOn = ctx.controls ? ctx.controls.down('fire') : ctx.input.down('j');
-        const wl = ctx.aim && ctx.aim.weapon ? ctx.aim.weapon : 'cannons';
-        keySlot(n++, K('fire'), wl, 0, 0, fireOn);
-        keySlot(n++, K('special'), 'charge / bite', ctx.chimera.chargeCd, 6);
-        keySlot(n++, K('brace'), 'brace', 0, 0, ctx.chimera.bracing);
+        const C = INFO.chim, ti = 4, gi = 5;
+        if (C.hold) {
+          keySlot(n++, K('grab'), `wrench ${C.wrench}/${C.wrenchNeed}`, 0, 0, C.ring >= C.ringLo && C.ring <= C.ringHi);
+          keySlot(n++, K('special'), 'slam', C.slamCd, GRAPPLE.slamCd);
+          keySlot(n++, K('hop'), 'let go', 0, 0);
+        } else {
+          const sp = C.sel === ti ? gi : ti;
+          keySlot(n++, K('special'), CHIMERA_ROW[sp].label.toLowerCase(), C.cd[sp], C.max[sp], C.on[sp] > 0);
+          keySlot(n++, K('grab'), C.counterT > 0 ? 'GRAB NOW' : 'grab', 0, 0, C.counterT > 0);
+          keySlot(n++, K('brace'), 'brace', 0, 0, ctx.chimera.bracing);
+          sty(keyEls[n - 1].fill, 'width', pct(C.brace));
+        }
         keySlot(n++, K('call'), 'strike', 0, 0, s.prompt === 'ENTER: BREAKER STRIKE');
+      }
+      // the weapon row (R9)
+      const chimRow = phase === 'chimera' || phase === 'strike';
+      show(el.wrow, chimRow, 'flex');
+      if (chimRow) {
+        const C = INFO.chim;
+        for (let i = 0; i < wcells.length; i++) {
+          const w = wcells[i], S = CHIMERA_ROW[i];
+          const cool = C.cd[i] > 0.05 && !(S.ammo > 0 && C.ammo[i] > 0 && C.cd[i] <= S.gap + 0.01);
+          cls(w.c, 'sel', C.sel === i); cls(w.c, 'cd', cool); cls(w.c, 'rd', !cool); cls(w.c, 'on', C.on[i] > 0); cls(w.c, 'fl', C.flash[i] > 0);
+          sty(w.f, 'width', pct(C.on[i] > 0 ? C.on[i] / Math.max(0.1, S.on) : cool ? 1 - C.cd[i] / Math.max(0.1, C.max[i]) : 1));
+          txt(w.a, S.ammo > 0 ? (C.ammo[i] > 0 ? String(C.ammo[i]) : 'RELOAD') : C.on[i] > 0 ? 'ON' : cool ? `${Math.ceil(C.cd[i])} s` : '');
+        }
       }
       for (let i = n; i < keyEls.length; i++) show(keyEls[i].box, false);
       // prompt line (the old one-liner, kept for the bot and tests), call and strike banners
@@ -328,6 +374,9 @@ export function createHud(ctx: PlayCtx): HudLike {
         // integrator: no dig markers on the approach (four labels stacked on the deck marker read as clutter)
         if (phase === 'fight' && ctx.level.trenchDone < 4) for (const t of ctx.level.trench) if (!t.done) m = marker(m, 'dig', `DIG ${t.side} ${Math.floor(t.progress * 100)}%`, t.pos.x, t.pos.y + 3, t.pos.z);
         if (callReady || phase === 'approach') m = marker(m, 'deck', 'DECK', 0, 2, 0);
+        // chimera owner: the Scuttler pack nearest the player gets a marker (they are small at range)
+        const sw = ctx.swarm;
+        if (sw && sw.alive > 0 && sw.nearest(units[s.active].root.position, 400, v)) m = marker(m, 'emb o2', `SCUTTLERS ${sw.alive}`, v.x, v.y + 6, v.z);
       } else if (building && e.state !== 'dead') {
         if (e.exposed || e.state === 'tell') m = marker(m, 'emb', e.state === 'tell' ? 'ATTACK' : 'RIDGEBACK', e.exposed ? e.pos.x : e.target.x, (e.exposed ? e.root.position.y + 17 : 2), e.exposed ? e.pos.z : e.target.z);
       } else if (phase === 'chimera') {

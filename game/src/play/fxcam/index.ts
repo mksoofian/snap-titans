@@ -300,6 +300,51 @@ export function createFxCam(ctx: PlayCtx): FxCamLike {
     snd('pl.bite', e.at); shake(0.7, null); hitStop(0.09);
   });
   E.on('chimera.brace', (e) => { snd(e.on ? 'hydraulic' : 'clank', e.at, { dur: 0.4, size: 0.6 }); });
+  // ---- chimera owner 29 Nov (R9): the hold, the wrench, the slam, the braced counter, the shell guard
+  E.on('chimera.grab', (e) => {
+    // the jaw closes in the hide: molten slag spurts from the bite (the Ember's own glow)
+    fx.sparks(e.at, UP, { count: 26, speed: 14, spread: 1.4, size: 0.3, life: 0.9, color: EMBER_ORANGE, color2: 0x6a2a10 });
+    fx.light(e.at, { color: EMBER_ORANGE, intensity: 80, range: 18, life: 0.3 });
+  });
+  E.on('chimera.wrench', (e) => {
+    if (e.good) {
+      fx.sparks(e.at, UP, { count: 30, speed: 20, spread: 1.5, size: 0.2, color: WHITE, color2: STEEL });
+      fx.sparks(e.at, UP, { count: 16, speed: 10, spread: 1.2, size: 0.32, life: 1.0, color: EMBER_ORANGE, color2: 0x5a2008 });
+      fx.debris(e.at, { count: 6, speed: 12, size: 0.6, color: 0x2a2630 });
+      snd('clank', e.at, { size: 1 }); shake(0.35, null); hitStop(0.05);
+      if (e.open) { fx.ring(e.at, { radius: 9, color: EMBER_ORANGE, life: 0.5, intensity: 3 }); fx.light(e.at, { color: EMBER_ORANGE, intensity: 160, range: 30, life: 0.5 }); fx.post.flash(0.12, 0xeaf4ff); }
+    } else {
+      fx.sparks(e.at, UP, { count: 8, speed: 10, spread: 1.2, size: 0.12, color: 0x8a96a8, color2: 0x4a5260 });
+      snd('pl.buzz', e.at, { gain: 0.6 });
+    }
+  });
+  E.on('chimera.buck', (e) => {
+    if (e.answered === null) { fx.dust(groundAt(e.at, v2), { radius: 6, count: 10, life: 1.2, color: DUST, height: 0.8 }); snd('pl.voice', e.at, { dur: 0.6, size: 0.8, pitch: 1.1 }); shake(0.3, null); }
+    else if (e.answered) { snd('hydraulic', e.at, { dur: 0.3, size: 0.6 }); shake(0.2, null); }
+    else { snd('pl.metal', e.at, { size: 0.8 }); shake(0.45, null); }
+  });
+  E.on('chimera.slam', (e) => {
+    // thrown down: a ground shock, a dust wall, plates and slag flying, a flash and a heavy hit-stop (game emits it)
+    fx.ring(e.at, { ground: true, radius: 34, color: 0xd8e2f0, life: 0.9, width: 5, intensity: 2.4 });
+    fx.ring(e.at, { ground: true, radius: 18, color: 0xb8c2d0, life: 0.6, width: 3, intensity: 2 });
+    fx.dust(e.at, { radius: 16, count: 36, life: 2.6, color: DUST, height: 2.2 });
+    fx.debris(e.at, { count: 40, speed: 26, size: 1.3, life: 2.6, color: 0x2a2630 });
+    fx.sparks(e.at, UP, { count: 30, speed: 18, spread: 1.6, size: 0.34, life: 1.1, color: EMBER_ORANGE, color2: 0x5a2008 });
+    fx.post.flash(0.16, 0xeaf4ff); radial(0.45, e.at);
+    snd('pl.slam', e.at, { size: 1 }); snd('pl.death', e.at, { gain: 0.5 });
+    shake(1.4, null);
+  });
+  E.on('chimera.counter', (e) => {
+    fx.post.flash(0.3, STEEL);
+    fx.ring(groundAt(e.at, v2), { ground: true, radius: 22, color: STEEL, life: 0.6, width: 3, intensity: 2.6 });
+    fx.glint(v3.set(e.at.x, e.at.y + 8, e.at.z), { size: 12, color: 0xeaf4ff, intensity: 4, life: 0.3 });
+    ctx.cue('ui.perfect'); snd('clank', e.at, { size: 1 }); hitStop(0.08); shake(0.5, null);
+  });
+  E.on('chimera.thrown', (e) => {
+    fx.dust(groundAt(e.at, v2), { radius: 8, count: 18, life: 1.8, color: DUST, height: 1 });
+    snd('pl.metal', e.at, { size: 1 }); shake(0.7, null);
+  });
+  E.on('chimera.guard', (e) => { guardOn = e.on; guardTick = 0; if (e.on) { snd('pl.shell', e.at); wingFx(true); } });
   // ---- the strike
   E.on('strike.start', (e) => { snd('riser', e.at, { dur: 1.1 }); fx.post.letterbox(1); });
   E.on('strike.pulse', (e) => {
@@ -384,6 +429,7 @@ export function createFxCam(ctx: PlayCtx): FxCamLike {
     playBreach(at) { cam.breach(at); },
     playWin(at) { cam.win(at); fx.post.letterbox(1); },
     release() { cam.release(); fx.post.letterbox(0); },
+    hold(e) { cam.hold(e); },
     cycle() { cam.cycle(); },
     update(dt) {
       if (postDirty) applyPost();

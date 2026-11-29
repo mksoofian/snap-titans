@@ -256,6 +256,8 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
   const sweepAt = new THREE.Vector3(), throwTo = new THREE.Vector3(), throwFrom = new THREE.Vector3();
   /** fight integrator 29 Nov (R8, R12, R14): cable hold, topple, flinch spring, trench trip */
   let holdT = 0, toppleT = 0, toppleSide = 1, toppleAnim = 0, flinchRoll = 0, flinchYaw = 0, tripNext = false, tripped = false;
+  /** chimera owner 29 Nov (R9): thrown by CHIMERA's slam (an arc, then it lands toppled) */
+  let tossT = 0, tossDur = 0, tossDx = 0, tossDz = 0, tossSide = 1, tossDown = 0;
   const pos = new THREE.Vector3(), target = new THREE.Vector3(), slamAt = new THREE.Vector3(), site = new THREE.Vector3();
   const hurt: Record<string, number> = {};
 
@@ -322,13 +324,22 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
       if (d < 26) { const ux = d > 0.1 ? dx / d : (slot % 2 ? 1 : -1), uz = d > 0.1 ? dz / d : 0; p.x = q.x + ux * 26; p.z = q.z + uz * 26; }
     }
   };
+  /** chimera owner (R9): the burrow ambush comes up UNDER CHIMERA; with two or three alive they flank it (each slot its
+   *  own side, 13 m out), so one is always where the player is not looking */
+  function flankOf(out: THREE.Vector3): void {
+    const ch = ctx.chimera;
+    out.copy(ch.pos);
+    let n = 0;
+    for (const o of shared.list) if (o.spawned && o.state !== 'dead') n++;
+    if (n > 1) { const a = ch.yaw + Math.PI * 0.5 + slot * 2.2; out.x += Math.sin(a) * 13; out.z += Math.cos(a) * 13; }
+  }
   /** A2: the machine the burrow is going for: the breach point follows it until the tell (no free escape) */
   let victim: MachineId | null = null;
   const chooseTarget = (): void => {
     const heatK = api.heat / 100;
     burrowDur = RIDGEBACK.burrowCold + (RIDGEBACK.burrowHot - RIDGEBACK.burrowCold) * heatK;
     if (mode === 'chimera') {
-      target.copy(ctx.chimera.pos);
+      flankOf(target);
       if (firstChimera) { burrowDur = rng.range(8, 12) - tellS; firstChimera = false; }
     } else {
       let best: MachineId | null = null, bestV = 25;
@@ -433,6 +444,32 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
       }
     },
     pin(seconds) { pinT = Math.max(pinT, seconds); if (state === 'surface' || state === 'slam') surfaceDur += seconds; },
+    stun(seconds) {
+      if (state === 'dead' || !api.exposed) return;
+      if (state === 'slam') { setState('surface'); slamCd = Math.max(slamCd, RIDGEBACK.slamGap); }
+      if (state === 'breach' || state === 'dive') { setState('surface'); surfClock = 0; }
+      sweepT = 0; throwT = 0; cancelled = true;
+      staggerT = Math.max(staggerT, seconds);
+      surfaceDur = Math.max(surfaceDur, surfClock + seconds + 2);
+      ctx.events.emit('ember.stagger', { at: pos, hits: 0 });
+    },
+    held(seconds) {
+      if (state === 'dead' || !api.exposed) return;
+      if (state === 'slam') { setState('surface'); slamCd = Math.max(slamCd, 1.5); }
+      if (state === 'breach' || state === 'dive') { setState('surface'); surfClock = 0; }
+      sweepT = 0; throwT = 0;
+      pinT = Math.max(pinT, seconds); holdT = Math.max(holdT, seconds);
+      surfaceDur = Math.max(surfaceDur, surfClock + 3);
+    },
+    toss(dx, dz, side, seconds, down) {
+      if (state === 'dead' || !api.exposed) return;
+      if (state !== 'surface') { setState('surface'); surfClock = 0; }
+      pinT = 0; holdT = 0; sweepT = 0; throwT = 0;
+      tossT = seconds; tossDur = seconds; tossDx = dx; tossDz = dz; tossSide = side >= 0 ? 1 : -1; tossDown = down;
+      surfaceDur = Math.max(surfaceDur, surfClock + seconds + down + 2);
+    },
+    get windup() { return state === 'slam' ? 'slam' : sweepT > 0 ? 'sweep' : throwT > 0 ? 'throw' : state === 'tell' ? 'breach' : ''; },
+    get windLeft() { return state === 'slam' ? Math.max(0, windS - st) : sweepT > 0 ? sweepT : throwT > 0 ? throwT : state === 'tell' ? Math.max(0, tellS - st) : 0; },
     forceOpen(seconds) { if (state !== 'dead') openCore(seconds); },
     kill() {
       if (state === 'dead') return;
@@ -482,14 +519,15 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
       slamAfter += dt;
 
       if (guardOn()) siteGuard();
-      if (mode === 'build') buildScript(dt);
+      if (tossT > 0) tossStep(dt);
+      else if (mode === 'build') buildScript(dt);
       else huntStep(dt);
       if (pinT > 0 && api.exposed && ctx.chimera?.active) pinPose(dt);
       else if (mode === 'chimera' && api.exposed && ctx.chimera?.active) keepOffChimera(dt);
       pose(dt);
     },
     reset() {
-      holdT = 0; toppleT = 0; toppleAnim = 0; flinchRoll = 0; flinchYaw = 0; tripNext = false; tripped = false; api.coreHp = api.coreMax ?? CORE_MAX;
+      holdT = 0; tossT = 0; toppleT = 0; toppleAnim = 0; flinchRoll = 0; flinchYaw = 0; tripNext = false; tripped = false; api.coreHp = api.coreMax ?? CORE_MAX;
       state = 'burrow'; st = 0; mode = 'hunt'; core = 0; coreAnim = 0; pinT = 0; slamCd = 0; api.heat = 0; heatBand = 0; firstChimera = true;
       sweepT = 0; sweepCd = 3; sweepAnim = 0; throwT = 0; throwCd = 4;
       tellS = RIDGEBACK.tell; windS = RIDGEBACK.slamWindup; tune.speed = 1; tune.tells = 1; tune.damage = WAVE1_DAMAGE; tune.heat = 0; tune.hunt = false;
@@ -515,6 +553,19 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
     },
   };
 
+  /** chimera owner: the slam throw. It flies on an arc (pose lifts it), moved across the ground, then lands toppled */
+  function tossStep(dt: number): void {
+    const k = dt / Math.max(0.01, tossDur);
+    const nx = pos.x + tossDx * k, nz = pos.z + tossDz * k;
+    if (!ctx.level.isHard(nx, nz)) { pos.x = nx; pos.z = nz; }
+    tossT = Math.max(0, tossT - dt);
+    surfClock += dt;
+    if (tossT <= 0) {
+      toppleT = 0;
+      api.topple?.(tossDown, tossSide);
+      ctx.events.emit('ember.slam', { at: pos, radius: 0, damage: 0, berm: false, slot });
+    }
+  }
   function insideGuard(): boolean {
     siteCentre(siteC);
     // build mode: the broadside ring, with 0.5 m of slack so a breach exactly on the ring is not read as inside
@@ -532,7 +583,7 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
   function huntStep(dt: number): void {
     switch (state) {
       case 'burrow': {
-        if (mode === 'chimera') { target.copy(ctx.chimera.pos); target.y = 0; ctx.level.clampToArena(outOfHard(target)); }
+        if (mode === 'chimera') { flankOf(target); target.y = 0; ctx.level.clampToArena(outOfHard(target)); }
         else if (mode === 'hunt' && victim && !guardOn()) {
           const u = ctx.machines.units[victim];
           if (!u.disabled && u.inVehicle && !ctx.level.isHard(u.root.position.x, u.root.position.z)) { target.set(u.root.position.x, 0, u.root.position.z); spreadTarget(target); ctx.level.clampToArena(outOfHard(target)); }
@@ -560,7 +611,7 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
         // A2: held on a cable it still slams (it only cannot dive); pinned in CHIMERA's jaw it cannot
         if (slamCd <= 0 && pinT <= 0 && nearestVictim(slamAt)) startSlam();
         else if (surfClock >= surfaceDur && pinT <= 0 && holdT <= 0) { diveDur = RIDGEBACK.dive; setState('dive'); }
-        else if (mode === 'hunt' && throwCd <= 0 && pinT <= 0 && toppleT <= 0 && rangedVictim(throwTo)) { throwT = RIDGEBACK.throwWind * tune.tells; ctx.events.emit('ember.tell', { kind: 'slam', at: throwTo, seconds: throwT }); }
+        else if (mode === 'hunt' && throwCd <= 0 && pinT <= 0 && toppleT <= 0 && rangedVictim(throwTo)) { throwT = RIDGEBACK.throwWind * tune.tells; ctx.events.emit('ember.tell', { kind: 'slam', at: throwTo, seconds: throwT, slot, attack: 'throw' }); }
         else if (pinT <= 0 && holdT <= 0) {
           if (nearestVictim(tmp, 60)) turnToward(tmp, dt * RIDGEBACK.turn);
           else if (mode === 'hunt' && nearestWagon(tmp, 40)) feedOn(tmp, dt);
@@ -571,7 +622,7 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
         surfClock += dt;
         if (st >= windS) {
           lastSlamDmg = RIDGEBACK.slamDamage * tune.damage;
-          ctx.events.emit('ember.slam', { at: slamAt, radius: RIDGEBACK.slamRadius, damage: lastSlamDmg, berm: false });
+          ctx.events.emit('ember.slam', { at: slamAt, radius: RIDGEBACK.slamRadius, damage: lastSlamDmg, berm: false, slot, attack: 'slam' });
           openCore(RIDGEBACK.coreOpen);
           slamCd = RIDGEBACK.slamGap; slamAfter = 0;
           setState('surface');
@@ -599,7 +650,7 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
   }
   function startTell(): void {
     setState('tell');
-    ctx.events.emit('ember.tell', { kind: 'breach', at: target, seconds: tellS });
+    ctx.events.emit('ember.tell', { kind: 'breach', at: target, seconds: tellS, slot, attack: 'breach' });
   }
   function startSlam(): void {
     // roll toward the side the victim is on
@@ -607,7 +658,7 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
     const lx = (slamAt.x - pos.x) * c - (slamAt.z - pos.z) * s;
     slamSide = lx >= 0 ? 1 : -1;
     setState('slam');
-    ctx.events.emit('ember.tell', { kind: 'slam', at: slamAt, seconds: windS });
+    ctx.events.emit('ember.tell', { kind: 'slam', at: slamAt, seconds: windS, slot, attack: 'slam' });
   }
   /** move underground; stops and forces a surfacing where the next step would be hard ground (deck, trench ring) */
   function burrowMove(p: THREE.Vector3, step: number): boolean {
@@ -682,6 +733,13 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
   /** a machine sitting (almost) still within reach of the flanks or the tail: the sweep's victim point */
   function stillNearFlank(out: THREE.Vector3): boolean {
     const fx = Math.sin(api.yaw), fz = Math.cos(api.yaw);
+    // chimera owner (R9): CHIMERA at its flank or behind it gets the tail, moving or not
+    const ch = ctx.chimera;
+    if (ch?.active && mode === 'chimera') {
+      const dx = ch.pos.x - pos.x, dz = ch.pos.z - pos.z, along = dx * fx + dz * fz;
+      if (along <= 4 && Math.hypot(dx, dz) <= RIDGEBACK.sweepRange + 6) { out.set(ch.pos.x, 0, ch.pos.z); return true; }
+      return false;
+    }
     for (const id of UNIT_ORDER) {
       const u = ctx.machines.units[id];
       if (u.disabled || !u.inVehicle || Math.abs(u.speed) > RIDGEBACK.sweepStill || id === 'PHOENIX') continue;
@@ -698,11 +756,11 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
     sweepT = RIDGEBACK.sweepWind * tune.tells;
     const c = Math.cos(api.yaw), sn = Math.sin(api.yaw);
     sweepSide = (sweepAt.x - pos.x) * c - (sweepAt.z - pos.z) * sn >= 0 ? 1 : -1;
-    ctx.events.emit('ember.tell', { kind: 'slam', at: sweepAt, seconds: sweepT });
+    ctx.events.emit('ember.tell', { kind: 'slam', at: sweepAt, seconds: sweepT, slot, attack: 'sweep' });
   }
   function doSweep(): void {
     sweepAnim = 1;
-    ctx.events.emit('ember.slam', { at: sweepAt, radius: RIDGEBACK.sweepRadius, damage: RIDGEBACK.sweepDamage * tune.damage, berm: false });
+    ctx.events.emit('ember.slam', { at: sweepAt, radius: RIDGEBACK.sweepRadius, damage: RIDGEBACK.sweepDamage * tune.damage, berm: false, slot, attack: 'sweep' });
     sweepCd = RIDGEBACK.sweepGap;
     slamCd = Math.max(slamCd, 1.2);
   }
@@ -736,7 +794,7 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
   function breach(damage: number): void {
     pos.x = target.x; pos.z = target.z;
     setState('breach');
-    ctx.events.emit('ember.breach', { at: pos, radius: RIDGEBACK.breachRadius, damage });
+    ctx.events.emit('ember.breach', { at: pos, radius: RIDGEBACK.breachRadius, damage, slot });
     openCore(RIDGEBACK.coreOpen);
     // R12: forced up at a dug trench segment it trips on the cut: a long stagger with the core open
     tripped = tripNext; tripNext = false;
@@ -1042,9 +1100,12 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
     toppleAnim += ((toppleT > 0 ? 1 : 0) - toppleAnim) * Math.min(1, dt * (toppleT > 0 ? 3.2 : 1.6));
     if (toppleAnim > 0.001) { roll += toppleSide * 1.62 * toppleAnim; walkAmt = Math.max(walkAmt, toppleAnim); }
     roll += flinchRoll;
+    // chimera owner: thrown by CHIMERA: up on an arc, rolling over toward the side it will land on
+    let tossLift = 0;
+    if (tossT > 0) { const u = 1 - tossT / Math.max(0.01, tossDur); tossLift = 7 * Math.sin(Math.PI * u); roll += tossSide * 1.4 * u; pitch -= 0.25 * Math.sin(Math.PI * u); walkAmt = 1; }
 
     root.visible = up > 0;
-    root.position.set(pos.x, ground + (up > 0 ? lift : RIDGEBACK.under), pos.z);
+    root.position.set(pos.x, ground + (up > 0 ? lift + tossLift : RIDGEBACK.under), pos.z);
     root.rotation.y = api.yaw;
     P.rotation.set(pitch, flinchYaw, roll);
     P.position.y = bob * (up > 0 && state !== 'breach' && state !== 'dive' ? 1 : 0) + Math.max(0, 6.6 * Math.abs(Math.sin(roll)) - 1.6);

@@ -119,3 +119,37 @@ export const DRUM = { gap: 1.6, damage: 14 };
 export const CHIMERA_ARMS: Record<string, { gap: number; damage: number }> = {
   gunpod: { gap: 0.2, damage: 7 }, mortar: { gap: 1.1, damage: 22 }, salvo: { gap: 7, damage: 12 }, lance: { gap: 1.4, damage: 34 },
 };
+/**
+ * chimera owner 29 Nov (R9): CHIMERA's weapon row. Six tools; RT / LMB fires the selected one, LB RB / Q E pick it,
+ * LT / RMB is always the tusk charge (with the tusk picked it is the shell guard). gap: cooldown (s; the gun pods'
+ * is between rounds, ammo rounds then a reload), on: seconds a tool stays on (guard).
+ */
+export interface ChimSlot { id: 'gunpod' | 'mortar' | 'salvo' | 'lance' | 'tusk' | 'guard'; label: string; gap: number; damage: number; ammo: number; reload: number; on: number; why: string }
+export const CHIMERA_ROW: readonly ChimSlot[] = [
+  { id: 'gunpod', label: 'GUN PODS', gap: 0.2, damage: 8, ammo: 40, reload: 2.4, on: 0, why: 'GUN PODS: steady fire. Hits the core hard only while it is open' },
+  { id: 'mortar', label: 'STACK MORTARS', gap: 1.1, damage: 30, ammo: -1, reload: 0, on: 0, why: 'STACK MORTARS: drop shells on the ring. The blast hits everything near it, Scuttlers too' },
+  { id: 'salvo', label: 'NINE-TAIL SALVO', gap: 8, damage: 14, ammo: -1, reload: 0, on: 0, why: 'NINE-TAIL SALVO: hold the box on it until it locks, then nine rockets. Long cooldown' },
+  { id: 'lance', label: 'CHIN LANCE', gap: 1.4, damage: 42, ammo: -1, reload: 0, on: 0, why: 'CHIN LANCE: a precise gold beam. Double on the core and on wounds' },
+  { id: 'tusk', label: 'TUSK CHARGE', gap: 6, damage: 34, ammo: -1, reload: 0, on: 0, why: 'TUSK CHARGE: closes the distance and staggers it. Then grab it' },
+  { id: 'guard', label: 'SHELL GUARD', gap: 9, damage: 0, ammo: -1, reload: 0, on: 2.5, why: 'SHELL GUARD: the wings flare and halve damage for a moment. Use it when you cannot dodge' },
+];
+/** chimera owner 29 Nov (R9): the hold (grapple), brace counter and the Ridgeback's attacks on CHIMERA */
+export const GRAPPLE = {
+  /** grab reach from the jaw to the body's middle (m); +counterReach in a braced counter window */
+  reach: 25, counterReach: 10,
+  /** struggle: drain per second, per good answer, per miss; buck gap (s) and answer window (s, x the wave's tells) */
+  drain: 0.045, good: 0.14, bad: 0.26, buckGap0: 1.5, buckGap1: 2.3, window: 1.0,
+  /** wrench: ring period (s), good presses to force the core open, seconds it then stays open, seconds each further
+   *  good press adds, damage of a good press (to the core while open) */
+  ringPeriod: 1.0, need: 3, openS: 6, keepS: 2.5, pressDamage: 46,
+  /** slam: cooldown (s), damage to the thrown one, area radius (m) round where it lands and damage to the others there,
+   *  seconds it lies, metres it is thrown */
+  slamCd: 7, slamDamage: 60, slamR: 24, slamArea: 80, slamDown: 3.2, slamThrow: 11,
+  /** break-free counter throw: damage to CHIMERA, knock-back (m), seconds before CHIMERA can grab again */
+  breakDamage: 34, breakBack: 9, regrab: 3,
+  /** brace: a brace pressed at most `window` s before the hit lands is perfect (no damage, attacker staggered, counter
+   *  window); stamina drains per second braced, refills per second, re-brace needs this much */
+  braceWindow: 0.75, braceDrain: 0.55, braceFill: 0.3, braceMin: 0.25, counterS: 2.2, counterStun: 2.2,
+  /** the Ridgeback's attacks hit CHIMERA this much harder than a machine (it fights CHIMERA as an equal) */
+  vsChimera: 1.8, knockBack: 6,
+} as const;
