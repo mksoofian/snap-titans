@@ -280,7 +280,8 @@ script: `.work/resume/integrator/play.sh` (stills land in `captures/play/`).
   Kitsune pounce + 3 rakes with the nine booms fanning; Behemoth horn gore + uppercut; Ladon crane-arm reach / clamp /
   squeeze / tear; Phoenix dive kick (IK leg) + a full-turn wing slash (rotor blades spread on their hubs); Aspidochelone
   shield-side charge (body turns 36 degrees to lead with the shield) + spin. The change: modules swing as before for the
-  first half, then the robot takes over folded in a crouch at 0.82 scale and unfolds to standing.
+  first half, then the robot takes over folded in a crouch at 0.82 scale and unfolds to standing. (Round 4: replaced in
+  TEEN by the two-model change, see "One style (round 4)" below; this path is now only the fallback when a teen vehicle or robot is missing.)
 - Muzzles: `unit.muzzle` = Kitsune centre boom tip, Behemoth right fist, Ladon crane clamp, Phoenix right fist, Aspidochelone
   shield's lower rim; Ladon's `jaw` / `hook` / `winch` anchors = the clamp. The game still fires Kitsune's tail shots and
   Behemoth's shotgun from module frames, so the hidden `kit.tail#0` rides the boom ring and `beh.mortar#0/1` sit on the fists.
@@ -491,3 +492,201 @@ script: `.work/resume/integrator/play.sh` (stills land in `captures/play/`).
   monster reads small and dark next to the 26 m giant. `game/index.ts` was lost once mid-session (a truncating write)
   and rebuilt from the session transcripts (the kid owner's edits replayed on their 16:34Z full read, then compared line
   by line with a full read taken just before: 0 differences over 2469 lines; tsc and the bot runs pass).
+
+## One style (round 4, style owner, 29 Nov; TEEN only, `cast=mil` unchanged)
+- The 35 code-built modules and the standing kit (standkit.ts) are never drawn in the teen cast: hidden from creation
+  (not even before the models load), kept hidden by `showWhole` / `homeForm` / `teenShow`, and `machines.update`
+  re-hides any module still on its vehicle every tick (`life[id].hideKit`). Fallbacks: a teen vehicle that fails to load
+  brings that machine's modules back; a missing teen robot keeps the old module change. The call still takes the
+  modules (`takeModule(.., force)`), see "Still military" below. `play-machines.html?view=parts` is `cast=mil` only.
+- The change (V), same idea for all five, 1.0 s (`FORM_DUR`, unchanged `formK` / `formBusy` / `standing` /
+  `formAnim`, events `machine.form` start / clank / end / step; no 'swap' beat any more), `machines/index.ts teenChange`:
+  | s (0 vehicle .. 1 standing) | what |
+  | --- | --- |
+  | 0 .. 0.12 | the vehicle brakes (nose dips 5 degrees) |
+  | 0 .. 0.42 | it rears up about its centre, lowest corner on the ground: trucks to 86-90 degrees on their tails, the helicopter flares to 72 (its rotor stops as it lands), the tug tips up 80 on its stern; it moves onto the robot's folded footprint and scales to the folded robot's height (`kRear`) |
+  | 0.36 .. 0.58 | a seam in the machine's colour wipes up through it: below the line the robot (folded tight: deep crouch, hunched, arms tucked, head down, Kitsune's booms laid back), above it what is left of the vehicle (shader clip, no cross-fade); shadows switch at half way; a clank + coloured sparks at the start |
+  | 0.56 .. 0.76 | legs straighten and plant (two clanks at the feet) |
+  | 0.68 .. 0.86 | arms swing out with an overshoot (clank at the chest) |
+  | 0.80 .. 0.96 | head pops up last with an overshoot, clank + eye glint (`EYE_COLOR`) |
+  | 1 | 'end': dust ring, shake |
+  Back to the vehicle the same timeline runs backward (robot folds head / arms / legs, wipe down, the vehicle tips
+  forward) and it lands on its wheels with a 0.5 m bounce. Mid-change invulnerability is the game's (unchanged).
+- Numbers (`__machines.stats.teenForm`): vehicle size x y z m / folded robot height / upright vehicle / `kRear`:
+  Kitsune 3.1 x 3.9 x 7.5 / 10.0 / 7.5 / 1.30; Behemoth 5.3 x 6.7 x 11.0 / 8.4 / 11.5 / 0.73; Ladon 6.1 x 6.4 x 9.8 /
+  9.1 / 10.0 / 0.90; Phoenix 9.7 x 5.1 x 12.8 / 10.3 / 13.7 / 0.75; Aspidochelone (x0.75) 7.6 x 10.8 x 12.2 / 9.0 / 13.9 / 0.65.
+- Scale (robot height : vehicle height, game vs the v3 mode sheet): Kitsune 3.1 vs ~3.0, Behemoth 1.6 vs ~2.1, Ladon
+  1.9 vs ~2.1, Phoenix 2.2 vs ~2.8, Aspidochelone 0.83 vs ~1.6 -> the tug model is now drawn at x0.75 (`TEEN_VEH_SCALE`,
+  muzzle / anchors scaled with it; 1.1 now): it was taller than its robot. Robots unchanged (reach numbers). The tug's
+  gameplay body still comes from the module footprint (about 18 x 11 m), so it now stops about 2-3 m short of its
+  neighbours' hulls; Behemoth and Phoenix vehicles are a little large for the sheet but match their bodies: left.
+- Colour (`machines/teenstyle.ts`): both models already shared one material path (ModelMaterial on the machine's cel
+  uniforms: toon ramp, rim, glow, the post's ink outline, the same shadow); the atlases' paint differed. Each model now
+  gets a grade after the atlas' saturation push: hue shift inside the paint band, saturation, and a paint-only
+  brightness gain (in linear space: x1.23 is about +10 % on screen), `GRADES` per [vehicle, robot]. Rendered paint in
+  daylight (hue / sat / val), before -> after: Kitsune truck 237/.87/.36 robot 228/.77/.42 -> 240/.63/.41 and
+  237/.67/.41 (the sheet 236/.47/.41); Behemoth 15/.82/.67 vs 14/.92/.69 -> 17/.79/.67 vs 18/.77/.67; Ladon 55/.70/.48 vs
+  56/.76/.54 -> 56/.64/.53 vs 55/.70/.53; Phoenix 28/.97/.76 vs 27/.95/.68 -> 27/.90/.74 vs 29/.81/.73; Aspidochelone
+  296/.98/.32 vs 297/.95/.41 -> 288/.71/.37 vs 289/.77/.38 (the sheet 280/.48/.45). Measured by frame difference (unit
+  shown vs hidden, its shadow removed), `.work/round4/style/stats.js`.
+- Checks: 3-minute bot runs (TEEN, 960x540): 32 and 25 form changes, 0 frames with a module or kit mesh visible on a
+  machine in its vehicle phase, no console errors, peak 124 calls / 468k triangles. `cast=mil`: modules still change as before.
+- Stills and scripts: `.work/round4/style/` (`final-strip-<ID>.png`: 10 frames up, 6 down, daytime level;
+  `final-pairs.png`: vehicle | robot | mode sheet; `h.js`, `strip.js`, `pair.js`, `stats.js`, `bot.js`).
+- Still military in the teen game (other owners): the call / CHIMERA cutscene flies the 35 modules
+  (`combine/index.ts start` -> `takeModule`, the boxy modules until the last lock; `combine/teencut.ts` is in progress),
+  CHIMERA's kit and its module hiding (`chimera/index.ts` kit, `hideModules`, `takeModule` in `snap`), fxcam's shell-guard
+  shimmer and the build camera read module positions (`fxcam/index.ts wingFx`, `fxcam/cam.ts` plan framing), the game's
+  covering fire / tail shots / mortars fire from module frames (`game/index.ts muzzleOf`, `tailTip`, `anchorKey`;
+  invisible, positions only), machine bodies come from module boxes (`game/bodies.ts`).
+
+
+## Simple CHIMERA combine, split and the ladder (round 4, combine owner, 30 Nov; TEEN only, `cast=mil` unchanged)
+Owner playtest: "the way it transforms is the same as the military one ... a simpler, more transformer-like one" and "I
+don't see ... how you turn the Chimera into the full combination". Brief: R18 in play-round2.md.
+- The combine (Enter / Y with TEAM POWER full) is still R16's frozen-world cutscene (no damage, no clocks, skippable after
+  0.25 s with Space / Enter / A / Y, HUD hidden but the skip hint), but made ONLY of the real teen models: no modules, no
+  baked plan, no kit. `combine/teencut.ts` (driven from `game/index.ts cutFrame`). CHIMERA stands at the site from the
+  first frame (`chimera.begin`, facing `TITAN_FACE` like the titan, so the camera looks east over the harbour) with every
+  model part hidden; copies of the five machines' own whole vehicle models (same geometry, a calm copy of their material,
+  full detail on screen) race in from five sides, each leaps to its dock point, a flash in its colour with burst rays and
+  speed lines, the vehicle is gone and ITS parts appear a few metres off their seats and snap on (0.16 s, accelerating)
+  with a clank, sparks and a camera punch (Behemoth's legs also stomp: dust and a ring under each foot). Beats (s from
+  Enter): legs (Behemoth) 1.15, body + fox head (Kitsune) 1.87, crane arm (Ladon) 2.59, shield (Aspidochelone) 3.31,
+  rotor + tail fan (Phoenix) 4.03, the head wakes 4.74 (two eye glints, a roar) and the hero pose and name card follow
+  (CUT_HERO 1.5 s). Enter to control back: 6.27 s (376 frozen ticks; game clock, Ember pose and core unchanged over them).
+- Camera (`fxcam/cam.ts teenCut`, `FxCamLike.playTeenCut`): ONE sweeping orbit in the beast's frame, from high and wide in
+  front (+40 deg, 66 m, 24 m up) round to a low front three-quarter (-18 deg, 40 m, 3.5 m up) for the hero pose; the
+  cranes and the sea behind. Race starts are shortened when a level solid is in the way (`startFor`).
+- The table (`TEEN_DOCKS` in combine/teencut.ts) is the one place that says which machine brings which part, in which
+  order, and where it comes in from: `{ id, parts: [mesh names], from: [x, y, z] beast frame m, side: deg it races in
+  from, air?: flight height }`. A machine may have several rows (only its first row has a vehicle); a part name with no
+  mesh is skipped; a model part with no row comes on with the last row. Timing: `TEEN_CUT`.
+- A NEW TEEN CHIMERA MODEL: drop `public/assets/play/teen/chimera-teen.glb`. `chimera/model.ts` tries it first in the teen
+  cast (dev: `chimeraurl=<path under public/>` first), else `chimera-model.glb` (a 404 or a non-GLB answer falls through;
+  in production the 404 shows one network line in the console). Convention, the same as chimera-model.glb: one glTF node
+  per part, named, node translation = the part's joint, geometry relative to it, beast frame in metres (+Z forward, +Y
+  up, +X the beast's LEFT, ground at y = 0, body centred on x = 0, z = 0), one material with a base colour texture. The
+  rig needs body, crane, legLF, legRF, legLH, shield, fan, rotor (legRH is legLH mirrored); any other named node is kept
+  (`ChimeraModel.extras`) and rides the body at its joint (mesh `chimera-model:<name>`), so it can have its own row in
+  TEEN_DOCKS (e.g. a separate `head` row last). Missing required parts = the file is not used.
+- The split (wave won, CHIMERA broken, the titan's health out): `requestSplit` -> a 1.8 s frozen cutscene (`SPLIT_LEN`,
+  skippable): a white flash and rays, CHIMERA's parts fly off their seats, each turns into its vehicle under a glint in
+  its colour, and the five arc out and land 27 m round it (`SPLIT_SIDE`: 72 deg apart, so no two touch), dust and a ring
+  each; from the Grand Titan: the flash, the giant is gone and the five drop from its chest (30 m ring). Camera: one wide
+  shot from behind-left of the beast. Then `split(broken, landed)`: the real machines stand where the copies landed,
+  "BACK TO ROBOTS".
+- No teen path shows the 35 modules, the plan or the code-built kit: the teen call never starts the combine
+  (`combine.start` / `skip` are military only), goto('chimera' | 'titan') finishes the teen cutscene instead. Checked
+  in the 600 s bot run below: 807 samples in the build / CHIMERA / cutscene phases, 0 with a module or kit mesh
+  visible. `chimerakit=1` (dev) still draws the kit: the cutscene then flashes without parts and shows it at the wake.
+- Getting the Grand Titan (`game/rules.ts KID`): TITAN POWER fills from 900 damage dealt as CHIMERA or 24 s of CHIMERA
+  (was 1500 / 45), also in a breather; it keeps its progress. CHIMERA carries over into the next wave once
+  (`KID.chimCarry`, banner "GREAT JOB! CHIMERA keeps going") instead of splitting when its first wave is won; a giant
+  formed in a breather waits for the next wave and splits only after a wave it fought in is won (`TT.fought`).
+- Horde fix (TEEN only): a wave of ONE monster was cleared on the tick its monster came up (the alive count was taken
+  before the spawn), so wave 2 never played; `hordeTick` counts again after a spawn. `cast=mil` keeps the old count on
+  purpose (it must not change) and still skips its wave 2.
+- HUD (`ui/kid.ts`): the LADDER is always on screen in play (bottom centre, above the buttons): ROBOTS -> CHIMERA -> GRAND
+  TITAN with icons; the step you are on is lit in its colour (blue / cyan / orange) and pops when it changes (the reset to
+  ROBOTS after a split pops too), passed steps are dim, the next one has a dashed outline that turns yellow and pulses when
+  its meter is full. Between the steps the meters: TEAM POWER, then TITAN POWER (the live one big and labelled). With
+  TITAN POWER full: one huge pulsing "GRAND TITAN! press ENTER" (pad: Y) in the middle of the screen and the goal line
+  "Team up again!" - the same button as TEAM UP (V / L3 still work). A tutorial card the first time the bar is there:
+  "Fill TITAN POWER for the GRAND TITAN!". As the giant the small bar is its FINISHER. Tips never wait through a cutscene.
+  Without grand-titan.glb the last step and its meter are not shown.
+- Try it at once: `play.html?phase=titan` (CHIMERA with TITAN POWER full: press Enter) and `play.html?phase=chimera`;
+  `phase` already skips the version menu.
+- Measured (headless, 960x540, `manual=1`): a scripted FIRST-TIME player (`game/kidsim.ts`, bot off: drives straight at
+  the monster, sight wandering 5 m round it and 25 % of the time looking away, fire in bursts, POWER now and then, dodges
+  half the bulges, presses ENTER 2.5 s after TEAM UP / GRAND TITAN shows; seeds 1-3, game time without cutscenes):
+  | | before | after |
+  | --- | --- | --- |
+  | TEAM POWER full | 42.3-49.5 s | 42.3-42.8 s |
+  | first CHIMERA ends | 2.7-20.2 s in, wave 1 won, TITAN POWER 6-55 % | never before the giant |
+  | TITAN POWER full | 117-134 s (second CHIMERA, 16-33 s into it) | 64.7-67.5 s (19.3-22.8 s into the first CHIMERA) |
+  | Grand Titan formed | 119.6-136.2 s | 67.3-70.0 s |
+  Cold teen bot, 600 s game time, no console errors: wave 8, 17 kills, 7 CHIMERA cutscenes, 6 split cutscenes, 7 titan
+  calls, 10 kills as the titan, 0 losses; first CHIMERA 34.9 s, first kill 48.9 s, first titan 54.5 s; peak 179 calls /
+  441k triangles. Combine cutscene peak 81 calls / 362k, split 67 / 298k. `cast=mil` bot (300 s): call 67.6 s, build
+  71.6, CHIMERA 83.6, first kill 101.6 (as before).
+- Tests: `__gameInfo.cut` {kind 'chimera' | 'titan' | 'split', split, splits}; `window.__titan.set(k)` (TITAN POWER),
+  `.split(broken)` (the split cutscene now); `globalThis.__tickHook(dt)` runs before the controls sample each tick
+  (`game/kidsim.ts installKidSim(ctx, {seed})` uses it). Scripts and stills: `.work/round4/combine/` (`kidsim_eval.js`,
+  `bot_eval.js`, `mil_eval.js`, `timings-before.txt`, `timings-after.txt`, `stills/final-cut-sheet.png` 12 frames,
+  `final-split-sheet.png` 6 frames, `split-titan-sheet.png`, `final-hud-*.png`).
+- Gaps: no human has watched it in motion; the vehicles' copies do not run their wheels / tracks (the helicopter's rotor
+  spins); the name card sits over the beast's head in the hero pose; a kid who never presses ENTER as CHIMERA is split
+  after the second won wave; the second TEAM UP of a first-time player still takes about 2 minutes of robot fighting.
+
+
+## The teen CHIMERA model in the game, and round 4 leftovers (round 4 integrator, 30 Nov; TEEN only, `cast=mil` unchanged)
+- The file: `public/assets/play/teen/chimera-teen.glb` (+ `.json`), made by `tools/blender/chimera_teen.py` (not re-run:
+  see "fan" below). A four-legged beast, 15.6 m tall, 21.7 m long, 23.6 m across the wing tips. `chimera/model.ts` loads
+  it in the teen cast; `chimera/index.ts` notices its extras (head, wingL, wingR, dragonTail) and switches to the teen
+  rig (`TR`, `animateTeen`); the old `chimera-model.glb` and all its code run as before for `cast=mil` (and as the teen
+  fallback when the file is missing).
+- Moves (`animateTeen`):
+  | part | idle / walk | FIRE (gun pods) | POWER (charge, smash) | GUARD |
+  | --- | --- | --- | --- | --- |
+  | head (extra, neck pivot) | turns to the sight (x1.25 the rig's yaw, max 24 deg), breathes | | lowers 6 deg on the charge, nods 14 deg on the hit, the eyes flash (two glints + the head material's cyan lines x10) | |
+  | wings | slow flap +-3 deg, one beat a stride when walking | | spread up 18 deg | fold back 32 deg and down 14 deg over the shell |
+  | crane arm + dragon head | aims with the head | | rears its dragon head 5 deg on the charge, strikes down 9 deg on the hit | |
+  | dragon tail | sways 6 deg (more walking, out of turns) | whips | whips | |
+  | tail fan | sways with the tail | rears up 7 deg and spreads (each salvo of the pods) | | |
+  | shell | stays on (a lifted shell shows the flat dark lid and scraps under it, checked) | | | its cyan hex lines pulse (x4 + 0.45 violet-blue over the whole shell) and the guard shimmer sits on it |
+  No rotor (the file's placeholder triangle is not drawn). Positive turn about glTF +Z raises wingL, negative raises wingR
+  (checked in stills).
+- Fan: the file's nine booms fan out to the beast's right; in the game the fan is turned 55 deg about its own root (the
+  long axis) so it stands up behind the shell, roughly centred (`FAN_ROLL`, dev URL `fanroll=<deg>`). The Blender script
+  was NOT re-run; the two booms that were said to be still curved read straight enough in game stills.
+- Gait: the legs are straight 7.7 m pillars. Teen values: feet travel +-2.4 m by pitch (+-18 deg), stride 3.7 m, swing
+  lift 0.55 m, at most 0.6 m of slide in the shoulder (was 1.3: the telescoping). Planted feet: 0 drift during stance
+  (one 0.3 m settle on the landing tick), the tilted boot lifts its sole centre up to 0.55 m at the end of a stance.
+- Points (`TEEN_PTS`, measured on the mesh with the atlas colours: `.work/round4/integrate/js/probe*.js`): the bite
+  point (`headPos`) is the fox's mouth (-0.43, 9.2, 7.9); eyes (-0.43 +-0.5, 10.75, 7.25); FIRE leaves from the two wing
+  engine pods (the `asp.gun` mounts ride the wings: (+-6.2, 11.1, 2.3)); the mortar mounts sit on the fan; the guard
+  shimmer uses six spots on the shell. `ChimeraLike.fxPoint(name, out, i)` answers 'podL' / 'podR' / 'mouth' / 'eyeL' /
+  'eyeR' / 'shell' / 'fan' / 'tail' in the world; `ChimeraLike.bodyR` = 16 m: the Ridgeback keeps that far from the
+  root (was 19 m for the 34 m old beast); the camera's keep-out is bodyR + 6. POWER's reach (biteRange + 8 m) is now
+  measured from the fox's mouth, 4.6 m further back than the old jaw.
+- Colour (`chimera/teenpaint.ts`, the teenstyle idea): paint gain x1.45 (linear) on coloured texels, darks lifted to
+  0.035, saturation unchanged; cyan texels glow (`line`): shell (also its lighter-than-around cool texels, so the thin
+  hex lines still light from far), head (eyes), body.
+- Combine (`TEEN_DOCKS`): Behemoth = four legs, Kitsune = body + fox head + tail fan, Ladon = crane arm + dragon tail,
+  Aspidochelone = shell, Phoenix = both wings; the head wakes last (eye glints from the model's eyes). Same 6.27 s. The
+  name card (kid HUD) now sits at 80 % of the screen height, under the hero's head. Split and titan cutscenes work with
+  the new parts (stills).
+- Chase camera (TEEN CHIMERA): back 46, up 12, side 15, mid 9, alpha 0.04: the beast on the left third, the right wing
+  clear of the sight and the monster.
+- Leftovers fixed:
+  - Far teen vehicles: `machines/lod.ts simplify(.., uvq)`: vertices merge only inside the same 1/24 square of the atlas
+    and take the mean UV (`whole.ts TEEN_LOD_UVQ`): no more rust and blotches (far 4.9k-11.6k triangles, near 22k).
+  - Bodies: `game/index.ts teenBodies` (each tick, TEEN): the capsule from the DRAWN model (`machines.footprint(id,
+    'vehicle' | 'robot')`: the teen vehicle at rest, x0.96; the teen robot the first time it stands), swapped by form.
+    The tug's body is now 7.3 x 11.7 m (was 7.7 x 18 from the modules).
+  - The change (`machines/index.ts teenChange`): the vehicle rears 62 % of REAR_DEG (trucks ~55 deg: less underside),
+    the wipe runs 0.22-0.50 (was 0.36-0.58) and the scale to the folded robot's height happens only inside the wipe (no
+    shrinking / growing truck before it); the start glint is half size and has no screen flash (TEEN); the helicopter
+    comes down with the change and is on the ground at 75 % of it.
+  - Optional files: `src/play/optional.ts teenHas(url)` (the teen folder's JSON sidecars, listed by import.meta.glob at
+    build time): the chimera, Grand Titan, teen robot and teen vehicle loaders do not request a file the build lacks (no
+    404 console line). Cost: the seven sidecar JSONs over 4 KB are also copied into dist/assets (133 KB, never fetched).
+  - Module points in TEEN: the gun pods / mortars / lance / salvo mounts are on the drawn model; Kitsune's standing tail
+    shots leave from the robot's own boom tips (`machines.teenPoint`); the guard shimmer is on the shell
+    (`fxcam wingFx`); Behemoth's standing shotgun already rode the robot's fists (`rideRobot`).
+- Measured (headless, 960x540, manual=1): cold teen bot, 600.2 s game time, no console errors: wave 8, 16 kills, 7
+  CHIMERA cutscenes, 6 splits, 7 titan calls, 12 kills as the titan, 0 losses; first CHIMERA 41.8 s, first kill 57.0 s,
+  first titan 63.5 s; 783 samples in the CHIMERA / cutscene phases with 0 module or kit meshes visible; peak 192 calls /
+  506k triangles (was 179 / 441k: the cleaner far vehicles are heavier). Scripted first-time player (`kidsim`, seeds 1-3):
+  TEAM POWER full 42.0-43.4 s, Grand Titan formed 70.9 / 71.4 / 71.1 s (was 67.3-70.0). Production build: no console
+  error or 404 line, teen and `cast=mil`. `cast=mil` bot (300 s, the old chimera-model.glb really loaded: 9 parts, 77.5k
+  triangles; `.work/round4/integrate/js/mil_eval.js` now awaits the model, the old script's loop only tested a Promise
+  and ran on the kit): call 75.2, build 77.7, CHIMERA 89.6, first kill 114.2, 5 kills; the SAME script on the code from
+  before this pass gives the identical log, times and health to the tick.
+- Still wrong / not done: the change's reared vehicle floats up to about 1 m in the first quarter (the lowest corner of
+  its bounding box, not of the hull, is put on the ground; it was so before); the tug still shows some dark underside;
+  the play camera's kid HUD (ladder + buttons) covers CHIMERA's legs; the head is modelled 0.43 m to the beast's right;
+  the bite point is fixed in the beast frame (it does not follow the head's turn, 0.4 m off); no human has played it.
+- Tests / stills: `.work/round4/integrate/` (`idle.sh`, `acts.sh`, `poses.sh`, `cuts.sh`, `strips.sh`, `far.sh`,
+  `js/gait.js` (foot drift), `js/prodcheck.mjs` (production build console check), `final-*.png`).

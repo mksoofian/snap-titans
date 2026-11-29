@@ -10,6 +10,11 @@ Read this part first; everything below it is the older note from the move of 28 
   models (Tripo, single view each; `tools/blender/teen_vehicles.py`); five teen robots as standing forms (`machines/teenrobot.ts`);
   CHIMERA built in a 6 s frozen cutscene; Grand Titan (26 m, `tools/blender/grand_titan.py`, `src/play/grandtitan/`, `game/titan.ts`)
   called from CHIMERA; kid HUD (`ui/kid.ts`) and simple rules (`KID` in `game/rules.ts`); light quick smoke. Assets in `public/assets/play/teen/`.
+- Round 4 (29 Nov night, after the owner's first teen playtest; R18 in `play-round2.md`): start page is a version menu (Titan Team / Strike Force;
+  keep BOTH versions, never let one replace the other); no military box modules anywhere in the teen game; vehicle-to-robot change is a rear-up +
+  colour wipe + unfold (`machines/teenstyle.ts`); combine is the five teen vehicles each becoming its part (`combine/teencut.ts`, `TEEN_DOCKS`);
+  teen CHIMERA model from the owner-picked picture A (`art/concept/exo/chimera/`, `tools/blender/chimera_teen.py`, `teen/chimera-teen.glb`);
+  ROBOTS -> CHIMERA -> GRAND TITAN ladder on the HUD, Grand Titan about 70 s into a first game. Tripo that night: 100 more credits, balance 1,195.
 - Tripo: 400 credits spent on 29 Nov evening (5 vehicles, Grand Titan, its split); balance 1,295. Owner OK'd credits "as needed" for this build.
 - Not done: no person has played it; gamepad labels unseen; sound pass; no teen picture or model of the beast form (CHIMERA is the
   29 Nov model); crane truck far side lumpy; Grand Titan ankle/elbow seams and shoulder guard grazing the wing in the finisher;

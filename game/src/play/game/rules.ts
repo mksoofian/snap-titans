@@ -190,7 +190,10 @@ export const KID = {
   droneRange: 150,
   /** round 3: the GRAND TITAN meter (second meter, shown as CHIMERA): full after this much damage dealt as CHIMERA, or
    *  this many seconds of CHIMERA (whichever comes first, they add up); it keeps its progress between CHIMERA calls */
-  titanDamage: 1500, titanTime: 45,
+  // round 4: 1500 / 45 s -> 900 / 24 s (a first-time player's CHIMERA fight in wave 1 lasted 16-20 s and split first)
+  titanDamage: 900, titanTime: 24,
+  /** round 4: waves CHIMERA carries over (it is not split by the first wave it wins, so the Grand Titan is reachable) */
+  chimCarry: 1,
 } as const;
 
 /** round 3 (integrator): the GRAND TITAN, the teen cast's top form. Simple and forgiving (R17): no hidden timer, it lasts

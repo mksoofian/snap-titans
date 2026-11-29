@@ -35,6 +35,8 @@ export const ICON: Record<string, string> = {
   monster: I('M12 2c5 0 9 3.6 9 8.5 0 3-1.4 5.2-3 6.6V22l-3-2-3 2-3-2-3 2v-4.9C4.4 15.7 3 13.5 3 10.5 3 5.6 7 2 12 2zM8.5 8.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm7 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4z'),
   move: I('M12 1l4 4h-3v6h6V8l4 4-4 4v-3h-6v6h3l-4 4-4-4h3v-6H5v3l-4-4 4-4v3h6V5H8z'),
   titan: I('M12 1l3 4h4v4l3 3-3 3v4h-4l-3 4-3-4H5v-4l-3-3 3-3V5h4z'),
+  // round 4: the beast (a fox-headed four-legged machine) for the ladder's middle step
+  beast: I('M20.5 3l1.5 4-2 2.5 1 2.5-2.5.5-1.5-1.5-2 1.5v2.5l1.5 6.5h-2.5l-1.5-5h-5l-1.5 5H5l1-6.5-2.5-2L2 10l2.5-.5L7 8h7.5l2-2.5L18 3l1 2z'),
 };
 
 export const KID_CSS = `
@@ -88,6 +90,7 @@ export const KID_CSS = `
 #hud .k-k.pad { border-radius:1em; min-width:1.6em; text-align:center; }
 #hud .k-k.py { background:#e8b400; color:var(--ink); } #hud .k-k.pb { background:#e8394f; } #hud .k-k.pa { background:#2fb35a; } #hud .k-k.px { background:#2a7bff; }
 #hud.kid .name h1 { white-space:nowrap; letter-spacing:.16em; }
+#hud.kid .name { top:80%; } /* round 4 integrator: below the hero's head (the cutscenes frame the head at the middle) */
 #hud .k-goal .k-k, #hud .k-up .k-k, #hud .k-tip .k-k { font-size:.62em; }
 #hud .k-b .k-k { position:absolute; top:.35em; right:.35em; font-size:.62em; }
 #hud .k-tip { position:absolute; left:50%; top:4.6em; transform:translateX(-50%); display:flex; align-items:center; gap:.6em; padding:.45em 1.1em; font-size:1.3em; white-space:nowrap; opacity:0; background:#eaf6ff; }
@@ -101,6 +104,32 @@ export const KID_CSS = `
 #hud .k-edge svg { width:100%; height:100%; stroke:var(--ink); stroke-width:1.6px; }
 #hud .k-pop { position:absolute; left:0; top:0; display:none; transform:translate(-50%,-100%); text-align:center; color:#fff; font-size:1.7em; line-height:1; -webkit-text-stroke:.09em var(--ink); paint-order:stroke fill; text-shadow:0 .1em 0 var(--ink); will-change:transform; white-space:nowrap; }
 #hud .k-pop b { display:block; font-size:.62em; color:var(--sun); }
+/* round 4: the ladder ROBOTS -> CHIMERA -> GRAND TITAN, always on screen in play; the step you are on is big and lit,
+   the bar toward the next one fills (TEAM POWER, then TITAN POWER) */
+#hud .k-lad { display:flex; align-items:center; gap:.35em; padding:.3em .6em; }
+#hud .k-st { display:flex; flex-direction:column; align-items:center; min-width:4.4em; padding:.15em .35em; border:.14em solid transparent; border-radius:.8em; color:#8a8fa8; font-size:.8em; line-height:1.05; }
+#hud .k-st .k-si { font-size:1.6em; }
+#hud .k-st b { font-size:.82em; white-space:nowrap; }
+#hud .k-st.done { color:var(--ink); opacity:.55; }
+#hud .k-st.cur { color:#fff; background:var(--c, #2a7bff); border-color:var(--ink); font-size:.95em; }
+#hud .k-st.next { color:var(--ink); border-style:dashed; border-color:var(--ink); }
+#hud .k-st.next.ready { background:var(--sun); border-style:solid; animation:kpulse .45s ease-in-out infinite alternate; }
+#hud .k-st.hop { animation:khop .6s ease-out; }
+#hud .k-seg { display:flex; flex-direction:column; align-items:center; gap:.1em; }
+#hud .k-sl { font-size:.62em; white-space:nowrap; color:#8a8fa8; }
+#hud .k-seg.live .k-sl { color:var(--ink); font-size:.78em; }
+#hud .k-sb { position:relative; width:6em; height:.75em; background:#e4e8f2; border:.15em solid var(--ink); border-radius:1em; overflow:hidden; opacity:.6; }
+#hud .k-seg.live .k-sb { width:9.5em; height:1.05em; opacity:1; }
+#hud .k-sb i { position:absolute; left:0; top:0; bottom:0; border-radius:1em; background:linear-gradient(90deg,#ffb800,#ffe066); }
+#hud .k-seg.g1 .k-sb i { background:linear-gradient(90deg,#ff7a1c,#ffc93d); }
+#hud .k-seg.full .k-sb { animation:kflash .4s steps(2) infinite; }
+#hud .k-big { position:absolute; left:50%; top:58%; transform:translate(-50%,-50%); display:none; flex-direction:column; align-items:center; gap:.15em; padding:.35em 1.4em .5em; background:var(--sun); animation:kbig .42s ease-in-out infinite alternate; }
+#hud .k-big .k-bt { display:flex; align-items:center; gap:.3em; font-size:2.6em; letter-spacing:.06em; white-space:nowrap; }
+#hud .k-big .k-bt svg { width:1.1em; height:1.1em; }
+#hud .k-big .k-bp { display:flex; align-items:center; gap:.4em; font-size:1.25em; }
+#hud .k-big .k-k { font-size:.9em; }
+@keyframes kbig { from { transform:translate(-50%,-50%) scale(1); } to { transform:translate(-50%,-50%) scale(1.08); } }
+@keyframes khop { 0% { transform:scale(1.6); } 60% { transform:scale(.95); } 100% { transform:scale(1); } }
 @keyframes kflash { 50% { opacity:.9; } }
 @keyframes kpulse { from { transform:scale(1); } to { transform:scale(1.07); } }
 #hud .k-goal.alert, #hud .k-up { transform-origin:center; }
@@ -161,7 +190,9 @@ export function createKidHud(ctx: PlayCtx, root: HTMLElement): KidHud {
   <div class="k-mon kp"><div class="k-mh">${ICON.monster}<span class="k-mn">RIDGEBACK</span><span class="k-cnt"></span></div><div class="k-mbar"><i></i></div><div class="k-now">HIT IT NOW!</div></div>
   <div class="k-down kp"><div class="k-ring"></div><div>Getting back up!</div></div>
   <div class="k-tip kp"><span class="k-ic"></span><span class="k-tt"></span><span class="k-tk"></span></div>
-  <div class="k-bottom"><div class="k-pow kp"><span class="k-pi">${ICON.star}</span><span class="k-pl">TEAM POWER</span><div class="k-pbar"><i></i></div></div>
+  <div class="k-big kp"><div class="k-bt">${ICON.titan}<span>GRAND TITAN!</span></div><div class="k-bp">press <span class="k-bk"></span></div></div>
+  <div class="k-bottom"><div class="k-lad kp"><div class="k-st s0"><span class="k-si">${ICON.robot}</span><b>ROBOTS</b></div><div class="k-seg g0"><div class="k-sl">TEAM POWER</div><div class="k-sb"><i></i></div></div><div class="k-st s1"><span class="k-si">${ICON.beast}</span><b>CHIMERA</b></div><div class="k-seg g1"><div class="k-sl">TITAN POWER</div><div class="k-sb"><i></i></div></div><div class="k-st s2"><span class="k-si">${ICON.titan}</span><b>GRAND TITAN</b></div></div>
+    <div class="k-pow kp"><span class="k-pi">${ICON.star}</span><span class="k-pl">TEAM POWER</span><div class="k-pbar"><i></i></div></div>
     <div class="k-up kp"><span class="k-ui">${ICON.star}</span><span class="k-ut">TEAM UP!</span><span class="k-uk"></span></div><div class="k-btns"></div></div>`;
   root.appendChild(ui);
   const q = <T extends HTMLElement = HTMLElement>(s: string): T => ui.querySelector(s) as T;
@@ -171,7 +202,12 @@ export function createKidHud(ctx: PlayCtx, root: HTMLElement): KidHud {
     down: q('.k-down'), ring: q('.k-ring'), tip: q('.k-tip'), tic: q('.k-tip .k-ic'), tt: q('.k-tt'), tk: q('.k-tk'),
     mk: q('.k-mk'), edge: q('.k-edge'), pow: q('.k-pow'), pbi: q('.k-pbar i'), up: q('.k-up'), uk: q('.k-uk'), btns: q('.k-btns'), bottom: q('.k-bottom'),
     pl: q('.k-pl'), pi: q('.k-pi'), ut: q('.k-ut'), ui: q('.k-ui'),
+    lad: q('.k-lad'), big: q('.k-big'), bk: q('.k-bk'),
   };
+  const steps = [q('.k-st.s0'), q('.k-st.s1'), q('.k-st.s2')], segs = [q('.k-seg.g0'), q('.k-seg.g1')], segI = [q('.k-seg.g0 i'), q('.k-seg.g1 i')];
+  const STEP_COL = [KID_COL.KITSUNE, KID_COL.CHIMERA, '#ff9f1c'];
+  steps.forEach((e, i) => e.style.setProperty('--c', STEP_COL[i]));
+  let ladStep = -1;
   const dots = UNIT_ORDER.map(() => { const d = document.createElement('span'); d.className = 'k-dot'; el.team.appendChild(d); return d; });
   const btns = Array.from({ length: 4 }, () => {
     const b = document.createElement('div'); b.className = 'k-b kp';
@@ -276,6 +312,7 @@ export function createKidHud(ctx: PlayCtx, root: HTMLElement): KidHud {
       pad = ctx.controls?.device === 'pad';
       const W = root.clientWidth, H = root.clientHeight;
       const playing = ph !== 'start' && !INFO.cut.on;
+      if (INFO.cut.on) tipT = 0; // round 4: a tip never waits through a cutscene and pops up after it
       show(ui, playing && !s.paused);
       if (!playing || s.paused) return;
       const vehicles = ph === 'approach' || ph === 'fight' || ph === 'call';
@@ -334,12 +371,29 @@ export function createKidHud(ctx: PlayCtx, root: HTMLElement): KidHud {
       const T = INFO.titan, titanMeter = chim && T.present && !T.on, finMeter = chim && T.on;
       const meter = vehicles ? s.link : titanMeter ? T.meter : finMeter ? T.fin : 0;
       const full = vehicles ? s.link >= 1 && !INFO.noChimera : titanMeter ? T.meter >= 1 : finMeter ? T.finReady : false;
-      const hasMeter = vehicles || titanMeter || finMeter;
+      // round 4: the ladder holds TEAM POWER and TITAN POWER; the small bar is only the giant's FINISHER now
+      const hasMeter = finMeter;
+      const step = T.on && chim ? 2 : chim ? 1 : 0;
+      show(el.lad, (vehicles || chim) && !lost, 'flex');
+      show(steps[2], T.present, 'flex'); show(segs[1], T.present, 'flex');
+      for (let i = 0; i < 3; i++) {
+        cls(steps[i], 'cur', i === step); cls(steps[i], 'done', i < step); cls(steps[i], 'next', i === step + 1);
+        cls(steps[i], 'ready', i === step + 1 && full);
+      }
+      if (step !== ladStep) { const e2 = steps[step]; e2.classList.remove('hop'); void e2.offsetWidth; e2.classList.add('hop'); ladStep = step; }
+      const f0 = step >= 1 ? 1 : INFO.noChimera ? 0 : s.link, f1 = step >= 2 ? 1 : T.meter;
+      sty(segI[0], 'width', pct(f0)); sty(segI[1], 'width', pct(f1));
+      cls(segs[0], 'live', step === 0); cls(segs[1], 'live', step === 1);
+      cls(segs[0], 'full', step === 0 && f0 >= 1 && !INFO.noChimera); cls(segs[1], 'full', step === 1 && f1 >= 1);
+      // full TITAN POWER: one huge pulsing call in the middle of the screen (the same button as TEAM UP)
+      const bigOn = titanMeter && T.meter >= 1;
+      show(el.big, bigOn, 'flex');
+      if (bigOn) html(el.bk, glyph('call', pad));
       show(el.pow, hasMeter && !full, 'flex');
       sty(el.pbi, 'width', pct(meter));
       txt(el.pl, vehicles ? 'TEAM POWER' : titanMeter ? 'TITAN POWER' : 'FINISHER');
       html(el.pi, vehicles ? ICON.star : ICON.titan);
-      show(el.up, hasMeter && full, 'flex');
+      show(el.up, (vehicles || finMeter) && full, 'flex');
       if (full) { html(el.uk, glyph('call', pad)); txt(el.ut, vehicles ? 'TEAM UP!' : titanMeter ? 'GRAND TITAN!' : 'FINISHER!'); html(el.ui, vehicles ? ICON.star : ICON.titan); }
       let n = 0;
       if (vehicles) {

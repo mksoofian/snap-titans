@@ -58,6 +58,9 @@ export const TEEN_SPOTS: Record<MachineId, WholeSpots & { pair?: number }> = {
 /** per machine paint saturation push in the cel model shader (1 = the atlas as is) */
 const SAT: Partial<Record<MachineId, number>> = { PHOENIX: 1.25, KITSUNE: 1.2 };
 
+/** round 4 integrator: the teen far versions merge vertices only within the same 1/TEEN_LOD_UVQ square of the atlas */
+export const TEEN_LOD_UVQ = 24;
+
 export interface WholeModel { group: THREE.Group; mat: ModelMaterial; tris: number; rotorDisc: THREE.Mesh | null;
   /** round 3: parts that spin on their own pivot (the teen helicopter's rotor and tail rotor): obj turns about axis */
   spinners: { name: string; obj: THREE.Group; axis: 'x' | 'y' | 'z' }[] }
@@ -112,7 +115,9 @@ export async function loadWhole(file: string, id: MachineId, cel: CelUniforms): 
       spinners.push({ name: src.name, obj: hold, axis: Math.abs(ax[0]) > 0.5 ? 'x' : Math.abs(ax[2]) > 0.5 ? 'z' : 'y' });
       m.castShadow = src.name !== 'tail_rotor';
     } else group.add(m);
-    addLod(m, 0.32, 50, 'machine', group); // budget pass 29 Nov: a far version (machines/lod.ts)
+    // budget pass 29 Nov: a far version (machines/lod.ts); round 4 integrator (TEEN files): UV-aware clusters, so the far
+    // trucks keep their paint (they were rusty and blotchy)
+    addLod(m, 0.32, 50, 'machine', group, file.startsWith('teen/') ? TEEN_LOD_UVQ : 0);
     tris += (g.index ? g.index.count : g.attributes.position.count) / 3;
   });
   if (!mat || !group.children.length) return null;

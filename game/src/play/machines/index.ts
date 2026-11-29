@@ -10,6 +10,7 @@
  * (one console.info per file). A missing file or entry keeps the code-built module, never a console error.
  */
 import * as THREE from 'three';
+import { teenHas } from '../optional';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { PIECE_BY_ID, VEHICLES } from '../../sandbox/data';
 import { bounds, keyOf, placeForm } from '../../sandbox/measure';
@@ -28,6 +29,7 @@ import { FORMS, POSES, ZERO, samplePose, seatsOf, type Pose, type Role, type Sea
 import { buildStandKit } from './standkit';
 import { TEEN, teenVehicleUrl } from '../cast';
 import { loadTeenRobot, TEEN_FAR, TEEN_MID, type TeenIn, type TeenRobot } from './teenrobot';
+import { EYE_COLOR, MACHINE_COLOR, styleModel, type Styled } from './teenstyle';
 
 const DEG = Math.PI / 180;
 const BUILD: Record<string, (s: ModuleSpec) => void> = {
@@ -78,7 +80,35 @@ interface UnitLife {
   teen: TeenRobot | null;
   teenOn: boolean;
   teenIn: TeenIn;
+  /** round 4 (TEEN): the code-built modules and the standing kit are never drawn (only a missing teen vehicle or
+   *  robot brings them back as the fallback; the call's takeModule still shows them, see docs/play.md) */
+  hideKit: boolean;
+  /** round 4 (TEEN): the vehicle <-> robot change between the two real models (null: the old module change) */
+  tf: TeenForm | null;
 }
+/** round 4: the teen change. Vehicle box (model frame, unscaled): centre c, half extents hy / hz; vs its base scale;
+ *  pitch (rad) it rears to; kRear its extra scale when reared (so its upright height = the folded robot's); the
+ *  folded robot's height and footprint centre (chassis frame); wipe top (m above the ground) */
+interface TeenForm {
+  vSty: Styled; rSty: Styled; c: THREE.Vector3; hy: number; hz: number; vs: number; pitch: number; kRear: number;
+  fh: number; fcx: number; fcz: number; top: number; prev: number;
+  vMeshes: { mesh: THREE.Mesh; cast: boolean }[];
+  /** round 4 integrator: the drawn footprints in the unit root's frame (gameplay bodies): the vehicle at rest, the robot
+   *  standing (measured the first time it stands) */
+  vFoot: THREE.Box3; rFoot: THREE.Box3 | null;
+}
+/** round 4: how far each vehicle rears up (deg): the trucks to vertical on their tails, the helicopter flares
+ *  nose-up, the tug tips up on its stern */
+const REAR_DEG: Record<MachineId, number> = { KITSUNE: 90, BEHEMOTH: 86, LADON: 88, PHOENIX: 72, ASPIDOCHELONE: 80 };
+/** round 4: base scale of the teen vehicle models (the tug was taller than its robot: 14.4 m vs 12 m; the mode sheet
+ *  has the robot about 1.6x the tug. 0.75 keeps it near its gameplay body, which comes from the module footprint) */
+export const TEEN_VEH_SCALE: Partial<Record<MachineId, number>> = { ASPIDOCHELONE: 0.75 };
+// the change timeline (s of the change, 0 vehicle .. 1 standing; the reverse plays it backward)
+const T_REAR = 0.42, T_LEGS = 0.56, T_ARMS = 0.68, T_HEAD = 0.8;
+/** round 4 integrator (one object, not a shrinking truck): the vehicle rears only this share of REAR_DEG (less of its
+ *  dark underside to the chase camera), the wipe starts earlier (TW0 .. TW1) and the scale to the folded robot's height
+ *  happens only while the wipe runs (hidden in the seam's glow), never during the rear */
+const REAR_K = 0.62, TW0 = 0.22, TW1 = 0.5;
 const FORM_DUR = 1.0;
 const ZV = new THREE.Vector3();
 
@@ -109,6 +139,7 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
       whole: null, wholeOn: false, foot, wMuzzle: new THREE.Vector3(...sp.muzzle).add(foot), wAnchors,
       form: { s: 0, want: 0, seats: seatsOf(id), refs: [], last: [], wp: 0, wa: 0, kind: -1, u: 0, twist: 0, stepSin: 0, dirty: false, det: [], t: 0, lookY: 0, lookP: 0 },
       teen: null, teenOn: false, teenIn: { t: 0, wp: 0, wa: 0, speed: 0, kind: -1, u: 0, lookY: 0, lookP: 0, fold: 0, twist: 0 },
+      hideKit: TEEN && ctx.flags.get('blockout') !== '1' && ctx.flags.get('whole') !== '0' && ctx.flags.get('teen') !== '0', tf: null,
     };
     life[id] = L;
     for (const pl of VEHICLES[id]) {
@@ -126,6 +157,7 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
       const homeQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(pl.rot[0] * DEG, pl.rot[1] * DEG, pl.rot[2] * DEG, 'YXZ'));
       rig.obj.position.copy(homePos);
       rig.obj.quaternion.copy(homeQuat);
+      if (L.hideKit) rig.obj.visible = false; // round 4: never drawn in the teen cast (not even before the models load)
       chassis.add(rig.obj);
       modules[key] = { key, piece, unit: id, obj: rig.obj, knee: 0, homePos, homeQuat };
       rigs[key] = rig;
@@ -246,13 +278,16 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
   };
 
   /** R4: whole model <-> code-built modules for one machine, in one frame (both ride the same chassis) */
-  const showWhole = (id: MachineId, on: boolean): void => {
+  const showWhole = (id: MachineId, on: boolean, force = false): void => {
     const L = life[id];
     if (!L || !L.whole) return;
     L.wholeOn = on;
     L.whole.group.visible = on;
-    for (const r of L.rigs) r.obj.visible = !on;
+    // round 4 (TEEN): the modules stay hidden unless the call takes them (force)
+    for (const r of L.rigs) r.obj.visible = !on && (force || kitOk(L));
   };
+  /** round 4: may the code-built standing form be drawn? (TEEN: only when the teen robot is missing) */
+  function kitOk(L: UnitLife): boolean { return !L.hideKit || !L.teen; }
 
   // ---------------------------------------------------------------- R13 standing forms
   const formAt = new THREE.Vector3(), fp = new THREE.Vector3(), fq = new THREE.Quaternion(), rq = new THREE.Quaternion(), bq = new THREE.Quaternion();
@@ -266,9 +301,11 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
   }
   function homeForm(id: MachineId): void {
     const F = life[id].form;
-    for (const m of F.refs) { m.obj.position.copy(m.homePos); m.obj.quaternion.copy(m.homeQuat); m.obj.scale.setScalar(1); m.obj.visible = true; if (m.knee !== 0) setKnee(m.key, 0); const r = rigs[m.key]; if (r.extra) r.extra.visible = true; }
+    const L = life[id];
+    for (const m of F.refs) { m.obj.position.copy(m.homePos); m.obj.quaternion.copy(m.homeQuat); m.obj.scale.setScalar(1); m.obj.visible = !L.hideKit; if (m.knee !== 0) setKnee(m.key, 0); const r = rigs[m.key]; if (r.extra) r.extra.visible = true; }
     for (const d of F.det) d.mesh.visible = false;
     teenShow(id, false);
+    if (L.tf) teenRest(id);
   }
   /** the teen robot on / off (the modules and the standing detail are hidden under it) */
   function teenShow(id: MachineId, on: boolean): void {
@@ -276,7 +313,7 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
     if (!L.teen) { L.teenOn = false; return; }
     L.teenOn = on;
     L.teen.root.visible = on;
-    for (const m of L.form.refs) m.obj.visible = !on;
+    for (const m of L.form.refs) m.obj.visible = !on && kitOk(L);
     if (on) for (const d of L.form.det) d.mesh.visible = false;
   }
   const tv = new THREE.Vector3(), tq = new THREE.Quaternion(), tq2 = new THREE.Quaternion();
@@ -299,8 +336,13 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
     I.fold = F.s >= 1 ? 0 : 1 - (F.s - 0.5) / 0.5;
     R.root.scale.setScalar(0.82 + 0.18 * (1 - I.fold));
     R.pose(I);
-    // the game still fires some alternate attacks from module frames (Kitsune: the tail rack's tips; Behemoth: the
-    // stack mortars): the hidden modules ride the robot so those shots leave from its booms / fists
+    rideRobot(id);
+  }
+  /** the game still fires some alternate attacks from module frames (Kitsune: the tail rack's tips; Behemoth: the
+   *  stack mortars): the hidden modules ride the robot so those shots leave from its booms / fists */
+  function rideRobot(id: MachineId): void {
+    const L = life[id], R = L.teen;
+    if (!R) return;
     if (id === 'KITSUNE') {
       const m = modules['kit.tail#0'];
       R.point('ring', tv); L.chassis.worldToLocal(tv);
@@ -314,6 +356,89 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
         m.obj.quaternion.identity(); m.obj.scale.setScalar(1);
         m.obj.position.copy(tv).sub(r.muzzle ?? ZV);
       }
+    }
+  }
+  // ---------------------------------------------------------------- round 4: the teen change (two real models)
+  const sm01 = (x: number): number => { const t = Math.max(0, Math.min(1, x)); return t * t * (3 - 2 * t); };
+  const back01 = (x: number): number => { const t = Math.max(0, Math.min(1, x)); return t <= 0 ? 0 : backOut(t); };
+  const tq3 = new THREE.Quaternion(), te = new THREE.Euler(), tc = new THREE.Vector3(), tw = new THREE.Vector3();
+  /** the vehicle back at rest (no rear, no wipe), the robot hidden */
+  function teenRest(id: MachineId): void {
+    const L = life[id], T = L.tf, W = L.whole;
+    if (!T || !W) return;
+    W.group.position.copy(L.foot); W.group.quaternion.identity(); W.group.scale.setScalar(T.vs);
+    T.vSty.wipeDir.value = 0; T.rSty.wipeDir.value = 0; T.vSty.seam.value = 0; T.rSty.seam.value = 0;
+    for (const m of T.vMeshes) m.mesh.castShadow = m.cast;
+    if (L.teen) { L.teen.mesh.castShadow = true; L.teen.root.scale.setScalar(1); }
+    T.prev = L.form.s;
+  }
+  /** one frame of the change at F.s: the vehicle brakes and rears up (nose to the sky) while growing / shrinking to
+   *  the folded robot's height; a bright seam in the machine's colour wipes up through it, below the seam the robot
+   *  (folded tight, standing where the reared vehicle stands), above it what is left of the vehicle; then the robot
+   *  unfolds: legs plant, arms swing out, head pops up last with an eye glint (a clank on each). Back to the vehicle
+   *  it all runs backward and the vehicle drops onto its wheels with a bounce. */
+  function teenChange(id: MachineId): void {
+    const L = life[id], F = L.form, T = L.tf!, R = L.teen!, W = L.whole!;
+    const s = F.s, up = F.want === 1;
+    // ---- the vehicle
+    const r = sm01(s / T_REAR);
+    let a = r * T.pitch * REAR_K, lift = 0;
+    if (s < 0.12) { const b = Math.sin(Math.PI * s / 0.12); if (up) a -= 5 * DEG * b; else { lift = 0.5 * b; a -= 3 * DEG * b; } }
+    const k = T.vs * (1 + (T.kRear - 1) * sm01((s - TW0) / (TW1 - TW0)));
+    te.set(-a, 0, 0); tq3.setFromEuler(te);
+    const yc = (T.hy * Math.abs(Math.cos(a)) + T.hz * Math.abs(Math.sin(a))) * k + lift;
+    const cx = (L.foot.x + T.c.x * T.vs) * (1 - r) + T.fcx * r, cz = (L.foot.z + T.c.z * T.vs) * (1 - r) + T.fcz * r;
+    tc.copy(T.c).multiplyScalar(k).applyQuaternion(tq3);
+    W.group.position.set(cx - tc.x, yc - tc.y, cz - tc.z);
+    W.group.quaternion.copy(tq3); W.group.scale.setScalar(k);
+    W.group.visible = s < TW1;
+    // ---- the wipe (world height; the chassis sits on the ground)
+    const w = Math.max(0, Math.min(1, (s - TW0) / (TW1 - TW0)));
+    const wiping = w > 0 && w < 1;
+    L.chassis.updateWorldMatrix(true, false); L.chassis.getWorldPosition(tw);
+    const wy = tw.y - 0.3 + w * (T.top + 0.6);
+    T.vSty.wipeY.value = wy; T.rSty.wipeY.value = wy;
+    T.vSty.wipeDir.value = wiping ? -1 : 0; T.rSty.wipeDir.value = wiping ? 1 : 0;
+    const seam = wiping ? Math.min(1, Math.min(w, 1 - w) * 8) : 0;
+    T.vSty.seam.value = seam; T.rSty.seam.value = seam;
+    for (const m of T.vMeshes) m.mesh.castShadow = m.cast && w < 0.5;
+    R.mesh.castShadow = w >= 0.5;
+    // ---- the robot
+    const on = s > TW0;
+    L.teenOn = s > 0.5;
+    R.root.visible = on;
+    if (on) {
+      const I = L.teenIn;
+      I.t = F.t; I.wp = F.wp; I.wa = F.wa; I.speed = Math.abs(units[id].speed); I.kind = F.kind; I.u = F.u;
+      I.lookY = F.lookY; I.lookP = F.lookP; I.twist = F.twist;
+      I.fold = 0;
+      I.foldL = 1 - sm01((s - T_LEGS) / 0.2);
+      I.foldA = 1 - back01((s - T_ARMS) / 0.18);
+      I.foldH = 1 - back01((s - T_HEAD) / 0.16);
+      R.root.scale.setScalar(1);
+      R.pose(I);
+      rideRobot(id);
+    }
+    // ---- beats (either way through): the seam starts, the legs plant, the arms lock, the head pops up
+    const p = T.prev; T.prev = s;
+    if (p === s) return;
+    const cross = (at: number): boolean => (p < at) !== (s < at);
+    const fx = (ctx as unknown as { fx?: { glint?: (at: THREE.Vector3, o: object) => void; sparks?: (at: THREE.Vector3, d: THREE.Vector3, o: object) => void } }).fx;
+    const col = MACHINE_COLOR[id];
+    const beat = (x: number, y: number, z: number, kk: number, world = false): void => {
+      if (world) formAt.set(x, y, z); else { formAt.set(x, y, z); L.chassis.localToWorld(formAt); }
+      ctx.events.emit('machine.form', { id, at: formAt, stand: up, beat: 'clank', k: kk });
+    };
+    if (cross(TW0 + 0.01)) {
+      beat(T.fcx, T.top * 0.35, T.fcz, 0.35);
+      fx?.sparks?.(formAt, new THREE.Vector3(0, 1, 0), { count: 26, speed: 12, spread: 1.7, size: 0.16, life: 0.45, color: 0xffffff, color2: col });
+      fx?.glint?.(formAt, { size: 7, color: col, intensity: 2.6, life: 0.2 });
+    }
+    if (cross(T_LEGS + 0.19)) { beat(T.fcx + 1.4, 0.4, T.fcz, 0.9); beat(T.fcx - 1.4, 0.4, T.fcz, 0.7); }
+    if (cross(T_ARMS + 0.16)) { R.point('chest', tv); beat(tv.x, tv.y, tv.z, 0.6, true); }
+    if (cross(T_HEAD + 0.15)) {
+      R.point('head', tv); beat(tv.x, tv.y, tv.z, 0.3, true);
+      if (up) fx?.glint?.(tv, { size: 3.2, color: EYE_COLOR[id], intensity: 3.4, life: 0.32 });
     }
   }
   function formTick(id: MachineId, dt: number): void {
@@ -340,7 +465,7 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
     F.dirty = false;
     // clanks: a seat that just arrived (sparks and a clank each), and the end beat
     if (prev !== F.s) {
-      for (let i = 0; i < F.seats.length; i++) {
+      if (!L.tf) for (let i = 0; i < F.seats.length; i++) {
         const b = seatBlend(F, i), was = F.last[i];
         const arrived = F.want === 1 ? (was < 0.97 && b >= 0.97) : (was > 0.03 && b <= 0.03);
         F.last[i] = b;
@@ -373,6 +498,7 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
   /** write every module of a unit: its standing seat (animated by the game's walk / melee inputs) blended from home */
   function poseForm(id: MachineId): void {
     const L = life[id], F = L.form, D = FORMS[id];
+    if (L.tf) { teenChange(id); return; } // round 4: the two real models only
     // the animation pose: melee / alternate attack keys plus the walk
     const P = poseA;
     if (F.kind === 0) samplePose(POSES[id].melee, F.u, P);
@@ -452,13 +578,13 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
   }
 
   const api: MachinesLike = {
-    units, modules, showWhole,
+    units, modules, showWhole: (id, on) => showWhole(id, on),
     wholeShown: (id) => !!life[id]?.wholeOn,
     takeModule(key, parent) {
       const m = modules[key];
       const r = rigs[key];
-      if (life[m.unit].form.s > 0 && units[m.unit].inVehicle) { api.snapForm!(m.unit, false); showWhole(m.unit, false); } // a standing machine is in its vehicle seats first
-      if (life[m.unit].wholeOn) showWhole(m.unit, false); // the call: the modules take over before the first one moves
+      if (life[m.unit].form.s > 0 && units[m.unit].inVehicle) { api.snapForm!(m.unit, false); showWhole(m.unit, false, true); } // a standing machine is in its vehicle seats first
+      if (life[m.unit].wholeOn) showWhole(m.unit, false, true); // the call: the modules take over before the first one moves
       parent.attach(m.obj);
       units[m.unit].inVehicle = false;
       if (r.extra) r.extra.visible = false;
@@ -492,11 +618,14 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
         const F = life[id].form; F.s = 0; F.want = 0; F.dirty = false; F.kind = -1; F.wa = 0; F.twist = 0; teenShow(id, false);
         for (let i = 0; i < F.last.length; i++) F.last[i] = 0;
         units[id].inVehicle = true; showWhole(id, true);
+        if (life[id].tf) teenRest(id);
       }
     },
     update(dt, t) {
       for (const id of UNIT_ORDER) {
-        const u = units[id], F = life[id].form;
+        const u = units[id], F = life[id].form, L = life[id];
+        // round 4 (TEEN): whatever else touched them, the code-built modules on the vehicle are never drawn
+        if (L.hideKit && L.tf && u.inVehicle) for (const r of L.rigs) if (r.obj.visible && r.obj.parent === L.chassis) r.obj.visible = false;
         if (u.inVehicle) { u.drive(dt, F.s > 0 ? 0 : u.speed, t); formTick(id, dt); }
         else spin(life[id], dt, 0, 0, id === 'PHOENIX'); // out of the vehicle: rotor stays folded, fans idle
       }
@@ -509,6 +638,7 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
       if (F.s > 0 && F.s < 1) return false; // mid-change: no spam
       F.want = want; F.dirty = true;
       if (stand) { showWhole(id, false); }
+      if (L.tf) teenChange(id); // round 4: the vehicle stays on screen and starts to rear up
       L.chassis.updateWorldMatrix(true, false);
       formAt.set(0, FORMS[id].mid * 0.6, 0); L.chassis.localToWorld(formAt);
       ctx.events.emit('machine.form', { id, at: formAt, stand, beat: 'start', k: 1 });
@@ -524,6 +654,24 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
       if (!stand) { homeForm(id); showWhole(id, true); }
     },
     formK: (id) => life[id].form.s,
+    teenPoint(id, name, out, i) {
+      const L = life[id];
+      if (!TEEN || !L?.teen || !L.teenOn) return false;
+      L.teen.point(name, out, i);
+      return true;
+    },
+    footprint(id, form, out) {
+      const L = life[id], tf = L?.tf;
+      if (!TEEN || !tf) return false;
+      if (form === 'vehicle') { out.copy(tf.vFoot); return true; }
+      if (!tf.rFoot) {
+        // measured once, the first time the robot stands fully (its idle pose, arms down)
+        if (!L.teen || !L.teenOn || L.form.s < 1 || L.form.want !== 1) return false;
+        tf.rFoot = footOf(units[id].root, L.teen.root);
+      }
+      out.copy(tf.rFoot);
+      return true;
+    },
     standing: (id) => life[id].form.want === 1,
     formBusy: (id) => { const F = life[id].form; return F.s !== F.want ? Math.abs(F.want - F.s) * FORM_DUR : 0; },
     formAnim(id, wp, wa, kind, u, twist) { const F = life[id].form; F.wp = wp; F.wa = wa; F.kind = kind; F.u = u; F.twist = twist; },
@@ -565,12 +713,81 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
     },
   };
 
-  const stats = { tris, meshes, glb: {} as Record<string, string>, whole: {} as Record<string, string>, wholeTris: 0, teen: {} as Record<string, string>, teenTris: 0 };
+  /** round 4: the teen change's data, once the teen vehicle and the teen robot are both in; both materials get the
+   *  pair's colour grade and the wipe (teenstyle.ts) */
+  function buildTeenForm(id: MachineId): void {
+    const L = life[id], W = L.whole, R = L.teen;
+    if (!TEEN || !W || !R || !L.hideKit || L.tf) return;
+    const vs = W.group.scale.x;
+    const box = new THREE.Box3(), mb = new THREE.Box3(), m4 = new THREE.Matrix4(), inv = new THREE.Matrix4();
+    W.group.updateWorldMatrix(true, true);
+    inv.copy(W.group.matrixWorld).invert();
+    const vMeshes: TeenForm['vMeshes'] = [];
+    W.group.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh || m === W.rotorDisc) return;
+      if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+      box.union(mb.copy(m.geometry.boundingBox!).applyMatrix4(m4.multiplyMatrices(inv, m.matrixWorld)));
+      vMeshes.push({ mesh: m, cast: m.castShadow });
+    });
+    // the folded robot (all stages folded): its height and footprint centre in the chassis frame
+    const I: TeenIn = { ...L.teenIn, fold: 0, foldL: 1, foldA: 1, foldH: 1, wa: 0, kind: -1, lookY: 0, lookP: 0 };
+    R.root.scale.setScalar(1);
+    R.pose(I);
+    R.root.updateWorldMatrix(true, true);
+    const rb = new THREE.Box3(), v = new THREE.Vector3(), pos = R.mesh.geometry.attributes.position;
+    R.mesh.bindMatrixInverse.copy(R.mesh.matrixWorld).invert(); // getVertexPosition answers in the mesh frame
+    m4.copy(R.root.matrixWorld).invert().multiply(R.mesh.matrixWorld);
+    for (let i = 0; i < pos.count; i += 3) { R.mesh.getVertexPosition(i, v); rb.expandByPoint(v.applyMatrix4(m4)); }
+    const hy = (box.max.y - box.min.y) / 2, hz = (box.max.z - box.min.z) / 2, pitch = REAR_DEG[id] * DEG;
+    const upright = 2 * (hy * Math.cos(pitch) + hz * Math.sin(pitch)) * vs;
+    const fh = rb.max.y, kRear = Math.max(0.6, Math.min(1.3, fh / upright));
+    L.tf = {
+      vSty: styleModel(W.mat, id, 'vehicle'), rSty: styleModel(R.mat, id, 'robot'),
+      c: box.getCenter(new THREE.Vector3()), hy, hz, vs, pitch, kRear, fh,
+      fcx: (rb.min.x + rb.max.x) / 2, fcz: (rb.min.z + rb.max.z) / 2, top: Math.max(fh, upright * kRear) + 0.5, prev: L.form.s, vMeshes,
+      vFoot: footOf(units[id].root, W.group), rFoot: null,
+    };
+    stats.teenForm[id] = { vehicle: [+(box.max.x - box.min.x).toFixed(2), +(box.max.y - box.min.y).toFixed(2), +(box.max.z - box.min.z).toFixed(2)].map((x) => +(x * vs).toFixed(2)), vs, robotFolded: +fh.toFixed(2), uprightAt: +upright.toFixed(2), kRear: +kRear.toFixed(3) };
+    if (L.form.s === 0) teenRest(id);
+  }
+
+  /** round 4 integrator: the box of a drawn model in a unit root's frame (meshes' own boxes; skinned meshes by their
+   *  posed vertices, every 5th) */
+  function footOf(root: THREE.Object3D, obj: THREE.Object3D): THREE.Box3 {
+    const out = new THREE.Box3(), mb = new THREE.Box3(), m4 = new THREE.Matrix4(), inv = new THREE.Matrix4(), v = new THREE.Vector3();
+    root.updateWorldMatrix(true, true); obj.updateWorldMatrix(true, true);
+    inv.copy(root.matrixWorld).invert();
+    obj.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh || m.name === 'whole:rotor-blur') return;
+      m4.multiplyMatrices(inv, m.matrixWorld);
+      const sk = m as THREE.SkinnedMesh;
+      if (sk.isSkinnedMesh) {
+        const pos = sk.geometry.attributes.position;
+        sk.bindMatrixInverse.copy(sk.matrixWorld).invert(); // getVertexPosition answers in the mesh frame (as buildTeenForm)
+        for (let i = 0; i < pos.count; i += 5) { sk.getVertexPosition(i, v); out.expandByPoint(v.applyMatrix4(m4)); }
+        return;
+      }
+      if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+      out.union(mb.copy(m.geometry.boundingBox!).applyMatrix4(m4));
+    });
+    return out;
+  }
+  const stats = { teenForm: {} as Record<string, unknown>, tris, meshes, glb: {} as Record<string, string>, whole: {} as Record<string, string>, wholeTris: 0, teen: {} as Record<string, string>, teenTris: 0 };
   api.modelsReady = loadModels(ctx, rigs, life, stats).catch((e) => { console.info('machines: real models skipped:', String(e)); })
     .then(() => loadWholes(ctx, life, stats, showWhole))
     .catch((e) => { console.info('machines: whole models skipped:', String(e)); })
     .then(() => loadTeens(ctx, life, stats))
-    .then(() => { for (const id of UNIT_ORDER) if (life[id].form.s > 0) { life[id].form.dirty = true; poseForm(id); } })
+    .then(() => {
+      for (const id of UNIT_ORDER) {
+        const L = life[id];
+        // round 4: a teen vehicle that did not load brings the code-built vehicle back (the fallback)
+        if (L.hideKit && !L.whole) { L.hideKit = false; if (L.rigs.every((r) => r.obj.parent === L.chassis)) for (const r of L.rigs) r.obj.visible = true; }
+        buildTeenForm(id);
+        if (L.form.s > 0) { L.form.dirty = true; poseForm(id); }
+      }
+    })
     .catch((e) => { console.info('machines: teen robots skipped:', String(e)); });
   (window as unknown as { __machines: unknown }).__machines = { stats, ready: api.modelsReady, rigs, api, life };
   return api;
@@ -668,14 +885,14 @@ async function loadWholes(ctx: PlayCtx, life: Record<MachineId, UnitLife>, stats
     let tw: WholeModel | null = null;
     if (TEEN) {
       const tf = teenVehicleUrl(id.toLowerCase()).replace(/^assets\/play\//, '');
-      tw = await loadWhole(tf, id, L.mat.cel).catch(() => null);
+      tw = teenHas(tf) ? await loadWhole(tf, id, L.mat.cel).catch(() => null) : null; // round 4: no request for a missing file
       if (tw) {
         file = tf;
         // round 3: the teen model's own muzzle and anchors (whole.ts TEEN_SPOTS), not the military model's
-        const sp = TEEN_SPOTS[id];
-        L.wMuzzle.set(...sp.muzzle).add(L.foot);
+        const sp = TEEN_SPOTS[id], vs = TEEN_VEH_SCALE[id] ?? 1; // round 4: the tug is drawn smaller (spots scale with it)
+        L.wMuzzle.set(...sp.muzzle).multiplyScalar(vs).add(L.foot);
         for (const k in L.wAnchors) delete L.wAnchors[k];
-        for (const k in sp.anchors) L.wAnchors[k] = new THREE.Vector3(...sp.anchors[k]).add(L.foot);
+        for (const k in sp.anchors) L.wAnchors[k] = new THREE.Vector3(...sp.anchors[k]).multiplyScalar(vs).add(L.foot);
         L.pair = sp.pair;
       }
     }
@@ -684,6 +901,7 @@ async function loadWholes(ctx: PlayCtx, life: Record<MachineId, UnitLife>, stats
       const w = tw ?? await loadWhole(file, id, L.mat.cel);
       if (!w) { console.info(`machines: ${file} missing, code-built ${id}`); stats.whole[id] = 'missing'; return; }
       w.group.position.copy(L.foot);
+      if (tw) w.group.scale.setScalar(TEEN_VEH_SCALE[id] ?? 1);
       L.chassis.add(w.group);
       L.whole = w;
       stats.whole[id] = `${file}: ${w.tris} tris`;

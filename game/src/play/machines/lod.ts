@@ -21,8 +21,11 @@ const wp = new THREE.Vector3();
 const stats = { near: 0, far: 0, trisSaved: 0, registered: 0 };
 (globalThis as unknown as { __lods?: unknown }).__lods = { stats, lods };
 
-/** vertex-cluster decimation: vertices in the same `cell` (m) merge into their mean, degenerate triangles drop out */
-export function simplify(src: THREE.BufferGeometry, cell: number): THREE.BufferGeometry {
+/** vertex-cluster decimation: vertices in the same `cell` (m) merge into their mean, degenerate triangles drop out.
+ *  uvq > 0 (round 4 integrator, TEEN vehicles): vertices merge only when their UVs also fall in the same 1/uvq square of
+ *  the atlas, and the merged vertex takes their mean UV, so a far triangle never stretches across the atlas (that is
+ *  what painted the far trucks rusty and blotchy); UV seams stay split. */
+export function simplify(src: THREE.BufferGeometry, cell: number, uvq = 0): THREE.BufferGeometry {
   const hit = cache.get(src);
   if (hit) return hit;
   const pos = src.attributes.position as THREE.BufferAttribute;
@@ -33,12 +36,14 @@ export function simplify(src: THREE.BufferGeometry, cell: number): THREE.BufferG
   const sum: number[] = [], cnt: number[] = [], uvs: number[] = [];
   for (let i = 0; i < n; i++) {
     const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
-    const k = `${Math.floor(x / cell)},${Math.floor(y / cell)},${Math.floor(z / cell)}`;
+    let k = `${Math.floor(x / cell)},${Math.floor(y / cell)},${Math.floor(z / cell)}`;
+    if (uv && uvq > 0) k += `|${Math.floor(uv.getX(i) * uvq)},${Math.floor(uv.getY(i) * uvq)}`;
     let j = keyOf.get(k);
     if (j === undefined) {
       j = cnt.length; keyOf.set(k, j); sum.push(0, 0, 0); cnt.push(0);
-      if (uv) uvs.push(uv.getX(i), uv.getY(i));
+      if (uv) uvs.push(uvq > 0 ? 0 : uv.getX(i), uvq > 0 ? 0 : uv.getY(i));
     }
+    if (uv && uvq > 0) { uvs[j * 2] += uv.getX(i); uvs[j * 2 + 1] += uv.getY(i); }
     sum[j * 3] += x; sum[j * 3 + 1] += y; sum[j * 3 + 2] += z; cnt[j]++;
     remap[i] = j;
   }
@@ -57,6 +62,7 @@ export function simplify(src: THREE.BufferGeometry, cell: number): THREE.BufferG
   const m = cnt.length;
   const P = new Float32Array(m * 3);
   for (let j = 0; j < m; j++) { P[j * 3] = sum[j * 3] / cnt[j]; P[j * 3 + 1] = sum[j * 3 + 1] / cnt[j]; P[j * 3 + 2] = sum[j * 3 + 2] / cnt[j]; }
+  if (uv && uvq > 0) for (let j = 0; j < m; j++) { uvs[j * 2] /= cnt[j]; uvs[j * 2 + 1] /= cnt[j]; }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(P, 3));
   if (uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uvs), 2));
@@ -70,10 +76,10 @@ export function simplify(src: THREE.BufferGeometry, cell: number): THREE.BufferG
 const trisOf = (g: THREE.BufferGeometry): number => (g.index ? g.index.count : g.attributes.position.count) / 3;
 
 /** give `mesh` a far version (simplified with `cell` m clusters) used beyond `dist` m from the camera */
-export function addLod(mesh: THREE.Mesh, cell: number, dist: number, group: string, owner?: THREE.Object3D): void {
+export function addLod(mesh: THREE.Mesh, cell: number, dist: number, group: string, owner?: THREE.Object3D, uvq = 0): void {
   const near = nearOf.get(mesh.geometry) ?? mesh.geometry; // a clone made while its source was far
   mesh.geometry = near;
-  const far = simplify(near, cell);
+  const far = simplify(near, cell, uvq);
   if (trisOf(far) > trisOf(near) * 0.85) return; // not worth a swap
   lods.push({ mesh, near, far, dist, group, owner: owner ?? mesh, isFar: false });
   stats.registered++;

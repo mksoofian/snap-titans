@@ -16,6 +16,7 @@ import { createMachines } from '../machines';
 import { UNIT_ORDER, type MachineId, type PlayCtx } from '../types';
 import { pieceBoxes } from '../../sandbox/measure';
 import { grown, pairCounts } from './teenclash';
+import { TEEN } from '../cast';
 
 declare global { interface Window { __ready: boolean; __fit: Record<string, number>; __shot: (o: { cam?: string; id?: string; cams?: string[]; d?: number; tgt?: number[] }) => void } }
 window.__ready = false;
@@ -104,7 +105,9 @@ async function boot(): Promise<void> {
   }
   window.__fit = fit;
   // parts view: lay the chosen machine's modules out apart, each with a wireframe box
-  if (view === 'parts') {
+  // round 4: the code-built modules are never shown in the teen cast (the parts view is a military-cast tool)
+  if (view === 'parts' && TEEN) console.info('machines viewer: view=parts shows the code-built modules: cast=mil only');
+  if (view === 'parts' && !TEEN) {
     const u = machines.units[only];
     let x = -10;
     for (const key in machines.modules) {

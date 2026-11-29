@@ -170,6 +170,12 @@ export interface MachinesLike {
    *  'winch' (LADON), 'blade' (BEHEMOTH, ground in front of the blade), 'drones' (PHOENIX door), 'shell' (ASPIDOCHELONE
    *  deck), 'cockpit' (KITSUNE, PHOENIX, ASPIDOCHELONE), 'salvo' (KITSUNE rack top); false if the machine has none */
   anchor?(id: MachineId, name: string, out: THREE.Vector3): boolean;
+  /** round 4 integrator (TEEN): a named point of the machine's drawn teen robot (TeenRobot.point: 'alt' i, 'jaw',
+   *  'head', 'chest', 'ring') while the robot is shown; false otherwise */
+  teenPoint?(id: MachineId, name: string, out: THREE.Vector3, i?: number): boolean;
+  /** round 4 integrator (TEEN): the drawn model's box in the unit root's frame ('vehicle': the teen vehicle at rest,
+   *  'robot': the teen robot standing, known after it first stood); false when not known (the module footprint stays) */
+  footprint?(id: MachineId, form: 'vehicle' | 'robot', out: THREE.Box3): boolean;
   /** resolves once the real-model swap (manifest.json GLBs) is done or skipped; never rejects */
   modelsReady?: Promise<void>;
   // ---- added 29 Nov (machines owner, R4). Optional. ----
@@ -431,6 +437,12 @@ export interface ChimeraLike {
   knock?(dx: number, dz: number, k: number): void;
   /** wrench pose kick (a timed press heaves the head) */
   wrench?(good: boolean): void;
+  // ---- added round 4 integrator (TEEN CHIMERA model). Optional. ----
+  /** keep-off distance (m, centre to centre) for a Ridgeback; undefined = the old 19 m */
+  readonly bodyR?: number;
+  /** a named point of the drawn model in WORLD space ('podL' / 'podR' gun pods, 'mouth', 'eyeL' / 'eyeR', 'shell'
+   *  (i: a spot on the shell), 'fan' (i: a boom tip), 'tail'); false when the model has no such point */
+  fxPoint?(name: string, out: THREE.Vector3, i?: number): boolean;
 }
 /** chimera owner 29 Nov: the CHIMERA rig. Each is a THREE.Group with its pivot at its joint (rest rotation identity).
  *  root: ground origin between the feet, faces +Z. body rides root (bob, lean, lunge, crouch). Legs pivot at the hip
@@ -479,6 +491,10 @@ export interface FxCamLike {
   // ---- added 29 Nov (round 3 integrator: the Grand Titan in the game) ----
   /** the chase camera for the 26 m Grand Titan (further back and higher, the pivot at its chest) */
   chaseTitan?(root: THREE.Object3D): void;
+  // ---- added 30 Nov (round 4 combine owner: the simple teen CHIMERA combine and split, combine/teencut.ts) ----
+  /** the teen combine ('combine': one sweeping orbit from high and wide to a low hero three-quarter, `duration` s, the
+   *  beast at `beast` facing beast.yaw) or the split ('split': one wide front three-quarter shot; fromTitan: higher) */
+  playTeenCut?(kind: 'combine' | 'split', beast: Site, duration: number, fromTitan?: boolean): void;
 }
 
 // ---------------------------------------------------------------------------------------------------------------

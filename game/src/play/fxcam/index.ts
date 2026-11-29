@@ -40,6 +40,7 @@ interface Boost { trail: TrailHandle; left: number }
 export function createFxCam(ctx: PlayCtx): FxCamLike {
   const { fx, events: E } = ctx;
   const cam = new PlayCam(ctx);
+  if (ctx.flags.get('manual') === '1') (globalThis as unknown as { __playCam?: PlayCam }).__playCam = cam; // dev stills (round 4 integrator)
   installShadowLod(ctx.scene); // integrator round 3 (TEEN): cheap shadow-pass versions of the heavy meshes
   const wide = cam.wide, manual = ctx.flags.get('manual') === '1';
   /** cam=wide keeps the call and the build free of blur kicks too (it is the pass-through check view) */
@@ -136,9 +137,10 @@ export function createFxCam(ctx: PlayCtx): FxCamLike {
   E.on('machine.form', (e) => {
     const mine = e.id === ctx.game.active;
     if (e.beat === 'start') {
-      fx.glint(e.at, { size: 10, color: 0xeaf4ff, intensity: 3.2, life: 0.18 });
-      fx.ring(e.at, { radius: 7, color: STEEL, life: 0.35, intensity: 2.2 });
-      if (mine) fx.post.flash(0.07, STEEL);
+      // round 4 integrator (TEEN): a smaller start glint and no screen flash (the change itself carries the moment)
+      fx.glint(e.at, { size: TEEN ? 4.5 : 10, color: 0xeaf4ff, intensity: TEEN ? 2 : 3.2, life: 0.18 });
+      fx.ring(e.at, { radius: TEEN ? 5 : 7, color: STEEL, life: 0.35, intensity: TEEN ? 1.4 : 2.2 });
+      if (mine && !TEEN) fx.post.flash(0.07, STEEL);
       snd('servo', e.at, { dur: 0.9, gain: 0.8 });
     } else if (e.beat === 'clank') {
       fx.sparks(e.at, UP, { count: Math.round(10 + 14 * e.k), speed: 14, spread: 1.6, size: 0.15, life: 0.45, color: 0xffffff, color2: 0x8fa8c8 });
@@ -473,6 +475,15 @@ export function createFxCam(ctx: PlayCtx): FxCamLike {
 
   /** shell guard shimmer on the two wings */
   function wingFx(big: boolean): void {
+    // round 4 integrator (TEEN model): the shimmer on the drawn shell (its spots), not on the hidden wing modules
+    if (ctx.chimera.fxPoint?.('shell', v2, 0)) {
+      for (let i = 0; i < (big ? 3 : 2); i++) {
+        ctx.chimera.fxPoint('shell', v2, big ? i * 2 : fx.rng.int(0, 5));
+        fx.glint(v2, { size: big ? 6 : 2.4, color: 0xcfe8ff, intensity: big ? 3 : 2, life: 0.25 });
+        if (big) fx.ring(v2, { radius: 8, color: UNIT_FX.ASPIDOCHELONE, life: 0.5, intensity: 2 });
+      }
+      return;
+    }
     const M = ctx.machines.modules;
     for (const k of ['asp.wing#0', 'asp.wing#1']) {
       const m = M[k]; if (!m) continue;
@@ -510,6 +521,7 @@ export function createFxCam(ctx: PlayCtx): FxCamLike {
     playCombine(site: Site, duration: number) { cam.build(site, duration); fx.post.letterbox(0); lockIdx = 0; },
     playCut(kind, site, duration) { cam.cutscene(kind, site, duration); fx.post.letterbox(1); lockIdx = 0; },
     cutHero() { cam.cutHero(); },
+    playTeenCut(kind, beast, duration, fromTitan) { cam.teenCut(kind, beast, duration, !!fromTitan); fx.post.letterbox(1); lockIdx = 0; },
     chaseTitan(root) { cam.chase(root, 'TITAN'); fx.post.letterbox(0); },
     playStrike(target) { cam.strike(target); fx.post.letterbox(1); },
     playBreach(at) { cam.breach(at); },

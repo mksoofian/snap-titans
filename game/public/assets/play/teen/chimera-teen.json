@@ -1,0 +1,688 @@
+{
+ "id": "chimera-teen",
+ "file": "chimera-teen.glb",
+ "bytes": 3835888,
+ "units": "metres",
+ "axes": "glTF: +x = the beast's LEFT, +y up, +z forward (faces +z), as chimera-model.glb",
+ "origin": "ground (soles at y = 0), x = 0 on the mid-plane, z = 0 at the middle of the body length (shell+chest+head)",
+ "scale_from_tripo": 23.95185,
+ "height_m": 15.603,
+ "bounds_min": [
+  -11.7843,
+  0.0005,
+  -13.3262
+ ],
+ "bounds_max": [
+  11.7843,
+  15.6027,
+  8.3876
+ ],
+ "total_tris": 68085,
+ "meshes": 12,
+ "tris_on_screen": 73262,
+ "required": [
+  "body",
+  "crane",
+  "legLF",
+  "legRF",
+  "legLH",
+  "shield",
+  "fan",
+  "rotor"
+ ],
+ "extra": [
+  "head",
+  "wingL",
+  "wingR",
+  "dragonTail"
+ ],
+ "legRH": "not a node in the file: the game mirrors legLH (which is the mirror of the source right hind leg, so the result IS that leg); its pivot / bbox are in parts.legRH for reference",
+ "material": {
+  "name": "chimera_teen",
+  "atlas": {
+   "size": [
+    2048,
+    2048
+   ],
+   "format": "JPEG",
+   "quality": 86
+  },
+  "cells": {
+   "tripo_part_0": [
+    0,
+    1024,
+    1024
+   ],
+   "tripo_part_2": [
+    1024,
+    1536,
+    512
+   ],
+   "tripo_part_3": [
+    1536,
+    1536,
+    512
+   ],
+   "tripo_part_6": [
+    1024,
+    1024,
+    512
+   ],
+   "tripo_part_7": [
+    1536,
+    1024,
+    512
+   ],
+   "tripo_part_8": [
+    0,
+    512,
+    512
+   ],
+   "tripo_part_13": [
+    512,
+    512,
+    512
+   ],
+   "tripo_part_14": [
+    1024,
+    512,
+    512
+   ],
+   "tripo_part_15": [
+    1536,
+    512,
+    512
+   ],
+   "tripo_part_10": [
+    0,
+    256,
+    256
+   ],
+   "tripo_part_11": [
+    256,
+    256,
+    256
+   ],
+   "tripo_part_12": [
+    512,
+    256,
+    256
+   ],
+   "tripo_part_17": [
+    768,
+    256,
+    256
+   ],
+   "tripo_part_18": [
+    0,
+    0,
+    256
+   ],
+   "tripo_part_19": [
+    256,
+    0,
+    256
+   ],
+   "tripo_part_20": [
+    512,
+    0,
+    128
+   ],
+   "tripo_part_24": [
+    640,
+    0,
+    128
+   ],
+   "tripo_part_25": [
+    512,
+    128,
+    64
+   ]
+  },
+  "cap_uv": [
+   0.75,
+   0.125
+  ]
+ },
+ "normals": "angle:40",
+ "pivot_note": "pivot = glTF node translation = the joint the part turns about (geometry relative to it).",
+ "parts": {
+  "body": {
+   "game_part": "body",
+   "what": "torso core + fox chest + both pauldrons + belly + tail hub + crane mast base",
+   "joint": "origin (0,0,0)",
+   "tris": 19498,
+   "verts": 11433,
+   "pivot": [
+    0.0,
+    0.0,
+    -0.0
+   ],
+   "bbox_min": [
+    -5.2823,
+    4.2697,
+    -9.5146
+   ],
+   "bbox_max": [
+    4.8346,
+    11.7961,
+    6.9307
+   ]
+  },
+  "shield": {
+   "game_part": "shield",
+   "what": "the purple hex shell (Aspidochelone), the carapace",
+   "joint": "hinge on its right rim, at the rim's mid length and lowest point (lid opens with the +X side rising)",
+   "tris": 6634,
+   "verts": 3595,
+   "pivot": [
+    -5.0075,
+    8.4,
+    -0.8804
+   ],
+   "bbox_min": [
+    -5.0075,
+    8.4,
+    -7.5448
+   ],
+   "bbox_max": [
+    4.7645,
+    13.3351,
+    5.7841
+   ]
+  },
+  "crane": {
+   "game_part": "crane",
+   "what": "green crane arm (Ladon): rear mast top, boom over the back, front drops + dragon head",
+   "joint": "base of the rear mast (lowest point of the arm's rear half)",
+   "tris": 6282,
+   "verts": 3131,
+   "pivot": [
+    -0.7242,
+    10.1553,
+    -8.0121
+   ],
+   "bbox_min": [
+    -2.5484,
+    9.4761,
+    -8.5251
+   ],
+   "bbox_max": [
+    1.3932,
+    15.6027,
+    8.3876
+   ]
+  },
+  "fan": {
+   "game_part": "fan",
+   "what": "nine blue tail booms (Kitsune) on their green base plate",
+   "joint": "root B: least-squares meeting point of the nine boom axes",
+   "tris": 7997,
+   "verts": 4371,
+   "pivot": [
+    0.1029,
+    8.9442,
+    -6.493
+   ],
+   "bbox_min": [
+    -7.6111,
+    6.3847,
+    -13.3262
+   ],
+   "bbox_max": [
+    2.2876,
+    14.7794,
+    -7.0759
+   ]
+  },
+  "rotor": {
+   "game_part": "rotor",
+   "what": "PLACEHOLDER 1 triangle hidden in the body: the new beast has no rotor (see game_todo)",
+   "joint": "inside the shoulders",
+   "tris": 1,
+   "verts": 3,
+   "pivot": [
+    0.0167,
+    9.5,
+    0.9833
+   ],
+   "bbox_min": [
+    -0.0,
+    9.5,
+    0.95
+   ],
+   "bbox_max": [
+    0.05,
+    9.5,
+    1.0
+   ]
+  },
+  "legLF": {
+   "game_part": "legLF",
+   "what": "left front leg: thigh + horn guard + boot (mirror of legRF)",
+   "joint": "hip: centre of the thigh's cut under the pauldron",
+   "tris": 5532,
+   "verts": 2813,
+   "pivot": [
+    3.8177,
+    7.7,
+    3.5946
+   ],
+   "bbox_min": [
+    2.1203,
+    0.0005,
+    2.2202
+   ],
+   "bbox_max": [
+    6.8106,
+    8.044,
+    7.3775
+   ]
+  },
+  "legRF": {
+   "game_part": "legRF",
+   "what": "right front leg: thigh + horn guard + boot",
+   "joint": "hip: centre of the thigh's cut under the pauldron",
+   "tris": 5532,
+   "verts": 2813,
+   "pivot": [
+    -3.8177,
+    7.7,
+    3.5946
+   ],
+   "bbox_min": [
+    -6.8106,
+    0.0005,
+    2.2202
+   ],
+   "bbox_max": [
+    -2.1203,
+    8.044,
+    7.3775
+   ]
+  },
+  "legLH": {
+   "game_part": "legLH",
+   "what": "left hind leg: thigh + boot (mirror of legRH)",
+   "joint": "hip: centre of the top of the thigh",
+   "tris": 5177,
+   "verts": 2591,
+   "pivot": [
+    3.5783,
+    7.6875,
+    -5.0002
+   ],
+   "bbox_min": [
+    2.0466,
+    0.0633,
+    -8.9929
+   ],
+   "bbox_max": [
+    5.9024,
+    8.1475,
+    -2.3363
+   ]
+  },
+  "legRH": {
+   "game_part": "(not in file: the game mirrors legLH)",
+   "what": "right hind leg: thigh + boot (the source; legLH is its mirror)",
+   "joint": "hip: centre of the top of the thigh",
+   "tris": 5177,
+   "verts": 2591,
+   "pivot": [
+    -3.5783,
+    7.6875,
+    -5.0002
+   ],
+   "bbox_min": [
+    -5.9024,
+    0.0633,
+    -8.9929
+   ],
+   "bbox_max": [
+    -2.0466,
+    8.1475,
+    -2.3363
+   ],
+   "in_file": false
+  },
+  "head": {
+   "game_part": "extra",
+   "what": "fox head (Kitsune) with ears; no separate jaw in the source",
+   "joint": "neck: bottom of the head, a little behind its middle",
+   "tris": 3592,
+   "verts": 1798,
+   "pivot": [
+    0.0,
+    8.3944,
+    6.2085
+   ],
+   "bbox_min": [
+    -1.9853,
+    8.1119,
+    5.5522
+   ],
+   "bbox_max": [
+    1.1333,
+    12.2113,
+    7.5409
+   ]
+  },
+  "wingL": {
+   "game_part": "extra",
+   "what": "left wing: gold/red blades + engine pod (Phoenix) (mirror of wingR)",
+   "joint": "root: the wing's innermost points at the shoulder",
+   "tris": 2600,
+   "verts": 1319,
+   "pivot": [
+    3.637,
+    9.7613,
+    2.6499
+   ],
+   "bbox_min": [
+    3.3847,
+    8.9692,
+    -0.3662
+   ],
+   "bbox_max": [
+    11.7843,
+    14.7335,
+    3.1737
+   ]
+  },
+  "wingR": {
+   "game_part": "extra",
+   "what": "right wing: gold/red blades + engine pod (Phoenix)",
+   "joint": "root: the wing's innermost points at the shoulder",
+   "tris": 2600,
+   "verts": 1319,
+   "pivot": [
+    -3.637,
+    9.7613,
+    2.6499
+   ],
+   "bbox_min": [
+    -11.7843,
+    8.9692,
+    -0.3662
+   ],
+   "bbox_max": [
+    -3.3847,
+    14.7335,
+    3.1737
+   ]
+  },
+  "dragonTail": {
+   "game_part": "extra",
+   "what": "green Ladon tail with the second dragon head (right rear)",
+   "joint": "root: where it meets the tail hub",
+   "tris": 2640,
+   "verts": 1322,
+   "pivot": [
+    -1.5204,
+    6.7139,
+    -8.3299
+   ],
+   "bbox_min": [
+    -7.9738,
+    5.0721,
+    -10.8324
+   ],
+   "bbox_max": [
+    -0.7657,
+    7.7792,
+    -7.6683
+   ]
+  }
+ },
+ "mapping": {
+  "body": "core + chest + pauldrons (+ belly, hub, mast base)",
+  "shield": "purple hex shell",
+  "crane": "green crane arm",
+  "fan": "nine tail booms",
+  "rotor": "none (placeholder)",
+  "legLF/legRF/legLH": "whole legs (thigh + boot) as the game expects one piece per leg"
+ },
+ "game_todo": [
+  "rotor: chimera-model.glb's spinning rotor does not exist on this beast. 'rotor' is a 1-triangle placeholder inside the body so the loader accepts the file; the wings are the extras wingL / wingR (flap them about their pivots: raising = +angle about glTF +Z for wingL, -angle for wingR, as in the pose test), not spin them.",
+  "legs: all four are real and separate on screen (legLF, legRF, legLH in the file; RH = legLH mirrored, as the convention says). Left legs are mirrors of the right ones (the picture's side), so the beast is symmetric.",
+  "shield: it is the whole dorsal shell now (not a left flank plate); its pivot is the right rim hinge, so a flare must turn it so the +X (left) side rises = a POSITIVE rotation about glTF +Z (the pose test lifts it 30 deg that way); the current carapace flare (wingAxis, -side * angle) has to be checked against that. A lifted shell shows a flat dark lid on the body.",
+  "head: the head is a separate extra now (it rides the body); turning it about its neck pivot is safe to ~25 deg.",
+  "fan: it sits on the right of the rear (as Tripo modelled the picture's fan); salvo / topCentre still work.",
+  "dragonTail: Ladon's tail + second dragon head, rear right; free to sway about its root."
+ ],
+ "not_in_source": [
+  "rotor",
+  "jaw (the fox head is one closed piece)",
+  "separate thigh / shin / foot per leg (legs are one piece each: the game swings whole legs)"
+ ],
+ "dropped_from_tripo": {
+  "1,4,9": "left legs (replaced by mirrors of the right)",
+  "5,26": "left wing (mirror of the right)",
+  "16": "a second dragon tail on the left with a boom glued on (picture: one Ladon tail)",
+  "21,22,23": "three loose booms floating on the left (the nine are in 7 + 15)"
+ },
+ "booms": {
+  "tips_found": 7,
+  "booms": [
+   {
+    "verts": 503,
+    "length_m": 6.54,
+    "max_bend_removed_m": 0.72
+   },
+   {
+    "verts": 405,
+    "length_m": 6.88,
+    "max_bend_removed_m": 0.8
+   },
+   {
+    "verts": 361,
+    "length_m": 6.49,
+    "max_bend_removed_m": 0.93
+   },
+   {
+    "verts": 340,
+    "length_m": 6.09,
+    "max_bend_removed_m": 0.85
+   },
+   {
+    "verts": 635,
+    "length_m": 6.37,
+    "max_bend_removed_m": 0.94
+   },
+   {
+    "verts": 731,
+    "length_m": 5.84,
+    "max_bend_removed_m": 1.34
+   },
+   {
+    "verts": 151,
+    "length_m": 3.23,
+    "max_bend_removed_m": 0.36
+   }
+  ],
+  "root_B": [
+   0.103,
+   6.493,
+   8.944
+  ]
+ },
+ "cuts": {
+  "thighRF": {
+   "plane": {
+    "cap_tris": 0,
+    "loops_filled": 0
+   },
+   "rest": {
+    "cap_tris": 124,
+    "holes_capped": 1
+   }
+  },
+  "shield_rim": {
+   "plane": {
+    "cap_tris": 202,
+    "loops_filled": 3
+   },
+   "rest": {
+    "cap_tris": 6,
+    "holes_capped": 1
+   }
+  },
+  "body_lid": {
+   "cap_tris": 40,
+   "hull_points": 40,
+   "z": 8.37
+  },
+  "body_top": {
+   "plane": {
+    "cap_tris": 202,
+    "loops_filled": 3
+   },
+   "thigh_stub": {
+    "cap_tris": 176,
+    "loops_filled": 5
+   },
+   "rest": {
+    "cap_tris": 223,
+    "holes_capped": 3
+   }
+  }
+ },
+ "tripo_parts": {
+  "tripo_part_0": {
+   "src_tris": 1289221,
+   "tris": 17200
+  },
+  "tripo_part_2": {
+   "src_tris": 444887,
+   "tris": 6000,
+   "holes": {
+    "cap_tris": 282,
+    "holes_capped": 5
+   }
+  },
+  "tripo_part_3": {
+   "src_tris": 291329,
+   "tris": 3399,
+   "holes": {
+    "cap_tris": 117,
+    "holes_capped": 2
+   }
+  },
+  "tripo_part_6": {
+   "src_tris": 206084,
+   "tris": 2600
+  },
+  "tripo_part_7": {
+   "src_tris": 204915,
+   "tris": 3999
+  },
+  "tripo_part_8": {
+   "src_tris": 173062,
+   "tris": 3200,
+   "holes": {
+    "cap_tris": 109,
+    "holes_capped": 1
+   }
+  },
+  "tripo_part_10": {
+   "src_tris": 78340,
+   "tris": 3400,
+   "holes": {
+    "cap_tris": 192,
+    "holes_capped": 1
+   }
+  },
+  "tripo_part_11": {
+   "src_tris": 81906,
+   "tris": 1400,
+   "holes": {
+    "cap_tris": 261,
+    "holes_capped": 3
+   }
+  },
+  "tripo_part_12": {
+   "src_tris": 93227,
+   "tris": 999
+  },
+  "tripo_part_13": {
+   "src_tris": 78168,
+   "tris": 1399,
+   "holes": {
+    "cap_tris": 0,
+    "holes_capped": 0
+   }
+  },
+  "tripo_part_14": {
+   "src_tris": 274810,
+   "tris": 3400,
+   "holes": {
+    "cap_tris": 106,
+    "holes_capped": 1
+   }
+  },
+  "tripo_part_15": {
+   "src_tris": 197854,
+   "tris": 3998
+  },
+  "tripo_part_17": {
+   "src_tris": 122928,
+   "tris": 2399,
+   "holes": {
+    "cap_tris": 241,
+    "holes_capped": 1
+   }
+  },
+  "tripo_part_18": {
+   "src_tris": 74734,
+   "tris": 700
+  },
+  "tripo_part_19": {
+   "src_tris": 59851,
+   "tris": 1299,
+   "holes": {
+    "cap_tris": 363,
+    "holes_capped": 2
+   }
+  },
+  "tripo_part_20": {
+   "src_tris": 34355,
+   "tris": 900
+  },
+  "tripo_part_24": {
+   "src_tris": 14721,
+   "tris": 400
+  },
+  "tripo_part_25": {
+   "src_tris": 7294,
+   "tris": 150
+  }
+ },
+ "texture_black_fraction": {
+  "0": 0.039,
+  "2": 0.026,
+  "3": 0.08,
+  "6": 0.065,
+  "7": 0.156,
+  "8": 0.176,
+  "10": 0.089,
+  "11": 0.206,
+  "12": 0.027,
+  "13": 0.206,
+  "14": 0.11,
+  "15": 0.054,
+  "17": 0.038,
+  "18": 0.126,
+  "19": 0.056,
+  "20": 0.127,
+  "24": 0.028,
+  "25": 0.069
+ },
+ "source": {
+  "parts": "art/concept/exo/chimera/tripo/chimera_teen_parts_meshopt.glb",
+  "picture": "art/concept/exo/chimera/chimera-teen-v1.png"
+ },
+ "scripts": {
+  "run": "game/tools/blender/chimera_teen.py"
+ }
+}

@@ -26,11 +26,17 @@ export function fitBodies(ctx: PlayCtx): Record<MachineId, Body> {
       }
     }
     if (!isFinite(x0)) { x0 = -3; x1 = 3; z0 = -5; z1 = 5; }
-    const hw = (x1 - x0) / 2, hlen = (z1 - z0) / 2;
-    const r = Math.min(hw, hlen) * 0.92 + 0.3;
-    out[id] = { id, cx: (x0 + x1) / 2, cz: (z0 + z1) / 2, hl: Math.max(0, hlen - Math.min(hw, hlen)), r, reach: Math.hypot(hw, hlen), hw, hlen };
+    out[id] = bodyOf(id, x0, x1, z0, z1);
   }
   return out;
+}
+/** the capsule (and footprint) for a box in the vehicle frame (x0..x1 across, z0..z1 along) */
+export function bodyOf(id: MachineId, x0: number, x1: number, z0: number, z1: number, out?: Body): Body {
+  const hw = (x1 - x0) / 2, hlen = (z1 - z0) / 2;
+  const r = Math.min(hw, hlen) * 0.92 + 0.3;
+  const b = out ?? ({} as Body);
+  b.id = id; b.cx = (x0 + x1) / 2; b.cz = (z0 + z1) / 2; b.hl = Math.max(0, hlen - Math.min(hw, hlen)); b.r = r; b.reach = Math.hypot(hw, hlen); b.hw = hw; b.hlen = hlen;
+  return b;
 }
 
 /** closest points between segments p1-q1 and p2-q2 in the XZ plane; writes them to o1, o2; returns the distance */

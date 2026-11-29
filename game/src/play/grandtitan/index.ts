@@ -43,6 +43,7 @@
  * Ground: flat at group.position.y (the feet do not follow terrain).
  */
 import * as THREE from 'three';
+import { teenHas } from '../optional';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -457,6 +458,7 @@ export class GrandTitan {
   // ------------------------------------------------------------------ loading
   private async load(url: string): Promise<boolean> {
     const jsonUrl = url.replace(/\.glb$/, '.model.json');
+    if (/assets\/play\/teen\//.test(url) && !teenHas(url)) return false; // round 4: not in this build (no 404 line)
     const [jr, gr] = await Promise.all([fetch(jsonUrl), fetch(url)]);
     if (!jr.ok || !gr.ok) return false;
     if ((jr.headers.get('content-type') ?? '').includes('html')) return false;

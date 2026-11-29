@@ -920,7 +920,7 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
   }
   function keepOffChimera(dt: number): void {
     const ch = ctx.chimera;
-    const dx = pos.x - ch.pos.x, dz = pos.z - ch.pos.z, d = Math.hypot(dx, dz) || 0.01, min = 19;
+    const dx = pos.x - ch.pos.x, dz = pos.z - ch.pos.z, d = Math.hypot(dx, dz) || 0.01, min = ch.bodyR ?? 19; // round 4: the teen beast's own size
     if (d < min) { const f = Math.min(1, dt * 6) * (min - d); pos.x += (dx / d) * f; pos.z += (dz / d) * f; }
   }
 

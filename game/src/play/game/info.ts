@@ -75,7 +75,7 @@ export const INFO = {
   // ---- R16 transformation cutscene (cutscene owner 29 Nov, TEEN cast) ----
   /** the frozen-world cutscene: on, which ('chimera' | 'titan'), seconds into it, stage ('build' | 'hero'), the length
    *  of the last one (s, Enter to control back), whether it was skipped, how many have played */
-  cut: { on: false, kind: '' as string, t: 0, stage: '' as string, len: -1, skipped: false, count: 0 },
+  cut: { on: false, kind: '' as string, t: 0, stage: '' as string, len: -1, skipped: false, count: 0, split: false, splits: 0 },
   /** the Grand Titan hook: model present, titan stage on, how many titan calls */
   titan: { present: false, on: false, calls: 0,
     // round 3 integrator: the titan stage

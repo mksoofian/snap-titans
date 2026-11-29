@@ -232,6 +232,29 @@ Better sound comes later (owner). Do not spend this round on it beyond keeping w
   fire core stays.
 - The level card for the teen cast: "Level 1 · Sunny Gull Harbour".
 
+## Sixth note from the owner, 30 Nov (their words)
+17. "the way it transforms is the same as the military one. I thought we were just going to do a simpler, more
+    transformer-like one... If it's simple to change, then let's update it."
+18. "I don't see the [Grand Titan] or how you turn the Chimera into the full combination."
+
+### R18 A simple combine made of the real models, and a ladder you can see (teen cast only; `cast=mil` unchanged)
+- The CHIMERA combine is a short frozen-world cutscene (R16 rules stand: no damage, skippable, HUD hidden but skip) made
+  only of the five teen vehicles and the CHIMERA model's parts: the vehicles race in, each leaps to its dock point and,
+  under a flash in its colour, becomes ITS part, which snaps on with a clank. Fixed, learnable order: legs (Behemoth),
+  body and fox head (Kitsune), crane arm (Ladon), shield (Aspidochelone), rotor and tail fan (Phoenix), the head wakes
+  last (eye glint, roar), then the hero pose and the name card. 5-7 s. One sweeping camera, the harbour behind. No
+  code-built boxes anywhere in the teen game's combine, CHIMERA or split.
+- The reverse (wave won, CHIMERA broken, the giant's health out) is the same idea backwards in under 2 s; from the giant,
+  a flash and the five drop out and land round it.
+- Which machine brings which part is one table; a new teen CHIMERA model (`teen/chimera-teen.glb`, the same part
+  convention) is used when the file is there.
+- The forms are a ladder the player always sees: ROBOTS -> CHIMERA -> GRAND TITAN, the current step lit and the meter to
+  the next one filling. The Grand Titan uses the same button as TEAM UP ("Team up again!"), is offered within about
+  20-30 s of fighting as CHIMERA, and CHIMERA does not split before the player had the chance (it carries over into the
+  next wave once). After the giant the ladder visibly goes back to ROBOTS.
+- `phase=titan` and `phase=chimera` in the address start there (no version menu).
+- Done: see play.md "Simple CHIMERA combine, split and the ladder (round 4)".
+
 ## Order of work
 1. Controls, camera and sights (R6, R11): everything else is judged through them.
 2. Weapons and impacts (R5, R14) and the squad's readability (R7).

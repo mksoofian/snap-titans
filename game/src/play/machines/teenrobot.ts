@@ -19,6 +19,7 @@
  * limits); the Aspidochelone shield never turns more than 28 degrees (beyond ~30 it pushes into the left fist).
  */
 import * as THREE from 'three';
+import { teenHas } from '../optional';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { CelUniforms } from '../../gfx/materials';
@@ -52,6 +53,8 @@ export interface TeenIn {
   /** -1 none, 0 melee, 2 alternate attack; u 0..1 through it */ kind: number; u: number;
   /** head look (deg): yaw + toward its left, pitch + down */ lookY: number; lookP: number;
   /** 0 standing .. 1 folded (the form change) */ fold: number;
+  /** round 4: staged unfold (legs, arms, head; each 0 standing .. 1 folded, may dip below 0 for an overshoot);
+   *  when set they replace `fold` for their limbs */ foldL?: number; foldA?: number; foldH?: number;
   /** body twist (deg) */ twist: number;
 }
 
@@ -83,6 +86,7 @@ const isGlb = (buf: ArrayBuffer): boolean => buf.byteLength > 12 && new TextDeco
 /** load one robot; null when a file is missing or broken (the caller keeps the code-built standing form) */
 export async function loadTeenRobot(id: MachineId, cel: CelUniforms): Promise<TeenRobot | null> {
   const base = `${TEEN_DIR}/${TEEN_NAME[id]}_exo`;
+  if (!teenHas(`${base}.glb`)) return null; // round 4 integrator: not in this build (no 404 line)
   const [jr, gr] = await Promise.all([fetch(`${base}.model.json`), fetch(`${base}.glb`)]);
   if (!jr.ok || !gr.ok) return null;
   let J: ModelJson;
@@ -351,12 +355,19 @@ class Rig {
       if (W.out) { P.oL = (P.oL ?? 0) + W.out * wa; P.oR = (P.oR ?? 0) + W.out * wa; }
       P.walk = wa; P.wph = I.wp;
     }
-    // ---- the form change: folded crouch, arms tucked
-    if (I.fold > 0) {
-      const f = sm(I.fold);
-      P.pd += 1.6 * f; P.wp += 28 * f; P.hp += 10 * f;
-      P.aL = (P.aL ?? 0) + 30 * f; P.aR = (P.aR ?? 0) + 30 * f; P.eL += 70 * f; P.eR += 70 * f;
-      P.fold = f;
+    // ---- the form change (round 4): a tight folded crouch (legs deep, body hunched over the knees, arms tucked
+    // against the chest, head down); legs, arms and head unfold one after the other (the game's change timeline)
+    {
+      const fl = I.foldL ?? I.fold, fa = I.foldA ?? I.fold, fh = I.foldH ?? I.fold;
+      if (fl !== 0 || fa !== 0 || fh !== 0) {
+        const L = fl > 0 ? sm(fl) : fl, A = fa > 0 ? sm(fa) : fa, Hh = fh > 0 ? sm(fh) : fh;
+        P.pd += this.legLen * 0.4 * Math.max(0, L); P.wp += 26 * L; P.pp = (P.pp ?? 0) + 6 * Math.max(0, L);
+        P.aL = (P.aL ?? 0) + 22 * A; P.aR = (P.aR ?? 0) + 22 * A; P.eL += 90 * Math.max(0, A); P.eR += 90 * Math.max(0, A);
+        P.oL = (P.oL ?? 0) - 4 * Math.max(0, A); P.oR = (P.oR ?? 0) - 4 * Math.max(0, A);
+        P.hp += 28 * Hh;
+        FOLD[id]?.(P, Math.max(0, L), A, Hh);
+        P.fold = Math.max(0, L, A, Hh);
+      }
     }
     for (const k in this.over) P[k] = (P[k] ?? 0) + this.over[k];
     EXTRA[id].pre?.(P, I);
@@ -493,6 +504,16 @@ const WALK: Record<MachineId, WalkDef> = {
   LADON: { bob: 0.24, shift: 0.2, roll: 3.5, twist: 5, lean: 4, arm: 14, bias: 3 },
   PHOENIX: { bob: 0.18, shift: 0.14, roll: 3, twist: 6, lean: 5, arm: 20, bias: 4 },
   ASPIDOCHELONE: { bob: 0.26, shift: 0.24, roll: 4, twist: 5, lean: 4, arm: 14, bias: 4 },
+};
+
+/** round 4: per machine extras of the folded pose (l legs, a arms, h head; 0 standing .. 1 folded) */
+const FOLD: Partial<Record<MachineId, (P: Ch, l: number, a: number, h: number) => void>> = {
+  // the nine booms lie back along the spine, closed
+  KITSUNE: (P, _l, a) => { P.aim = (P.aim ?? 0) - 0.7 * a; P.fan = (P.fan ?? 0) - 0.25 * Math.max(0, a); },
+  // wings (rotor blades) folded flat, tail boom tucked
+  PHOENIX: (P, l, a) => { P.wing = (P.wing ?? 0) - 0.12 * Math.max(0, a); P.tail = (P.tail ?? 0) + 18 * l; },
+  // the crane arm folds down along the body
+  LADON: (P, _l, a) => { P.crane = (P.crane ?? 0) - 10 * a; },
 };
 
 interface Extra { pre?: (P: Ch, I: TeenIn) => void; post: (b: Record<string, THREE.Bone>, P: Ch, I: TeenIn) => void }

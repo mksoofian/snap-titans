@@ -39,6 +39,9 @@ const CHASE: Record<ChaseKind, ChaseSpec> = {
 };
 // round 3 (TEEN): the teen tug boat is 14.4 m tall (the military submarine 9.9 m): orbit its middle, further back and higher
 if (TEEN) CHASE.ASPIDOCHELONE = { back: 28, up: 9, side: 6.5, look: 8, fov: 60, pitch: -0.12, mid: 6.2, alpha: 0.2 };
+// round 4 integrator (TEEN): the teen CHIMERA is 15.6 m tall with 23.6 m wings: further back, higher and further to the
+// right, so the beast sits on the left and its right wing stays clear of the sight (the HUD buttons cover the bottom)
+if (TEEN) CHASE.CHIMERA = { back: 46, up: 12, side: 15, look: 11, fov: 58, pitch: -0.1, mid: 9, alpha: 0.04 };
 const FAR = [1, 1.45];
 /** R13: how much higher the body of a standing machine is than its vehicle (m): the orbit centre rises by this */
 const STAND_MID: Record<MachineId, number> = { KITSUNE: 3.4, BEHEMOTH: 2.8, LADON: 3.8, PHOENIX: 2.2, ASPIDOCHELONE: 1.6 };
@@ -86,7 +89,7 @@ export class PlayCam {
   // chimera owner 29 Nov (R9): the hold camera (close, side-on, both beasts in frame), blended over the chase
   private holdE: EmberLike | null = null; private holdK = 0; private holdSide = 1; private hPos = new THREE.Vector3(); private hLook = new THREE.Vector3();
   // R16 cutscene state: which, its shots, the hero shot and its clock
-  private cutKind: 'chimera' | 'titan' = 'chimera'; private cutShots: CutShot[] = []; private cutIdx = -1; private cutHeroT = -1;
+  private cutKind: 'chimera' | 'titan' | 'teen' | 'split' = 'chimera'; private cutLen = 6; private cutHigh = false; private cutShots: CutShot[] = []; private cutIdx = -1; private cutHeroT = -1;
   private cutYaw = 0; private cutAt = new THREE.Vector3();
   // scratch
   private wPos = new THREE.Vector3(); private wLook = new THREE.Vector3(); private v1 = new THREE.Vector3(); private v2 = new THREE.Vector3(); private v3 = new THREE.Vector3();
@@ -185,9 +188,17 @@ export class PlayCam {
     add(tBody, 1e9, [-27, 11, 33], [-22, 10, 28], [0, 8.5, 2], [0, 9, 1], 46, 43);
     this.cutShots = S;
   }
+  /** round 4 (TEEN): the simple combine ('combine': ONE sweeping orbit in the beast's frame, from high and wide in front
+   *  of it, round to a low front three-quarter for the hero pose; the beast faces the camera, which looks east over the
+   *  harbour) and the split ('split': one wide front three-quarter shot, a slow pull back). No cuts. */
+  teenCut(kind: 'combine' | 'split', beast: Site, duration: number, fromTitan: boolean): void {
+    this.mode = 'cut'; this.cutKind = kind === 'combine' ? 'teen' : 'split'; this.clock = 0; this.cutIdx = -1; this.cutHeroT = -1; this.bDur = 0; this.trauma = 0;
+    this.site.copy(beast.pos); this.cutAt.copy(beast.pos); this.cutAt.y = this.ctx.level.groundY(beast.pos.x, beast.pos.z); this.cutYaw = beast.yaw;
+    this.cutLen = Math.max(1, duration); this.cutHigh = fromTitan; this.cutShots = [];
+  }
   /** R16: the finished giant's hero shot (hard cut): low front three-quarter, looking up, a small push in */
   cutHero(): void {
-    if (this.mode !== 'cut') return;
+    if (this.mode !== 'cut' || this.cutKind === 'teen' || this.cutKind === 'split') return;
     this.cutHeroT = 0; this.bDur = 0;
     const ch = this.ctx.chimera;
     if (this.cutKind === 'chimera') { this.cutAt.copy(ch.pos); this.cutYaw = ch.yaw; }
@@ -210,6 +221,29 @@ export class PlayCam {
       const k = smooth((t - 4.4) / 1.0); lerp3([-18, 4, 54], [-16, 4.5, 48], k, P); lerp3([0, 15, 0], [0, 15.5, 0], k, Lk);
       if (this.cutIdx !== 3) { this.cutIdx = 3; this.bDur = 0; }
       return 48 - 2 * k;
+    }
+    if (this.cutKind === 'teen' || this.cutKind === 'split') {
+      const t = this.clock, orbit = (th: number, r: number, y: number, out: THREE.Vector3): THREE.Vector3 => this.cutPt(Math.sin(th) * r, y, Math.cos(th) * r, out);
+      if (this.cutIdx !== 0) { this.cutIdx = 0; this.bDur = 0; }
+      if (this.cutKind === 'split') {
+        const k = smooth(t / Math.max(0.5, this.cutLen)), h = this.cutHigh ? 1.5 : 1;
+        // from behind-left of the beast: most of the five land on this side, toward the camera
+        orbit(2.75 + 0.1 * k, (68 + 8 * k) * h, (19 + 3 * k) * h, P); this.cutPt(0, 8 * h, 0, Lk);
+        return 50;
+      }
+      // the build sweeps round the front (+40 deg to -10 deg, 66 m to 52 m, 24 m to 9 m up), then the hero pose
+      // keeps turning a little, lower and closer, looking up at the head
+      const wake = Math.max(1, this.cutLen - 1.5);
+      if (t < wake) {
+        const u = t / wake, k = u < 0.5 ? 2 * u * u : 1 - 2 * (1 - u) * (1 - u);
+        orbit((40 - 50 * k) * Math.PI / 180, 66 - 14 * k, 24 - 15 * k, P);
+        this.cutPt(0, 6 + 3 * k, k, Lk);
+        return 50 - 5 * k;
+      }
+      const k = smooth((t - wake) / 1.6);
+      orbit((-10 - 8 * k) * Math.PI / 180, 52 - 12 * k, 9 - 5.5 * k, P);
+      this.cutPt(0, 9 + 2 * k, 1 + 1.5 * k, Lk);
+      return 45 - 3 * k;
     }
     if (this.cutHeroT >= 0) {
       this.cutHeroT += dt;
@@ -277,7 +311,7 @@ export class PlayCam {
       const ux = d > 0.01 ? dx / d : 1, uz = d > 0.01 ? dz / d : 0;
       P.x = x + ux * r; P.z = z + uz * r;
     };
-    if (ch.active) push(ch.pos.x, ch.pos.z, 24);
+    if (ch.active) push(ch.pos.x, ch.pos.z, ch.bodyR ? ch.bodyR + 6 : 24); // round 4: the teen beast is 21.7 m long
     for (const e of this.ctx.embers ?? [this.ctx.ember]) if (e.spawned !== false && e.state !== 'dead' && e.exposed) push(e.pos.x, e.pos.z, 18);
   }
   /** never inside a building, a prop or a wreck: lift the camera above any solid it stands in */
