@@ -17,17 +17,19 @@
       background: rgba(10, 14, 22, 0.82); border: 1px solid #7d8aa3; text-align: center; }
     #hud .card h1 { margin: 0 0 8px; font-size: 30px; letter-spacing: 2px; }
     #hud .card p { margin: 4px 0; }
-    #pick { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 28px;
+    #pick, .pick { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 28px;
       background: linear-gradient(#4aa3ff, #bfe4ff); font-family: ui-rounded, "Arial Rounded MT Bold", system-ui, sans-serif; }
-    #pick h1 { margin: 0; font-size: 56px; color: #fff; text-shadow: 0 4px 0 #1b2a55; letter-spacing: 2px; }
-    #pick .row { display: flex; gap: 28px; flex-wrap: wrap; justify-content: center; }
-    #pick a { display: block; width: 300px; padding: 26px 20px; border-radius: 26px; border: 5px solid #1b2a55; text-decoration: none;
+    #pick h1, .pick h1 { margin: 0; font-size: 56px; color: #fff; text-shadow: 0 4px 0 #1b2a55; letter-spacing: 2px; }
+    #pick .row, .pick .row { display: flex; gap: 28px; flex-wrap: wrap; justify-content: center; }
+    #pick a, .pick .row a { display: block; width: 300px; padding: 26px 20px; border-radius: 26px; border: 5px solid #1b2a55; text-decoration: none;
       text-align: center; color: #1b2a55; background: #fff; box-shadow: 0 8px 0 #1b2a55; }
-    #pick a:hover, #pick a:focus { transform: translateY(-3px); outline: none; background: #fff7c9; }
-    #pick a b { display: block; font-size: 30px; margin-bottom: 8px; }
-    #pick a span { font-size: 16px; }
+    #pick a:hover, #pick a:focus, .pick .row a:hover, .pick .row a:focus { transform: translateY(-3px); outline: none; background: #fff7c9; }
+    #pick a b, .pick a b { display: block; font-size: 30px; margin-bottom: 8px; }
+    #pick a span, .pick a span { font-size: 16px; }
     #pick a.mil { background: #1c2230; color: #dfe6f2; border-color: #7d8aa3; box-shadow: 0 8px 0 #0a0d14; }
     #pick a.mil:hover, #pick a.mil:focus { background: #2a3347; }
+    .pick .row a.boss { background: #ffe1d6; }
+    .pick .back { color: #1b2a55; font-size: 18px; }
   </style>
 </head>
 <body>
@@ -39,15 +41,30 @@
         <a id="pick-mil" class="mil" href="?cast=mil"><b>Strike Force</b><span>The military version, harder and darker</span></a>
       </div>
     </div>
+    <div id="stage" class="pick">
+      <h1>WHERE TO?</h1>
+      <div class="row">
+        <a data-stage="harbour" data-mode="waves"><b>Harbour</b><span>Monster waves at the docks</span></a>
+        <a data-stage="canyon" data-mode="waves"><b>Sunny Canyon</b><span>Monster waves in the red rocks</span></a>
+        <a data-stage="harbour" data-mode="boss" class="boss"><b>Boss Battle</b><span>One giant monster. Team up!</span></a>
+      </div>
+      <a class="back" href="play.html">Back</a>
+    </div>
   </div>
   <script type="module">
-    // Version menu: with no `cast` in the address, ask first. Test and tool runs (manual, bot, phase, wave) skip the menu.
+    // Version menu: with no `cast` in the address, ask first. Then the teen game asks where to play (stage and mode).
+    // Test and tool runs (manual, bot, phase, wave) skip both menus.
     const q = new URLSearchParams(location.search);
-    const skip = q.has('cast') || q.has('manual') || q.has('bot') || q.has('phase') || q.has('wave');
-    if (skip) import('/src/play/main.ts');
-    else {
+    const tool = q.has('manual') || q.has('bot') || q.has('phase') || q.has('wave');
+    const link = (set) => { const u = new URLSearchParams(location.search); for (const k in set) u.set(k, set[k]); return '?' + u; };
+    if (tool || q.get('cast') === 'mil' || (q.has('cast') && (q.has('stage') || q.has('mode')))) import('/src/play/main.ts');
+    else if (q.has('cast')) {
+      const el = document.getElementById('stage'); el.style.display = 'flex'; window.__ready = true;
+      for (const a of el.querySelectorAll('.row a')) a.href = link({ stage: a.dataset.stage, mode: a.dataset.mode });
+      el.querySelector('.row a').focus();
+    } else {
       const el = document.getElementById('pick'); el.style.display = 'flex'; window.__ready = true;
-      for (const a of el.querySelectorAll('a')) { const u = new URLSearchParams(location.search); u.set('cast', a.id === 'pick-mil' ? 'mil' : 'teen'); a.href = '?' + u; }
+      for (const a of el.querySelectorAll('a')) a.href = link({ cast: a.id === 'pick-mil' ? 'mil' : 'teen' });
       document.getElementById('pick-teen').focus();
     }
   </script>

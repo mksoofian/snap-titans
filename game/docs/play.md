@@ -1171,6 +1171,67 @@ through the weapons module's `claw` (and `crusher` for the clamps), its stagger 
   machines' first-person eyes are untested guesses (Aspidochelone's is on its head 7.7 m forward of its body).
   Whiffs: about 1 in 4 bot presses (the monster walks or dives away mid-chain; a held chain keeps swinging).
 
+## Standing-form consistency pass (military) (consistency owner, 29 Nov; `cast=mil` only, the teen cast untouched by this section)
+Owner, playing Strike Force: "Military mode standing characters still not consistent." The five standing forms keep
+their own move sets (R23) but now play, read and frame by ONE rule set. Audit, stills, contact sheets and scripts:
+`.work/round2/consist/` (`audit.md` the table, `stills.sh` / `shotlib.js` the stills, `sheet.mjs` the contact sheets
+`stills/sheet-<state>.png`, `audit.js` / `motion.js` / `bot_mil.js` the numbers).
+- Rules shared by all five (`machines/milstyles.ts` `shared()`, applied after the per-machine tables):
+  - buttons as before (LIGHT in reach = the chain, out of reach = the gun; the switch is the first light hit's reach
+    + its lunge + 4 m for everyone); light reach 12 m from the chest on all five (Ladon 13-14 m: the crane arm; was 15-18 m;
+    its light hits 24 / 24 / 32 for the shorter reach); dash attacks reach 12 m;
+  - signature refill 6 s on all five (was 5-7 s); signature damage 56-70 (Kitsune 30 -> 56, Behemoth 90 -> 70, Phoenix 48 -> 60,
+    Ladon 72 -> 66); Behemoth's blade slam 90 -> 80;
+  - armour (hits x0.5) on every heavy and every signature, never on a light strike (Behemoth's headbutt lost it); the dash
+    attack is invulnerable while it drives, at 22 m/s, never armoured; no other invulnerable windows (Phoenix's rising
+    rotor and the shell spin are armoured now);
+  - block: front 80 deg, x0.3; raised within 0.25 s before the hit = no damage AND a counter for every machine (its own
+    first light strike, 40 + stagger 1.2; Aspidochelone keeps its counter bash). Was: Aspidochelone only, arcs 70-100 deg, x0.1-0.35;
+  - key-track body lunge `dz` capped at 1.2 m (the lunge assist moves the machine; dz up to 2.8 m slid the body off its feet and
+    snapped back at the end of the move: the Aspidochelone "position jump");
+  - stand-up / back to vehicle 0.98 s on all five (unchanged, measured); taking a hit with no move playing: the same 0.32 s flinch
+    (body back, head down, elbows / knees bend) on all five (there was no reaction at all).
+- Elbows and knees (all five): `machines/forms.ts` `LowRole` (`foreL / foreR / shinL / shinR`), `Joint` (`at`, parent, axis,
+  sign), `FORMS[id].joints`, Pose channels `el / er` (elbow; Phoenix: outer-wing flap about mid span; Aspidochelone: hind
+  knees) and `kl / kr` (knees). The lower segment bends about its joint, then rides its parent limb (`machines/index.ts`
+  `roleXf`). The standing detail (`standkit.ts`) is split per segment; Kitsune's bogies and Behemoth's tracks sit on the
+  shin and their far half (the thigh) is counter-bent by the knee channel. `MIL_REST` = the stance bend (elbows 26-30,
+  knees 8-12). `articulate()` writes the channels for every move from its hits: the striking limb chambered (80-85)
+  before the hit, straight at it (6), half bent after (35); the other arm in guard (40); supporting knees bend with a crouch;
+  Phoenix's outer wings dip on the wind-up and fling up through the cut. Walk: the swinging leg lifts its foot (knee 30).
+- Legs: `FORMS[id].ground` (Aspidochelone: all four legs, the hind pair included, stand on the ground and never ride the
+  shell); a body turn past 45 deg (spins) carries the legs along (it used to spin the torso on planted legs). Stride:
+  `MIL_SWING` (Kitsune 22, Behemoth 18, Ladon 18, Phoenix 24, Aspidochelone 16 deg) and `FORMS[id].legLen`: the walk phase runs
+  at pi v / (2 L sin(swing)), so a half cycle sweeps the foot back the distance the body walks (game/index.ts formTick).
+- Colour: the standing detail uses the machine's BASE armour (olive / grey) on its plates and the machine's colour only on stripes
+  and markings (chest chevron or belt, shin and thigh stripes, brow, fist bands, shell rim); the re-seated vehicle modules get a muted
+  second colour attribute while the machine stands (`milMute` in machines/index.ts: saturated paint -> BASE; glow and hazard yellow
+  kept; swapped back in the vehicle seats, so the combine and CHIMERA keep their paint).
+- Third-person camera (`fxcam/cam.ts`, `MIL_STAND_SIZE` / `MIL_STAND_H`): one rule from each form's measured size: orbit
+  distance 1.85 x size, orbit centre at half its height, shoulder offset 0.42 x size, the orbit never steeper than 0.5 rad
+  down while standing. (Was the vehicle chase x a per-machine factor: Phoenix 28.5 m, Aspidochelone's head cut off.)
+- First person (`MIL_EYE`, `MIL_FP_HIDE_HEAD` in milstyles.ts, `milSpec` in fxcam/fpview.ts): the eye rides the BODY mesh
+  (leans and lunges with the chest, never swings with the head's look) above and just behind the striking limbs; fov 80 and
+  the same follow / pull-out for all five; the head is hidden only where the eye sits over it (Kitsune, Behemoth, Ladon);
+  Phoenix looks over its back (both wings in the lower frame), Aspidochelone from its neck over its own head and beak.
+  Guards (`fpGuard`) re-tuned so the fists sit in the lower frame.
+- Hit effects (milbrawl.ts `fxScale`, fxcam/index.ts `ember.stagger`): a brawl hit's contact effects (sparks, glint, ring,
+  chips, wound, shake) at 0.42 of their size in third person, 0.22 in first person (was 1-2: a white-out of the frame); the
+  extra finisher ring 2.2 x big, no glint, none in first person; a stagger landed while the player stands draws no screen
+  flash and a 0.3 size ring. Block flash 2.5 / ring 4 (was 7 / 7).
+- AI (`game/index.ts` aiForm / aiStand, `MIL_AI_NEAR` 55 m): a Ridgeback up within 30 m is fought even by Behemoth on the
+  trench, Ladon on a tow (it lets go) and during the LINK 80 % gathering; a brawl turn: a machine that has not stood for 20 s
+  takes 15 s off its job when a Ridgeback is up within 55 m; it attacks once its chest is within 14 m of the body.
+- Measured 29 Nov (headless 960x540, `manual=1`): see `.work/round2/consist/audit.md` (before / after per machine). Bot
+  `cast=mil` (`bot-after.txt`, 210 s game time, CHIMERA at 57 s): AI moves Behemoth 22, Ladon 42, Phoenix 70,
+  Aspidochelone 33 (before 0 / 0 / 12 / 7); peak 278 draw calls / 546k triangles. `nochimera=1` (`bot-after-nochim.txt`,
+  181 s): Behemoth 53, Ladon 168, Phoenix 153, Aspidochelone 48 moves (before 0 / 0 / 12 / 7), hand-to-hand share of damage
+  85-99 % per machine; peak 286 calls / 533k (was 208 / 529k: the four lower-limb meshes per machine; they cast no shadow).
+- Not done / still wrong: feet are not planted (no foot IK; on the crude planted-foot measure the stance foot still moves
+  at 80-136 % of the walk speed, it no longer dips through the ground); the monster's own glowing wound discs and core glow
+  (ember side) still cover the middle of the frame at melee range; Behemoth's fists are only partly in the first-person
+  frame at idle (13 % of the forearm on screen; 47 % mid punch); the AI brawl counts still differ about 3x between machines.
+
 ## TITAN, military (R21) (TITAN owner, 29 Nov; `cast=mil` only, the teen cast untouched by this section)
 Ruling: play-round2.md R21 (with R22 / R23 as they apply to it). Code: `src/play/miltitan/` (`rig.ts` the rig on the real
 model, `moves.ts` key poses, `bot.ts` the bot as TITAN, `hud.ts` the blaster row), `src/play/game/miltitan.ts` (the
@@ -1270,3 +1331,86 @@ pause sheet rows), `fxcam/fpview.ts` (first person allowed for TITAN in `cast=mi
   saw's blur disc is a flat gold ring; the hook's head does not leave the crane arm (a separate projectile on the cable);
   the mortar shells come from the rotor hubs' engine pods; the bot never landed a perfect block; the first-person eye is
   only checked in one still (the left arm and shield are out of frame).
+
+## Round 6: Sunny Canyon stage (canyon owner, round 6; TEEN only, `cast=mil` untouched)
+- What: a second teen stage, a red-rock desert quarry canyon in bright daylight. Selected by `?stage=canyon`
+  (`cast.ts STAGE`; teen only, anything else plays the harbour; `cast=mil` always plays its night quarter).
+- Kept the same: the play footprint and every rule the game reads through `LevelLike`. Inside the 215 m square the
+  heights are the harbour's (groundY, trench ring, deck, build site circle, rail yard, wagons, roads, start); every
+  harbour steering solid is still there (the town blocks become layered rock buttes in the same footprints, the port
+  trucks become dump trucks with the same solids). `src/play/game/*` needed no change. The harbour (`stage` absent) and
+  `cast=mil` stills match the ones from before the change (`.work/round6/canyon/shots/before-*` vs `after-*`).
+- New file `level/canyon.ts`: rock buttes (stacked low-poly prisms in strata colours, flat pale caps, the odd hoodoo),
+  far mesas on the plateau (no shadow pass), a rock arch (x 128, z 168), a plank bridge between two rock pillars
+  (x -186, z -12..46), a quarry conveyor with a crusher house and an ore heap (x 168..204, z 96..136), three
+  excavators, ore heaps, an oasis pond with five palms under a waterfall (x 222, z -40; outside the arena clamp),
+  instanced cacti / boulders (big ones are solids) / scrub, riverbed pebbles, tyre tracks (no depth write, so the ink
+  outline never traces them), the pond / waterfall / foam animation (`buildCanyonWater`).
+  New solids keep 18 m off the monster spawn spots (`SPAWNS` copied from game/index.ts) and out of the build site.
+- `terrain.ts` (behind `CANYON`): outside the 215 m square the ground climbs as terraced red-rock walls to a plateau
+  44..70 m up (a pass where the south road leaves, a basin for the pond); a ground shader paints wavy strata bands
+  (`ROCK`, 4.5 m) on every steep face; sand / packed-dirt road / dry riverbed / oasis grass colours; warm trench ring.
+  `sky.ts buildDaySky` takes an optional look (sun, sky colours, cloud cover; the default is the harbour's sky).
+  `level/index.ts`: canyon sun (SE, about 38 degrees up), warm haze 0xe6d6c2 fog 280..1500 m, exposure 0.88, warm
+  bounce in the hemisphere light and the environment floor.
+- Budget, 5 minutes of bot fight from `goto('fight')` (headless 960x540, shadow pass included, same code for all
+  three): canyon peak 141 draw calls / 478k triangles, harbour 136 / 464k, `cast=mil` 222 / 525k.
+- Scripts and stills: `.work/round6/canyon/` (`stills.sh`, `close.sh`, `budget.sh`, `shots/`).
+- Gaps: rock buttes repeat one recipe (stacked prisms); the waterfall is a scrolling ribbon (no spray); the ink outline
+  draws faint scratches on the steep cliff grid; the riverbed is colour only; no human has played it; the start card
+  text is unchanged.
+
+## Round 6: monster kinds and boss (monsters owner, round 6; TEEN only, `cast=mil` always spawns the plain Ridgeback)
+- What: three new monster kinds and a boss for the teen game, so waves feel different. Every kind is the SAME
+  Ridgeback rig, model (`ridgeback.glb`) and code path (`ember/index.ts`): a kind is a parameter of a slot
+  (`spawn(at, core, tune, kind)`), set by `applyKind`: one uniform root scale, a scale per rig part (body, head, tail,
+  legs, ridge), a hide tint, its glow colour (cracks, slits, core, core light; the GLB's emissive map is greyed once by
+  `model.ts grayEmissiveMap` and tinted), a few merged code-built extras per rig part (`ember/kinds.ts kindExtras`: one
+  solid mesh and at most one glow mesh, which uses the slot's crack material so it breathes and drains with the glow)
+  and its move set. Numbers: `ember/kinds.ts KINDS`. A Ridgeback keeps every number exactly as before.
+- Kinds (sizes x the Ridgeback; core = the wave's core x hp):
+  | kind | look | moves | numbers |
+  | --- | --- | --- | --- |
+  | Ridgeback | as before, orange | burrow, breach, ridge slam, tail sweep, slag throw | hp x1 |
+  | Dasher | 60 %, lean, long legs, bone horns and fins, teal flank stripes, teal glow | never burrows (comes up where it spawns); runs in at 15 m/s, a quick claw swipe (ring 10 m at the machine, wind-up 0.6 s x tells, 16 dmg x wave damage), runs 48 m out, then rests 1.8 s panting with its core open; comes in pairs | hp x0.45 |
+  | Stomper | 140 %, wide, purple-grey armour plates, spiked club tail, brow plate and short horns, purple glow | slow walker (3.6 m/s); GROUND POUND when a machine is within 26 m: rears up for 1.9 s x tells (about 2.8 s in the kid waves) over a 30 m ring on the ground, then a shockwave (32 dmg x wave damage); drive out of the ring or jump (flying / hopping machines are skipped); the core opens 5 s after every pound; club tail sweep as the Ridgeback's (scaled) | hp x1.5, pushes and drags x0.6 |
+  | Spitter | 100 %, sand hide, a row of glowing yellow crystals on its back, a glowing throat sac and bone teeth | walks to keep 48..85 m from the nearest machine (or CHIMERA); every 3.2 s lobs 2 slow glowing blobs (wind-up 0.9 s x tells, 2.4 s flight on a high arc) that land EXACTLY on marked ground circles (9 m, shown from the wind-up until they land; one on the machine, one 13 m to the side; 14 dmg x wave damage); weak up close: its core stays open while a machine is within 26 m, and it does not spit then | hp x0.7 |
+  | King Crag (boss) | 200 %, red, a crown of bone horns, armour plates, red crystals, club tail | walker; phase 1 (above 66 %): the Ridgeback's slam, sweep and throw (scaled x2); phase 2: + the ground pound (40 m ring); phase 3 (below 33 %): + blob volleys of 3 and a claw swipe; at each phase change it roars (core open 2.5 s) and the banner says "KING CRAG IS ANGRY!" | core = wave-1 core x 7 |
+- Everything scales with the kind: weapon hit box and core sphere ride the scaled body frame (`weapons/target.ts`:
+  `closest()` answers world metres via the new optional `scale`), slam / sweep / breach radii, CHIMERA pin and
+  keep-off distances, separation and spread between monsters, the AI's steering length, the breach rise, wrecks.
+  Walkers fight CHIMERA where they stand (no burrow flank); pin, hold, grapple, drag, toss, topple, stun all work on
+  them (their wind-up is cancelled). Attack wind-ups report as the Ridgeback's (`windup`: pound = 'slam', swipe =
+  'sweep', spit = 'throw') so the AI, the bot and the kid HUD warnings work unchanged. New event `ember.spit`
+  (the game applies it as area damage; fxcam draws a splash); `ember.tell` takes an optional `radius` for the ring.
+- Teen wave table (`game/rules.ts kidKinds`; speed, tells, damage and core from `kidWave` as before):
+  | wave | kinds (spawn order) | at once |
+  | --- | --- | --- |
+  | 1 | Ridgeback (the lesson) | 1 |
+  | 2 | Dasher, Dasher | 2 |
+  | 3 | Stomper | 1 |
+  | 4 | Spitter, Ridgeback | 2 |
+  | 5 | Dasher, Dasher, Stomper | 2 |
+  | 6 | Spitter, Stomper, Ridgeback | 2 |
+  | 7+ | four mixes in turn (4 to 6 monsters, all kinds) | up to 3 |
+  The wave banner names them ("2 Dashers are coming!", "A Spitter and a Ridgeback are coming!") and adds the kind's
+  tip the first time it comes ("Drive out of the ring when it stomps!"). The kid HUD's monster panel shows the kind's
+  name (KING CRAG in the boss fight).
+- Boss mode: `?mode=boss` (cast.ts `MODE`, teen only): the fight starts against King Crag alone ("BOSS FIGHT!"
+  banner), the monster panel's health bar is its health; beating it ends the run with the win card ("YOU WON!",
+  time, PLAY AGAIN = the big button restarts).
+- Flags and test hooks: `kind=<ridgeback|dasher|stomper|spitter|boss>` forces every spawn (wave 1 included) to that
+  kind (teen only). `window.__gameInfo`: `kinds` (live monsters' kinds), `waveKinds` (this wave's list),
+  `spawnedKinds` (every spawn this run, in order), `forceKind`, `boss`, `bossPhase`. Each `EmberLike` has `kind`,
+  `kindName`, `size`, `bossPhase`. The monster viewer `play-ember.html?day=1&kind=stomper` (`__view.set({ kind })`).
+- Checked (headless bot runs, `.work/round6/monsters/`): teen 300 s bot (no flag) wave 6, 10 kills (before: wave 6, 8),
+  every kind met in order; `kind=dasher` 120 s: 4 Dashers killed, 4 swipes wound up, hit by guns, robot claws and
+  CHIMERA; `kind=stomper`: 3 killed, pounds wound up and landed (30-34 m ring); `kind=spitter`: 3 killed, 20 circles
+  marked, 12 blobs landed (6 damage taken in all: easy to dodge); `mode=boss`: King Crag beaten in 81 s by the bot
+  (phases 66 % / 33 % reached, pound and swipe landed), the win card shows. `cast=mil` 120 s bot is identical with and
+  without these changes (first kill 77 s, wave 3 at 110 s, peak 235 calls / 513k triangles; the shift from the round's
+  earlier baseline of 78 s / 209 calls came from other owners' concurrent changes, measured on a copy without ours).
+  Peak frame: teen 300 s 137 draw calls / 406k triangles; boss 132 / 367k.
+- Gaps: no human has played the kinds; extras are blocky code-built pieces (the Stomper's and King Crag's side armour
+  reads as boxes); CHIMERA's claw holds keep a Stomper from starting pounds most of the time; the bot beats King Crag
+  mostly as the Grand Titan, so its blob phase rarely shows; ground rings stay orange for every kind.

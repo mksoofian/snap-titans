@@ -42,6 +42,8 @@ export interface BoxTargetOpts {
   plateAbove?: number;
   alive?: () => boolean;
   aim?: (out: THREE.Vector3) => THREE.Vector3;
+  /** round 6: the frame's uniform world scale (a monster kind's size) so closest() answers world metres; default 1 */
+  scale?: () => number;
 }
 
 const _inv = new THREE.Matrix4(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _d = new THREE.Vector3(), _c = new THREE.Vector3(), _n = new THREE.Vector3();
@@ -120,9 +122,9 @@ export function createBoxTarget(o: BoxTargetOpts): WeaponTarget {
         Math.max(oy, Math.min(oy + hy, _a.y)),
         Math.max(oz - hz, Math.min(oz + hz, _a.z)),
       );
-      const d = _a.distanceTo(_b);
+      const d = _a.distanceTo(_b), k = o.scale ? o.scale() : 1;
       outPoint.copy(_b).applyMatrix4(o.frame.matrixWorld);
-      return d;
+      return k === 1 ? d : d * k;
     },
     aimPoint(out) {
       if (o.aim) return o.aim(out);
@@ -147,5 +149,6 @@ export function emberTarget(ember: EmberLike, id = 'ridgeback'): WeaponTarget {
     core: { world: (out) => ember.corePos(out), radius: TEEN ? 4.2 : 2.6, open: () => TEEN || ember.coreOpen > 0 },
     alive: () => ember.exposed && ember.state !== 'dead',
     aim: (out) => ember.aimPoint(out),
+    scale: () => ember.size ?? 1,
   });
 }

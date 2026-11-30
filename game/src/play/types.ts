@@ -798,11 +798,20 @@ export interface EmberLike {
   /** false while the slot is free (never spawned, or dead and turned into a wreck) */
   readonly spawned?: boolean;
   /** bring this slot up as a new Ridgeback: burrowed at `at`, with `coreMax` core health and the wave's tuning */
-  spawn?(at: THREE.Vector3, coreMax: number, tune: EmberTune): void;
+  spawn?(at: THREE.Vector3, coreMax: number, tune: EmberTune, kind?: string): void;
   /** the weapons target id for this Ember */
   readonly targetId?: string;
   /** free the slot at once (no wreck, no death): tests and the wave=N flag */
   despawn?(): void;
+  // ---- added round 6 (monster kinds, TEEN only; cast=mil is always 'ridgeback'). Optional. ----
+  /** 'ridgeback' | 'dasher' | 'stomper' | 'spitter' | 'boss' (ember/kinds.ts) */
+  readonly kind?: string;
+  /** the kind's name for the player ('Ridgeback', 'Dasher', ..., 'King Crag') */
+  readonly kindName?: string;
+  /** uniform size of the body (root scale; 1 = the Ridgeback) */
+  readonly size?: number;
+  /** the boss's phase: 0 above 66 % health, 1 above 33 %, 2 below */
+  readonly bossPhase?: number;
 }
 /** the horde: the live Ember slots, the player's focus, wrecks and the Scuttler swarm */
 export interface HordeLike {

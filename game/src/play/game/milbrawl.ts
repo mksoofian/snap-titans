@@ -27,13 +27,19 @@ const clamp = (x: number, a: number, b: number): number => Math.max(a, Math.min(
 /** a monster staggered by a brawl hit cannot be staggered again for this long after it ends (s); knocked down: longer */
 const STUN_GAP = 3.5, DOWN_GAP = 7;
 const FADE = 0.18, CHAIN_GRACE = 0.35, DASH_ATK_WIN = 0.3;
+/** consistency pass: taking a hit standing (no move, no block): the same short flinch on all five (s, key track) */
+const FLINCH = 0.32;
+const FLINCH_KEYS: Key[] = [[0, {}], [0.3, { bp: -9, hp: -14, dz: -0.5, dy: -0.15, al: 10, ar: 10, el: 25, er: 25, kl: 14, kr: 14 }], [1, {}]];
+/** consistency pass: the contact effects of a brawl hit are drawn small (the striking limb and the fighter stay in view
+ *  at the moment of impact); in first person smaller again (no white-out of the frame) */
+const fxScale = (big: number | undefined, fp: boolean): number => (fp ? 0.22 : 0.42) * (1 + 0.35 * ((big ?? 1) - 1));
 
 type Kind = 'light' | 'heavy' | 'sig' | 'dash' | 'air' | 'counter' | '';
 interface BS {
   move: Move | null; kind: Kind; mu: number; ci: number; queued: '' | 'light' | 'heavy'; sinceEnd: number;
   tgt: EmberLike | null; lunged: number; hitI: number; hopped: boolean; dived: boolean; hitSet: Set<EmberLike>;
   fadeT: number; fadeTrack: Key[] | null; sigCd: number; block: boolean; blockT: number; dashSeen: number;
-  aiT: number; aiN: number;
+  aiT: number; aiN: number; flinchT: number;
 }
 export interface BrawlDeps {
   ctx: PlayCtx;
@@ -78,7 +84,7 @@ export function createMilBrawl(D: BrawlDeps): MilBrawl {
   const fx = ctx.fx;
   const S = {} as Record<MachineId, BS>;
   const mk = (): BS => ({ move: null, kind: '', mu: 0, ci: -1, queued: '', sinceEnd: 9, tgt: null, lunged: 0, hitI: 0, hopped: false, dived: false, hitSet: new Set(),
-    fadeT: 0, fadeTrack: null, sigCd: 0, block: false, blockT: 0, dashSeen: 9, aiT: 0, aiN: 0 });
+    fadeT: 0, fadeTrack: null, sigCd: 0, block: false, blockT: 0, dashSeen: 9, aiT: 0, aiN: 0, flinchT: 0 });
   for (const id of UNIT_ORDER) S[id] = mk();
   const stunAt = new Map<EmberLike, number>(), downAt = new Map<EmberLike, number>();
   const shoves: { e: EmberLike; vx: number; vz: number; t: number }[] = [];
@@ -217,7 +223,7 @@ export function createMilBrawl(D: BrawlDeps): MilBrawl {
       if (d > reach) return;
       dirV.subVectors(pb, pc); dirV.y *= 0.3; if (dirV.lengthSq() < 1e-4) dirV.set(fx0, 0, fz0); dirV.normalize();
       v2.copy(pb).addScaledVector(dirV, -1.5);
-      const got = D.strike(u, v2, dirV, h.dmg, h.big ?? 1, crusher);
+      const got = D.strike(u, v2, dirV, h.dmg, fxScale(h.big, u.id === D.active() && FP.k > 0.5), crusher);
       if (got) hit.push(got);
     };
     if (h.arc >= 180) { for (const e of D.embers) if (up(e)) tryE(e, h.reach); }
@@ -251,10 +257,7 @@ export function createMilBrawl(D: BrawlDeps): MilBrawl {
         e.toss?.(nx * h.toss, nz * h.toss, side, 0.8, 1.4); downAt.set(e, t + 2.2 + DOWN_GAP); stunAt.set(e, t + 2.2 + STUN_GAP); B.knockdowns++;
       } else if (h.stun && stunOk(e)) { e.stun?.(h.stun); stunAt.set(e, t + h.stun + STUN_GAP); B.staggers++; }
       if (!h.toss && h.knock) shoves.push({ e, vx: nx * h.knock / 0.3, vz: nz * h.knock / 0.3, t: 0.3 });
-      if (h.big && h.big > 1.25) {
-        fx.ring(pb, { radius: 5 * h.big, color: 0xffffff, life: 0.35, intensity: 2.6 });
-        fx.glint(pb, { size: 6 * h.big, color: 0xffffff, intensity: 3.4, life: 0.16 });
-      }
+      if (h.big && h.big > 1.25 && !(u.id === D.active() && FP.k > 0.5)) fx.ring(pb, { radius: 2.2 * h.big, color: 0xdfe9ff, life: 0.18, intensity: 1.2 });
     }
     if (hit.length && h.stop) ctx.events.emit('cam.hitstop', { frames: h.stop, at: pb });
     if (hit.length && (h.big ?? 1) > 1.25) ctx.events.emit('cam.shake', { amount: 0.45 * (h.big ?? 1), at: pb, distance: 0 });
@@ -280,6 +283,7 @@ export function createMilBrawl(D: BrawlDeps): MilBrawl {
   function timers(bs: BS, dt: number): void {
     bs.sigCd = Math.max(0, bs.sigCd - dt); bs.sinceEnd += dt; bs.dashSeen += dt;
     if (bs.fadeT > 0) bs.fadeT = Math.max(0, bs.fadeT - dt);
+    bs.flinchT = Math.max(0, bs.flinchT - dt);
   }
   function notReady(u: MachineUnit, bs: BS): boolean {
     if (!u.disabled && D.standK(u.id) >= 1) return false;
@@ -351,6 +355,7 @@ export function createMilBrawl(D: BrawlDeps): MilBrawl {
       if (bs.move) { track = bs.move.keys; uu = Math.min(1, bs.mu / bs.move.dur); keep = bs.move.keepWalk ?? 0; }
       else if (bs.block) { track = st.block.keys; uu = 0.5; tw = Math.min(1, bs.blockT / 0.1); keep = 1; }
       else if (bs.fadeT > 0 && bs.fadeTrack) { track = bs.fadeTrack; uu = 1; tw = bs.fadeT / FADE; keep = 1 - tw; }
+      else if (bs.flinchT > 0) { track = FLINCH_KEYS; uu = 1 - bs.flinchT / FLINCH; keep = 1; }
       else if (u.id === D.active() && FP.k > 0.02 && FP.kind === u.id) { track = st.fpGuard; uu = 0.5; tw = FP.k; keep = 1; }
       if (!track) { m.robotAnim(u.id, { track: null, trackW: 0, keepWalk: 1, lean: 0, bank: 0 }); return false; }
       m.robotAnim(u.id, { track, trackW: tw, keepWalk: keep, lean: 0, bank: 0 });
@@ -368,7 +373,7 @@ export function createMilBrawl(D: BrawlDeps): MilBrawl {
         const a = Math.abs(wrap(Math.atan2(at.x - u.root.position.x, at.z - u.root.position.z) - u.yaw));
         if (a <= st.block.arc * DEG || Math.hypot(at.x - u.root.position.x, at.z - u.root.position.z) < 4) {
           v3.set(u.root.position.x + Math.sin(u.yaw) * 3, u.root.position.y + st.chest, u.root.position.z + Math.cos(u.yaw) * 3);
-          fx.glint(v3, { size: 7, color: 0xdfe9ff, intensity: 3, life: 0.22 }); fx.ring(v3, { radius: 7, color: 0x9fc4ff, life: 0.35, intensity: 2 });
+          fx.glint(v3, { size: 2.5, color: 0xdfe9ff, intensity: 1.5, life: 0.12 }); fx.ring(v3, { radius: 4, color: 0x9fc4ff, life: 0.22, intensity: 1.2 });
           B.blocked++; B.by[u.id].blocked++;
           if (bs.blockT <= st.block.perfect) {
             B.perfect++;
@@ -378,6 +383,7 @@ export function createMilBrawl(D: BrawlDeps): MilBrawl {
           return amount * st.block.k;
         }
       }
+      if (!mv && amount > 0) bs.flinchT = FLINCH; // the same short flinch on all five
       if (mv?.armour) return amount * 0.5;
       return amount;
     },

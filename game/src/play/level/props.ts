@@ -12,7 +12,8 @@ import { hash01, Rng } from '../../core/rng';
 import type { LevelSolid } from '../types';
 import { TEEN } from '../cast';
 import { BOX_COLS, ContainerYard, containerMaterial, containerShip, dk, gantryCrane, inPort, quay, roadPaint, tug, warehouse } from './harbour';
-import { baseHeight, QUAY_X, QUAY_Z1, RING_OUT } from './terrain';
+import { baseHeight, CANYON, QUAY_X, QUAY_Z1, RING_OUT } from './terrain';
+import { buildCanyonSet, canyonRock, dumpTruck } from './canyon';
 
 // ------------------------------------------------------------------------------------------------- merger
 const _col = new THREE.Color();
@@ -177,9 +178,12 @@ export function buildProps(rules: PlaceRules): Props {
   // harbour-side blocks become container stacks or warehouses, the rest clean town buildings; nothing in the sea
   const sm = new Merger();
   const near = new ContainerYard(), far = new ContainerYard();
+  // round 6 canyon: every block becomes a layered rock butte in the same footprint (near: rm, shadows; far: fm, none)
+  const rm = new Merger(), fm = new Merger();
   let ruinN = 0;
   const dayRuin = (cx: number, cz: number, w: number, d: number, h: number, yaw: number, farB: boolean, offU: number, offV: number): void => {
     const id = ruinN++;
+    if (CANYON) { canyonRock(farB ? fm : rm, cx, cz, w, d, h, yaw, farB, id); return; }
     if (gy(cx, cz) < -2 || (cx > QUAY_X - 6 && cz < QUAY_Z1 + 20)) return; // sea or quay edge
     if (!farB && inPort(cx, cz)) {
       if (hash01(id, 331) < 0.42) warehouse(sm, cx, cz, w - 1, d - 1, Math.min(14, 7 + h * 0.3), yaw, id);
@@ -254,10 +258,12 @@ export function buildProps(rules: PlaceRules): Props {
   const fac = TEEN ? null : facadeTextures();
   const bmat = fac ? new THREE.MeshStandardMaterial({ vertexColors: true, map: fac.map, emissiveMap: fac.emissive, emissive: new THREE.Color(0.75, 0.73, 0.68), roughness: 0.92, metalness: 0 })
     : new THREE.MeshStandardMaterial({ vertexColors: true, map: dayFacadeTexture(), roughness: 0.8, metalness: 0 });
-  const bmesh = new THREE.Mesh(bm.build(), bmat);
-  bmesh.name = 'ruins';
-  bmesh.castShadow = true; bmesh.receiveShadow = true;
-  statics.push(bmesh);
+  if (bm.count > 0) {
+    const bmesh = new THREE.Mesh(bm.build(), bmat);
+    bmesh.name = 'ruins';
+    bmesh.castShadow = true; bmesh.receiveShadow = true;
+    statics.push(bmesh);
+  }
 
   // ---------------------------------------------------------------- rail yard + street furniture (one merged mesh)
   const TRACKS = [28, 37, 46, 55, 64], RX0 = 64, RX1 = 210;
@@ -305,7 +311,8 @@ export function buildProps(rules: PlaceRules): Props {
     }
     solids.push({ x, z, r: 4.3, h: 3.6, kind: 'truck', active: true });
   };
-  if (TEEN) { portTruck(19, -112, 0.12, 0x3a6fb0, 0xb8433a); portTruck(-40, -101, Math.PI / 2 + 0.2, 0xd9a93a, 0x3f8f6a); }
+  if (CANYON) { dumpTruck(sm, solids, 19, -112, 0.12, 0x3a6fb0); dumpTruck(sm, solids, -40, -101, Math.PI / 2 + 0.2, 0xc8392e); }
+  else if (TEEN) { portTruck(19, -112, 0.12, 0x3a6fb0, 0xb8433a); portTruck(-40, -101, Math.PI / 2 + 0.2, 0xd9a93a, 0x3f8f6a); }
   else {
     truck(19, -112, 0.12);
     truck(-40, -101, Math.PI / 2 + 0.2);
@@ -314,7 +321,7 @@ export function buildProps(rules: PlaceRules): Props {
   const WT = { x: -112, z: 44 }, wy = gy(WT.x, WT.z);
   for (const [lx, lz] of [[-3, -3], [3, -3], [-3, 3], [3, 3]]) sm.box(WT.x + lx, wy + 8, WT.z + lz, 0.5, 16, 0.5, STEEL, 0, lz * 0.03, -lx * 0.03);
   for (const h of [5, 10]) { sm.box(WT.x, wy + h, WT.z - 3, 6.5, 0.25, 0.25, STEEL); sm.box(WT.x, wy + h, WT.z + 3, 6.5, 0.25, 0.25, STEEL); sm.box(WT.x - 3, wy + h, WT.z, 0.25, 0.25, 6.5, STEEL); sm.box(WT.x + 3, wy + h, WT.z, 0.25, 0.25, 6.5, STEEL); }
-  sm.cyl(WT.x, wy + 19, WT.z, 5, 5, 6, TEEN ? 0x7fb0d8 : 0x737a80, 20); sm.cyl(WT.x, wy + 23, WT.z, 0.3, 5.3, 2.4, TEEN ? 0xeeeeea : 0x5d6268, 20);
+  sm.cyl(WT.x, wy + 19, WT.z, 5, 5, 6, CANYON ? 0xd2553c : TEEN ? 0x7fb0d8 : 0x737a80, 20); sm.cyl(WT.x, wy + 23, WT.z, 0.3, 5.3, 2.4, TEEN ? 0xeeeeea : 0x5d6268, 20);
   solids.push({ x: WT.x, z: WT.z, r: 5, h: 24, kind: 'tower', active: true });
   // far tower cranes
   const crane = (x: number, z: number, yaw: number, h: number): [number, number, number] => {
@@ -329,11 +336,14 @@ export function buildProps(rules: PlaceRules): Props {
     sm.box(x + 30 * s, y + h - 6, z + 30 * c, 0.15, 13, 0.15, 0x2a2a2a);
     return [x, y + h + 7.2, z];
   };
-  const craneTops = [crane(TEEN ? -170 : 250, 310, 2.4, 62), crane(-330, 260, 0.9, 70), crane(200, -360, -1.2, 58)];
+  // round 6: no harbour tower cranes on the canyon rim
+  const craneTops: [number, number, number][] = CANYON ? [] : [crane(TEEN ? -170 : 250, 310, 2.4, 62), crane(-330, 260, 0.9, 70), crane(200, -360, -1.2, 58)];
   // searchlight housings (none in daylight)
   const searchBases: [number, number, number][] = TEEN ? [] : [[-140, gy(-140, 150) + 1.5, 150], [190, gy(190, -40) + 1.5, -40]];
   for (const b of searchBases) { sm.cyl(b[0], b[1] - 0.8, b[2], 1.4, 1.6, 1.6, DARK, 14); sm.cyl(b[0], b[1] + 0.3, b[2], 1.1, 1.1, 1.2, 0x8b9096, 14); }
-  if (TEEN) {
+  let canyonSet: ReturnType<typeof buildCanyonSet> | null = null;
+  if (CANYON) canyonSet = buildCanyonSet({ sm, rm, solids, clear, busy: (x, z, pad) => inYard(x, z, pad) || onRoad(x, z, pad) || inStart(x, z, pad) });
+  else if (TEEN) {
     // the harbour: quay wall, ship-to-shore cranes, a berthed container ship, a tug, ships out at sea, quay rows
     quay(sm, -620, QUAY_Z1 + 6);
     // cranes stand in the yard's band (no blocks there), clear of the converted blocks north and south
@@ -450,7 +460,7 @@ export function buildProps(rules: PlaceRules): Props {
       const a = rr.range(0, Math.PI * 2), d = Math.sqrt(rr.next()) * spread;
       const x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d, s = big * rr.range(0.25, 1) * (1 - 0.5 * d / spread);
       if (!clear(x, z, s)) continue;
-      rocks.push({ x, z, s, sy: rr.range(0.35, 0.8), yaw: rr.range(0, 6.28), c: rr.pick(TEEN ? [0xb2aa9a, 0x9d9585, 0xc4baa6, 0x8f8778] : [0x77726a, 0x66625c, 0x847e74, 0x58554f]) });
+      rocks.push({ x, z, s, sy: rr.range(0.35, 0.8), yaw: rr.range(0, 6.28), c: rr.pick(CANYON ? [0xc98a5c, 0xb8704a, 0xd9a272, 0xa9603e] : TEEN ? [0xb2aa9a, 0x9d9585, 0xc4baa6, 0x8f8778] : [0x77726a, 0x66625c, 0x847e74, 0x58554f]) });
     }
   };
   for (let i = 0; i < 26; i++) pile(rr.range(-180, 180), rr.range(100, 200), 9, 7, 2.6);          // the slope
@@ -526,7 +536,15 @@ export function buildProps(rules: PlaceRules): Props {
     return mesh;
   });
 
-  if (TEEN) {
+  if (canyonSet) {
+    const rmat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0, flatShading: true });
+    const rmesh = new THREE.Mesh(rm.build(), rmat);
+    rmesh.name = 'canyon-rocks'; rmesh.castShadow = true; rmesh.receiveShadow = true;
+    const fmesh = new THREE.Mesh(fm.build(), rmat);
+    fmesh.name = 'canyon-mesas'; fmesh.receiveShadow = true; // far: no shadow pass
+    statics.push(rmesh, fmesh, ...canyonSet.statics);
+    instanced.push(...canyonSet.instanced);
+  } else if (TEEN) {
     // one instanced mesh for every container (yard, quay, ships, trucks): one draw call (+ its shadow pass)
     near.merge(far);
     instanced.push(near.build('containers', true, containerMaterial()));

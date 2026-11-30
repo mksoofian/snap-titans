@@ -14,13 +14,17 @@ import { buildAsh, buildDaySky, buildSearchlights, buildSkyDome, buildStreak, DA
 import { buildProps } from './props';
 import { buildSea } from './harbour';
 import { TEEN } from '../cast';
-import { baseHeight, buildDeck, buildGround, buildPuddles, buildTrenchRing, configureRing, dugAt, HALF_SEG, profileY, RING_IN, RING_OUT, ringHit, ringSideFast, TL } from './terrain';
+import { baseHeight, buildDeck, buildGround, buildPuddles, buildTrenchRing, CANYON, configureRing, dugAt, HALF_SEG, profileY, RING_IN, RING_OUT, ringHit, ringSideFast, TL } from './terrain';
+import { buildCanyonWater, CANYON_DAY, CANYON_ENV_FLOOR, CANYON_HAZE, CANYON_SKY, CANYON_SUN } from './canyon';
 
 const FOG = 0x1a2438;
 /** Daytime harbour (teen cast). Exposure for the post chain's Neutral tone mapping (renderer.toneMappingExposure,
  *  read by src/fx/post.ts every frame); the military cast keeps the night and exposure 1. */
-const DAY = { exposure: 0.92, fogNear: 220, fogFar: 1500, hemiSky: 0xd2e6ff, hemiGround: 0xa39478, hemi: 1.05, sun: 0xfff0da, sunI: 3.1, env: 0.55 };
-const KEY_DIR = TEEN ? SUN_DIR : MOON_DIR;
+const HARBOUR_DAY = { exposure: 0.92, fogNear: 220, fogFar: 1500, hemiSky: 0xd2e6ff, hemiGround: 0xa39478, hemi: 1.05, sun: 0xfff0da, sunI: 3.1, env: 0.55 };
+/** round 6: the Sunny Canyon stage (TEEN, `?stage=canyon`) has its own sun, haze and grade (level/canyon.ts) */
+const DAY = CANYON ? CANYON_DAY : HARBOUR_DAY;
+const HAZE = CANYON ? CANYON_HAZE : DAY_HAZE;
+const KEY_DIR = TEEN ? (CANYON ? CANYON_SUN : SUN_DIR) : MOON_DIR;
 
 export function createLevel(ctx: PlayCtx): LevelLike {
   // ---------------------------------------------------------------- the build site circle (R2) and the trench line
@@ -35,8 +39,8 @@ export function createLevel(ctx: PlayCtx): LevelLike {
   const group = new THREE.Group();
   group.name = 'level';
   ctx.scene.add(group);
-  ctx.scene.background = new THREE.Color(TEEN ? DAY_HAZE : FOG);
-  ctx.scene.fog = TEEN ? new THREE.Fog(DAY_HAZE, DAY.fogNear, DAY.fogFar) : new THREE.Fog(FOG, 70, 720);
+  ctx.scene.background = new THREE.Color(TEEN ? HAZE : FOG);
+  ctx.scene.fog = TEEN ? new THREE.Fog(HAZE, DAY.fogNear, DAY.fogFar) : new THREE.Fog(FOG, 70, 720);
   const r = ctx.renderer;
   r.shadowMap.enabled = true;
   r.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -70,20 +74,22 @@ export function createLevel(ctx: PlayCtx): LevelLike {
   if (!TEEN) group.add(buildPuddles()); // the daytime harbour is dry
 
   // ---------------------------------------------------------------- sky
-  const sky = TEEN ? buildDaySky() : buildSkyDome();
+  const sky = TEEN ? (CANYON ? buildDaySky(1, CANYON_SKY) : buildDaySky()) : buildSkyDome();
   const ash = TEEN ? null : buildAsh();
   const streak = TEEN ? null : buildStreak();
   group.add(sky.mesh);
   if (ash && streak) group.add(ash.points, streak.mesh);
-  const sea = TEEN ? buildSea() : null;
+  const sea = TEEN && !CANYON ? buildSea() : null;
   if (sea) group.add(sea.mesh);
+  const water = CANYON ? buildCanyonWater() : null;
+  if (water) group.add(water.group);
   // daytime environment: the day sky (dim sun disc) over a pale ground, so shadow sides pick up sky blue, not black
   if (TEEN) try {
     const envScene = new THREE.Scene();
-    const skyCopy = buildDaySky(0.12).mesh;
+    const skyCopy = (CANYON ? buildDaySky(0.12, CANYON_SKY) : buildDaySky(0.12)).mesh;
     skyCopy.scale.setScalar(0.1); skyCopy.updateMatrix();
     envScene.add(skyCopy);
-    const floor = new THREE.Mesh(new THREE.CircleGeometry(140, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: new THREE.Color(0x8a8579) }));
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(140, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: new THREE.Color(CANYON ? CANYON_ENV_FLOOR : 0x8a8579) }));
     floor.position.y = -6; envScene.add(floor);
     const pm = new THREE.PMREMGenerator(r);
     ctx.scene.environment = pm.fromScene(envScene, 0, 0.1, 400).texture;
@@ -350,6 +356,7 @@ export function createLevel(ctx: PlayCtx): LevelLike {
       streak?.update(t);
       search?.update(t);
       sea?.update(t);
+      water?.update(t);
       // shadow box follows the action: 30 m ahead of the camera on the ground
       const cam = ctx.camera;
       cam.getWorldDirection(camFwd);

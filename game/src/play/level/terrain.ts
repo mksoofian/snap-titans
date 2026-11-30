@@ -7,11 +7,35 @@
 import * as THREE from 'three';
 import { hash01, Rng } from '../../core/rng';
 import { LEVEL, TRENCH_SIDES, type TrenchSide } from '../types';
-import { TEEN } from '../cast';
+import { STAGE, TEEN } from '../cast';
 
 /** Daytime harbour (teen cast): the quay edge (x) and the sea floor east of it. Everything west of x = 215 (the whole
  *  arena, clamp 202) keeps exactly the night heights, so groundY, the trench, the yard and the A* drive are unchanged. */
 export const QUAY_X = 240, SEA_Y = -1.1, QUAY_Z1 = 100;
+
+/** Round 6: the Sunny Canyon stage (TEEN only, `?stage=canyon`). Every canyon change in this file is behind CANYON;
+ *  inside the arena (|x|, |z| < 215) the heights are the harbour's, so groundY, the trench and the drive are unchanged. */
+export const CANYON = STAGE === 'canyon';
+/** canyon rock strata: a bottom-up cycle of bands STRATA_H m tall (the ground shader and the rock meshes share it) */
+export const ROCK = [0xb9603c, 0xcf8452, 0xdba673, 0xa9503a];
+export const ROCK_CAP = 0xe9c79a;
+export const STRATA_H = 4.5;
+export const strataColor = (y: number): number => ROCK[((Math.floor(y / STRATA_H) % 4) + 4) % 4];
+/** the oasis pond (outside the arena clamp) and the cliff foot where the waterfall comes down into it */
+export const POND = { x: 222, z: -40, r: 13, y: -0.7 };
+/** the dry riverbed: a sandy channel (colour only, no height change) from the pond across the south-east */
+export const RIVER: [number, number][] = [[212, -44], [182, -58], [152, -82], [128, -112], [116, -150], [92, -184], [70, -214], [52, -260]];
+export function riverDist(x: number, z: number): number {
+  let best = 1e9;
+  for (let i = 0; i < RIVER.length - 1; i++) {
+    const [ax, az] = RIVER[i], [bx, bz] = RIVER[i + 1];
+    const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
+    const d = Math.hypot(x - ax - dx * t, z - az - dz * t);
+    if (d < best) best = d;
+  }
+  return best + (vnoise(x * 0.06, z * 0.06, 17) - 0.5) * 3;
+}
 
 // ------------------------------------------------------------------------------------------------- noise + height
 function h2(ix: number, iz: number, seed: number): number { return hash01(ix * 73856093 ^ iz * 19349663, seed); }
@@ -57,6 +81,7 @@ export function baseHeight(x: number, z: number): number {
     h += (vnoise(x * 0.06, z * 0.06, 5) - 0.5) * 6 * Math.min(1, t * 2) + (vnoise(x * 0.21, z * 0.21, 6) - 0.5) * 1.6 * Math.min(1, t * 4);
   }
   const r = Math.max(Math.abs(x), Math.abs(z)) - 215;
+  if (CANYON) return canyonHeight(x, z, h, r);
   if (TEEN && x > 214) {
     // daytime harbour: a flat concrete apron to the quay (south of the headland), then the sea floor
     const quay = 1 - smooth(QUAY_Z1 - 10, QUAY_Z1 + 30, z);
@@ -68,6 +93,28 @@ export function baseHeight(x: number, z: number): number {
   }
   if (r > 0 && z > -150 && x > -150) h += r * 0.05 * (0.4 + vnoise(x * 0.02, z * 0.02, 9));
   return h;
+}
+
+/** canyon (round 6): outside the 215 m square the ground climbs as terraced red-rock walls to a plateau 44..70 m up,
+ *  with a pass where the south road leaves and a pond basin in the east corner under the waterfall */
+function canyonHeight(x: number, z: number, h: number, r: number): number {
+  const dp = Math.hypot(x - POND.x, z - POND.z);
+  if (r > 0) {
+    let start = 6 + 14 * vnoise(x * 0.018, z * 0.018, 14);
+    const nearPond = 1 - smooth(20, 45, dp);
+    start = start * (1 - nearPond) + 21 * nearPond;
+    const s = r - start;
+    let rise = r * 0.05;
+    if (s > 0) {
+      const H = 44 + 26 * vnoise(x * 0.006, z * 0.006, 15);
+      rise += 13 * smooth(0, 5, s) + 13 * smooth(9, 14, s) + (H - 26) * smooth(18, 80, s);
+      rise += (vnoise(x * 0.05, z * 0.05, 16) - 0.5) * 4 * smooth(0, 10, s);
+    }
+    const pass = z < 0 ? 1 - smooth(14, 30, Math.abs(x)) : 0;
+    h += rise * (1 - pass * 0.85);
+  }
+  const basin = 1 - smooth(POND.r - 3, POND.r + 2, dp);
+  return h + (-2.2 - h) * basin;
 }
 
 // ------------------------------------------------------------------------------------------------- trench profile
@@ -115,7 +162,12 @@ export function ringSideFast(x: number, z: number): boolean {
 export const ringHit = _ring;
 
 // ------------------------------------------------------------------------------------------------- colours
-const COL = TEEN ? {
+const COL = CANYON ? {
+  // canyon (round 6): warm pale sand, packed-dirt roads, red rubble on the north slope
+  asphalt: new THREE.Color(0xb08a62), gravel: new THREE.Color(0xc8ab84), dirt: new THREE.Color(0xdcbc8a),
+  yard: new THREE.Color(0xcdbb9c), rubble: new THREE.Color(0xc98d5e), rubbleHi: new THREE.Color(0xd9a36e),
+  ash: new THREE.Color(0xd0a877),
+} : TEEN ? {
   // daytime (teen cast): dry, clean harbour ground; asphalt still darker than concrete so roads read
   asphalt: new THREE.Color(0x56575b), gravel: new THREE.Color(0xa29d92), dirt: new THREE.Color(0xaaa395),
   yard: new THREE.Color(0x9b9c9a), rubble: new THREE.Color(0xaea493), rubbleHi: new THREE.Color(0xc2b8a5),
@@ -126,7 +178,8 @@ const COL = TEEN ? {
   ash: new THREE.Color(0x26272a),
 };
 const GRASS = new THREE.Color(0x7f9a55), GRASS2 = new THREE.Color(0x9aae62), APRON = new THREE.Color(0xa7a8a4);
-export const RING_BASE = TEEN ? 0x8c8e8f : 0x36383b;
+const BED = new THREE.Color(0xeedcb4), BANK = new THREE.Color(0xb98d60), HIGH = new THREE.Color(0xd59a68), POND_FLOOR = new THREE.Color(0x5f8a78);
+export const RING_BASE = CANYON ? 0xa69c8e : TEEN ? 0x8c8e8f : 0x36383b;
 const _c = new THREE.Color();
 /** ground colour and roughness (wet streets are smoother) */
 function groundLook(x: number, z: number, out: THREE.Color): number {
@@ -142,7 +195,20 @@ function groundLook(x: number, z: number, out: THREE.Color): number {
   const foot = slopeFoot(x);
   const s = smooth(foot - 4, foot + 25, z);
   if (s > 0) { _c.copy(COL.rubble).lerp(COL.rubbleHi, n2); out.lerp(_c, s); rough = rough * (1 - s) + 0.95 * s; }
-  if (TEEN) {
+  if (CANYON) {
+    // canyon: the dry riverbed (pale sand, darker banks), green grass round the oasis pond, warm rock-sand up high
+    const rd = riverDist(x, z);
+    const bank = (1 - smooth(5, 8.5, rd)) * (1 - road), bed = (1 - smooth(2.5, 5, rd)) * (1 - road);
+    if (bank > 0) { out.lerp(BANK, bank * 0.7); }
+    if (bed > 0) { _c.copy(BED).multiplyScalar(0.94 + n * 0.1); out.lerp(_c, bed); }
+    const y = baseHeight(x, z);
+    const hi = smooth(3, 14, y) * (1 - flatness(x, z));
+    if (hi > 0) { _c.copy(HIGH).lerp(COL.rubbleHi, n2); out.lerp(_c, hi * 0.8); }
+    const dp = Math.hypot(x - POND.x, z - POND.z);
+    const g = (1 - smooth(18, 26, dp)) * smooth(POND.r - 1, POND.r + 1.5, dp);
+    if (g > 0) { _c.copy(GRASS).lerp(GRASS2, n2); out.lerp(_c, g); }
+    if (dp < POND.r + 1) out.lerp(POND_FLOOR, 1 - smooth(POND.r - 2, POND.r + 1, dp));
+  } else if (TEEN) {
     // daytime: grass on the headland top and the far land, a concrete apron to the quay, wet dark rock at the sea
     const far = Math.max(smooth(150, 260, z), smooth(235, 300, Math.max(Math.abs(x), -z)) * (1 - road));
     // green verges and lawns in the town (never on the play flats: deck ring, yard, roads, start; never in the port)
@@ -166,6 +232,37 @@ function withVertexRoughness(m: THREE.MeshStandardMaterial): THREE.MeshStandardM
     sh.fragmentShader = 'varying float vRough;\n' + sh.fragmentShader.replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness * vRough;');
   };
   m.customProgramCacheKey = () => 'lvl-vrough';
+  return m;
+}
+
+/** canyon (round 6): per-vertex roughness plus red-rock strata on every steep face above the floor (bands of STRATA_H m
+ *  by world height, wavy, with a dark seam between bands; the same palette as the rock meshes) */
+function withCanyonStrata(m: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
+  const v3 = (hex: number): string => { const c = new THREE.Color(hex); return `vec3(${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)})`; };
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = 'attribute float rough;\nvarying float vRough;\nvarying vec3 vWp;\nvarying vec3 vWn;\n' + sh.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\nvRough = rough;\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWn = normal;');
+    sh.fragmentShader = `varying float vRough; varying vec3 vWp; varying vec3 vWn;
+      float chh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float cvn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(chh(i), chh(i + vec2(1, 0)), f.x), mix(chh(i + vec2(0, 1)), chh(i + vec2(1, 1)), f.x), f.y); }
+    ` + sh.fragmentShader
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness * vRough;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+      {
+        float steep = 1.0 - smoothstep(0.6, 0.84, normalize(vWn).y);
+        float rock = steep * smoothstep(1.0, 3.5, vWp.y);
+        float yy = vWp.y + (cvn(vWp.xz * 0.04) - 0.5) * 5.0;
+        float b = floor(yy / ${STRATA_H.toFixed(2)});
+        float k = mod(b, 4.0);
+        vec3 c = k < 0.5 ? ${v3(ROCK[0])} : k < 1.5 ? ${v3(ROCK[1])} : k < 2.5 ? ${v3(ROCK[2])} : ${v3(ROCK[3])};
+        float f = fract(yy / ${STRATA_H.toFixed(2)});
+        c *= 0.86 + 0.22 * cvn(vec2(vWp.x + vWp.z, yy * 3.0) * 0.35);
+        c *= mix(0.72, 1.0, smoothstep(0.0, 0.09, f));
+        diffuseColor.rgb = mix(diffuseColor.rgb, c, rock);
+      }`);
+  };
+  m.customProgramCacheKey = () => 'lvl-vrough-canyon';
   return m;
 }
 
@@ -225,7 +322,7 @@ export function buildGround(): THREE.Mesh {
   g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   g.setIndex(idx);
   g.computeVertexNormals();
-  const m = withVertexRoughness(new THREE.MeshStandardMaterial({ vertexColors: true, map: gritTexture(), roughness: 1, metalness: 0 }));
+  const m = (CANYON ? withCanyonStrata : withVertexRoughness)(new THREE.MeshStandardMaterial({ vertexColors: true, map: gritTexture(), roughness: 1, metalness: 0 }));
   const mesh = new THREE.Mesh(g, m);
   mesh.name = 'ground';
   mesh.receiveShadow = true;
@@ -455,7 +552,7 @@ export function buildTrenchRing(): TrenchRing {
       }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(0.85, vPy < -2.0 ? 0.25 : 0.95, vDug);');
   };
-  mat.customProgramCacheKey = () => 'lvl-trench-v2-' + TL + (TEEN ? '-day' : '');
+  mat.customProgramCacheKey = () => 'lvl-trench-v2-' + TL + (TEEN ? '-day' : '') + (CANYON ? '-canyon' : '');
   const mesh = new THREE.Mesh(g, mat);
   mesh.name = 'trench-ring';
   mesh.receiveShadow = true;

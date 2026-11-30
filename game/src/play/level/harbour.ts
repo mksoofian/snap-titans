@@ -248,7 +248,7 @@ export function roadPaint(): THREE.Mesh {
 }
 
 // ------------------------------------------------------------------------------------------------- sea
-function waterNormals(): THREE.CanvasTexture {
+export function waterNormals(): THREE.CanvasTexture {
   const N = 256, P = 16, cv = document.createElement('canvas');
   cv.width = cv.height = N;
   const g = cv.getContext('2d')!;

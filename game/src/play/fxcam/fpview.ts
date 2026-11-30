@@ -45,15 +45,13 @@ const SPEC: Record<FpKind, { fMin: number; fMax: number; bob: number; fov: numbe
   CHIMERA: { fMin: 0, fMax: 0, bob: 0.2, fov: 74, near: 0.4, up: 0, back: 30, lift: 9, dev: 9 },
   TITAN: { fMin: 1.2, fMax: 6, bob: 0.35, fov: 74, near: 0.5, up: 0, back: 20, lift: 6, dev: 2.5 },
 };
-/** R22 (cast=mil): the military standing forms (code-built, no elbows): the eye follows the head forward further (lunges
- *  and leans keep the fists in frame instead of pulling out), a pull-out only for spins / flips past `dev`; the shell's
- *  head sits far forward of its body */
+/** R22 (cast=mil): the military standing forms: the eye follows the body forward (lunges and leans keep the fists in
+ *  frame instead of pulling out), a pull-out only for spins / flips past `dev` */
+const milSpec = (eyeZ: number): (typeof SPEC)[FpKind] => ({ fMin: eyeZ - 1.2, fMax: eyeZ + 4.5, bob: 0.12, fov: 80, near: 0.2, up: 0, back: 9, lift: 3, dev: 3.5 });
+/** consistency pass: one spec for the five (fov 80, the same lunge follow and pull-out), the eye's own resting offset
+ *  (machines/milstyles.ts MIL_EYE z) as the centre of its forward follow */
 const MIL_SPEC: Partial<Record<FpKind, (typeof SPEC)[FpKind]>> = {
-  KITSUNE: { fMin: -1.2, fMax: 4.5, bob: 0.12, fov: 80, near: 0.2, up: 0, back: 9, lift: 3, dev: 3.5 },
-  BEHEMOTH: { fMin: 0.6, fMax: 5, bob: 0.12, fov: 74, near: 0.2, up: 0.5, back: 10, lift: 3, dev: 3.5 },
-  LADON: { fMin: 0.5, fMax: 4.5, bob: 0.12, fov: 74, near: 0.2, up: 0.4, back: 10, lift: 3, dev: 3.5 },
-  PHOENIX: { fMin: 0.5, fMax: 4.5, bob: 0.12, fov: 74, near: 0.2, up: 0.3, back: 8, lift: 3, dev: 2.0 },
-  ASPIDOCHELONE: { fMin: 1, fMax: 10, bob: 0.12, fov: 74, near: 0.2, up: 0.8, back: 11, lift: 4, dev: 2.5 },
+  KITSUNE: milSpec(0.9), BEHEMOTH: milSpec(1.4), LADON: milSpec(1.0), PHOENIX: milSpec(-5.0), ASPIDOCHELONE: milSpec(3.2),
 };
 /** CHIMERA's eye in the beast frame (teen model, TEEN_PTS eyes (-0.43, 10.75, 7.25)): a little forward of the eyes */
 const CHIM_EYE = new THREE.Vector3(-0.43, 10.9, 8.2);

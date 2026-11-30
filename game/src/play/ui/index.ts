@@ -14,7 +14,7 @@ import { MELEE } from '../machines/forms';
 import { HUD_CSS } from './style';
 import { createSights } from './sights';
 import { keyName, LAYOUT } from './prompts';
-import { TEEN } from '../cast';
+import { TEEN, MODE, STAGE } from '../cast';
 import { MT_INFO } from '../game/miltitan';
 import { createMtHud } from '../miltitan/hud';
 import { FP } from '../fxcam/fpview';
@@ -66,7 +66,7 @@ export function createHud(ctx: PlayCtx): HudLike {
   <div class="skipc"><kbd>SPACE</kbd> skip</div>
   ${TEEN
     // R17: the sunny harbour's own card: short, friendly, the four buttons and TEAM UP
-    ? `<div class="start"><div class="sheet"><h1>SNAP TITANS</h1><h2>Level 1 &middot; Sunny Gull Harbour</h2>
+    ? `<div class="start"><div class="sheet"><h1>SNAP TITANS</h1><h2>${MODE === 'boss' ? 'Boss Battle &middot; King Crag' : STAGE === 'canyon' ? 'Level 2 &middot; Sunny Canyon' : 'Level 1 &middot; Sunny Gull Harbour'}</h2>
     <p class="kbrief">Giant robots vs big monsters!</p><p class="kbrief">Beat the monsters with your team.</p>
     ${kidControls()}<div class="go">Press ENTER or A to play!</div></div></div>
   <div class="pause"><div class="sheet"><h1>PAUSED</h1><h2>P / Esc or Start to play</h2>${kidControls()}</div></div>`
@@ -505,7 +505,7 @@ export function createHud(ctx: PlayCtx): HudLike {
       for (const l of lines) {
         const p = document.createElement('p'); p.textContent = l; el.card.appendChild(p);
         // R17 (TEEN): "TRY AGAIN" is one big button with its glyph
-        if (kid && l === 'TRY AGAIN') { p.className = 'kgo'; p.innerHTML = `TRY AGAIN ${glyph('call', dev === 'pad')}`; }
+        if (kid && (l === 'TRY AGAIN' || l === 'PLAY AGAIN')) { p.className = 'kgo'; p.innerHTML = `${l} ${glyph('call', dev === 'pad')}`; }
       }
     },
     reset() { txt(el.msg, ''); msgT = 0; nameT = 0; bannerT = 0; el.card.style.display = 'none'; kid?.reset(); },

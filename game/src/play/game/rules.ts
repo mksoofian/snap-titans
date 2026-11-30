@@ -281,3 +281,25 @@ export function kidWave(w: number): { queue: number; cap: number; speed: number;
   const k = w - 4;
   return { queue: Math.min(6, 2 + Math.floor(k / 2)), cap: Math.min(3, 2 + Math.floor((w - 5) / 3)), speed: Math.min(1.15, 0.95 + 0.03 * k), tells: Math.max(1.1, 1.4 - 0.04 * k), damage: Math.min(0.8, 0.5 + 0.04 * k), heat: Math.min(60, 25 + 5 * k), swarm: w % 2 === 1 ? Math.min(8, 3 + k) : 0 };
 }
+/**
+ * Round 6 (TEEN): which monster kinds each wave brings (ember/kinds.ts), in spawn order, and how many may be up at once.
+ * Wave 1 stays the taught single Ridgeback; then one new kind a wave (2 Dashers, a Stomper, a Spitter with a Ridgeback),
+ * then mixes. Never more than 3 big monsters up (MAX_EMBERS). Core health = the wave's core x the kind's hp.
+ */
+const KID_MIX: string[][] = [
+  ['stomper', 'dasher', 'dasher', 'spitter'],
+  ['ridgeback', 'spitter', 'dasher', 'dasher', 'stomper'],
+  ['stomper', 'spitter', 'ridgeback', 'dasher', 'dasher'],
+  ['spitter', 'spitter', 'stomper', 'dasher', 'dasher', 'ridgeback'],
+];
+export function kidKinds(w: number): { kinds: string[]; cap: number } {
+  if (w <= 1) return { kinds: ['ridgeback'], cap: 1 };
+  if (w === 2) return { kinds: ['dasher', 'dasher'], cap: 2 };
+  if (w === 3) return { kinds: ['stomper'], cap: 1 };
+  if (w === 4) return { kinds: ['spitter', 'ridgeback'], cap: 2 };
+  if (w === 5) return { kinds: ['dasher', 'dasher', 'stomper'], cap: 2 };
+  if (w === 6) return { kinds: ['spitter', 'stomper', 'ridgeback'], cap: 2 };
+  return { kinds: KID_MIX[(w - 7) % KID_MIX.length].slice(), cap: Math.min(3, kidWave(w).cap) };
+}
+/** Round 6 (TEEN, ?mode=boss): KING CRAG, the one giant: core health = the wave-1 core x hpK, and its tune */
+export const KID_BOSS = { hpK: 7, speed: 0.9, tells: 1.5, damage: 0.5 } as const;

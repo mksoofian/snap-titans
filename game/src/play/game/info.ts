@@ -53,6 +53,9 @@ export const INFO = {
   /** wave number, kills this run, live Ridgebacks, queued ones, breather seconds left, CHIMERA's link charge 0..1,
    *  CHIMERA splits so far, FIRST KILL banner seconds */
   wave: 1, kills: 0, alive: 1, queue: 0, breather: 0, charge: 0, splits: 0, banner: 0,
+  // ---- round 6 (monster kinds, TEEN): the live monsters' kinds (slot order), this wave's kinds in spawn order, every
+  //      kind spawned this run (in order), the kind=<name> test flag ('' = none), the boss mode, the boss's phase (0..2)
+  kinds: [] as string[], waveKinds: [] as string[], spawnedKinds: [] as string[], forceKind: '', boss: false, bossPhase: 0,
   // ---- chimera owner 29 Nov (R9): the weapon row, the hold (grapple), brace ----
   chim: {
     /** selected slot (0..5) and per slot: cooldown left, its full length, ammo left (-1 = no ammo), on-time left */

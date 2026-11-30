@@ -80,20 +80,23 @@ export const DAY_HAZE = 0xc4d8e8;
 /** The daytime sky (teen cast): saturated blue overhead to a pale haze at the horizon, a visible sun with a warm glow,
  *  and stylised cumulus lit warm on the sun side with cool blue-grey bellies. `sunK` scales the disc (the environment
  *  copy uses a dim one so the sun does not blow out every reflection). */
-export function buildDaySky(sunK = 1): { mesh: THREE.Mesh; uTime: { value: number } } {
+export interface DaySkyLook { sun: THREE.Vector3; zen: number; mid: number; hor: number; /** cloud threshold (higher = fewer clouds) */ cloud: number }
+const HARBOUR_SKY: DaySkyLook = { sun: SUN_DIR, zen: 0x2a6fd0, mid: 0x62a4e6, hor: DAY_HAZE, cloud: 0.5 };
+/** `look` (round 6): another stage's sun, sky colours and cloud cover; the default is the harbour's sky */
+export function buildDaySky(sunK = 1, look: DaySkyLook = HARBOUR_SKY): { mesh: THREE.Mesh; uTime: { value: number } } {
   const uTime = { value: 0 };
   const mat = new THREE.ShaderMaterial({
     uniforms: {
-      uTime, uSunK: { value: sunK },
-      uSun: { value: SUN_DIR },
-      uZen: { value: lin(0x2a6fd0) }, uMid: { value: lin(0x62a4e6) }, uHor: { value: lin(DAY_HAZE) },
+      uTime, uSunK: { value: sunK }, uCloudLo: { value: look.cloud },
+      uSun: { value: look.sun },
+      uZen: { value: lin(look.zen) }, uMid: { value: lin(look.mid) }, uHor: { value: lin(look.hor) },
       uSunCol: { value: lin(0xfff1d6) },
     },
     vertexShader: /* glsl */`
       varying vec3 vW;
       void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
     fragmentShader: /* glsl */`
-      uniform float uTime, uSunK; uniform vec3 uSun, uZen, uMid, uHor, uSunCol;
+      uniform float uTime, uSunK, uCloudLo; uniform vec3 uSun, uZen, uMid, uHor, uSunCol;
       varying vec3 vW;
       float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -110,7 +113,7 @@ export function buildDaySky(sunK = 1): { mesh: THREE.Mesh; uTime: { value: numbe
         // cumulus: a flat cloud layer, fbm shapes, lit from the sun side
         vec2 cp = d.xz / (y + 0.08) * 1.1 + vec2(uTime * 0.004, uTime * 0.0015);
         float c = fbm(cp);
-        float cl = smoothstep(0.5, 0.72, c) * smoothstep(0.02, 0.16, y) * (1.0 - 0.9 * smoothstep(0.95, 0.993, md)); // a clear patch round the sun
+        float cl = smoothstep(uCloudLo, uCloudLo + 0.22, c) * smoothstep(0.02, 0.16, y) * (1.0 - 0.9 * smoothstep(0.95, 0.993, md)); // a clear patch round the sun
         float c2 = fbm(cp + uSun.xz * 0.22);
         float lit = clamp(0.55 + (c - c2) * 5.0, 0.0, 1.0);
         vec3 ccol = mix(vec3(0.56, 0.63, 0.76), vec3(1.05, 0.98, 0.9), lit) * (1.0 + 0.6 * pow(md, 4.0));

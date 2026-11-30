@@ -25,9 +25,9 @@ import { ladBoom, ladCarriage, ladCore, ladGrab, ladStab } from './ladon';
 import { phxCore, phxFan, phxGun, phxRotor, phxTail } from './phoenix';
 import { aspCore, aspCradle, aspGun, aspStern, aspWing } from './aspidochelone';
 import { loadWhole, TEEN_SPOTS, WHOLE_SPOTS, type WholeModel } from './whole';
-import { FORMS, POSES, ZERO, samplePose, seatsOf, type Pose, type Role, type SeatRt } from './forms';
+import { FORMS, MIL_REST, MIL_SWING, POSES, ZERO, samplePose, seatsOf, type LowRole, type Pose, type Role, type SeatRt } from './forms';
 import { buildStandKit } from './standkit';
-import { MIL_EYE } from './milstyles';
+import { MIL_EYE, MIL_FP_HIDE_HEAD } from './milstyles';
 import { TEEN, teenVehicleUrl } from '../cast';
 import { gaitOf, loadTeenRobot, TEEN_FAR, TEEN_MID, type TeenIn, type TeenRobot } from './teenrobot';
 import { EYE_COLOR, MACHINE_COLOR, styleModel, type Styled } from './teenstyle';
@@ -176,9 +176,10 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
       const r = role as Role, b = parts[r]!;
       if (!b.count) continue;
       const mesh = b.bake(mat, `stand:${id}:${r}`);
-      mesh.visible = false; mesh.castShadow = true; mesh.matrixAutoUpdate = true;
+      // consistency pass (mil): the lower limb segments (forearms, shins) cast no shadow (the budget: +20 meshes standing)
+      mesh.visible = false; mesh.castShadow = TEEN || !FORMS[id].joints?.[r as LowRole]; mesh.matrixAutoUpdate = true;
       chassis.add(mesh);
-      const pv = r === 'body' ? FORMS[id].hip : FORMS[id].pivots[r] ?? FORMS[id].hip;
+      const pv = r === 'body' ? FORMS[id].hip : FORMS[id].pivots[r] ?? FORMS[id].joints?.[r as LowRole]?.at ?? FORMS[id].hip;
       L.form.det.push({ role: r, mesh, c: new THREE.Vector3(pv[0], pv[1], pv[2]) });
       tris += (mesh.geometry.index ? mesh.geometry.index.count : mesh.geometry.attributes.position.count) / 3;
       meshes += 1;
@@ -290,6 +291,37 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
     // round 4 (TEEN): the modules stay hidden unless the call takes them (force)
     for (const r of L.rigs) r.obj.visible = !on && (force || kitOk(L));
   };
+  /** consistency pass (cast=mil): while a machine stands, its re-seated vehicle modules are drawn in its muted vehicle
+   *  armour (the machine's BASE: olive / grey) instead of their painted plates (Aspidochelone's purple shell raft, the
+   *  red / green / gold panels): the paint stays on the standing detail's stripes and markings, as on the whole model.
+   *  A second colour attribute per module geometry, swapped in on standing and back in the vehicle seats (the combine
+   *  takes the modules home first, so CHIMERA's build keeps its paint). Glow, hazard yellow and greys are kept. */
+  const muteHsl = { h: 0, s: 0, l: 0 }, baseHsl = { h: 0, s: 0, l: 0 }, muteC = new THREE.Color();
+  function milMute(id: MachineId, on: boolean): void {
+    if (TEEN) return;
+    const L = life[id];
+    new THREE.Color(BASE[id]).getHSL(baseHsl, THREE.SRGBColorSpace);
+    for (const rg of L.rigs) rg.obj.traverse((o) => {
+      const g = (o as THREE.Mesh).geometry as THREE.BufferGeometry | undefined;
+      const ca = g?.attributes?.color as THREE.BufferAttribute | undefined;
+      if (!g || !ca) return;
+      const ud = g.userData as { colA?: THREE.BufferAttribute; colB?: THREE.BufferAttribute };
+      if (!ud.colA) {
+        if (!on) return;
+        ud.colA = ca;
+        const b = new Float32Array(ca.array.length), fxA = g.attributes.fx as THREE.BufferAttribute | undefined;
+        for (let i = 0; i < ca.count; i++) {
+          muteC.setRGB(ca.getX(i), ca.getY(i), ca.getZ(i)).getHSL(muteHsl, THREE.SRGBColorSpace);
+          const glow = fxA ? fxA.getX(i) > 0.5 : false, hazard = muteHsl.h > 0.1 && muteHsl.h < 0.17 && muteHsl.l > 0.4;
+          if (muteHsl.s > 0.22 && !glow && !hazard) muteC.setHSL(baseHsl.h, baseHsl.s, Math.max(0.1, Math.min(0.42, muteHsl.l * 0.85)), THREE.SRGBColorSpace);
+          b[i * 3] = muteC.r; b[i * 3 + 1] = muteC.g; b[i * 3 + 2] = muteC.b;
+        }
+        ud.colB = new THREE.BufferAttribute(b, 3);
+      }
+      const want = on ? ud.colB! : ud.colA;
+      if (g.attributes.color !== want) g.setAttribute('color', want);
+    });
+  }
   /** round 4: may the code-built standing form be drawn? (TEEN: only when the teen robot is missing) */
   function kitOk(L: UnitLife): boolean { return !L.hideKit || !L.teen; }
 
@@ -308,6 +340,7 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
     const L = life[id];
     for (const m of F.refs) { m.obj.position.copy(m.homePos); m.obj.quaternion.copy(m.homeQuat); m.obj.scale.setScalar(1); m.obj.visible = !L.hideKit; if (m.knee !== 0) setKnee(m.key, 0); const r = rigs[m.key]; if (r.extra) r.extra.visible = true; }
     for (const d of F.det) d.mesh.visible = false;
+    milMute(id, false);
     teenShow(id, false);
     if (L.tf) teenRest(id);
   }
@@ -515,10 +548,19 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
     }
     else Object.assign(P, ZERO);
     if (D.rest) for (const k in D.rest) { const kk = k as keyof Pose; P[kk] += D.rest[kk] ?? 0; }
+    if (!TEEN) { const mr = MIL_REST[id]; for (const k in mr) { const kk = k as keyof Pose; P[kk] += mr[kk] ?? 0; } }
     const sw = Math.sin(F.wp) * F.wa;
-    P.ll += D.swing * sw; P.lr -= D.swing * sw;
+    if (!TEEN) {
+      // consistency pass (mil): the swinging leg lifts its foot (knee bend while it swings forward)
+      const cw = Math.cos(F.wp) * F.wa, kb = 30;
+      P.kl += kb * Math.max(0, -cw); P.kr += kb * Math.max(0, cw);
+      if (id === 'ASPIDOCHELONE') { P.el += kb * Math.max(0, cw); P.er += kb * Math.max(0, -cw); }
+    }
+    const swg = TEEN ? D.swing : MIL_SWING[id];
+    P.ll += swg * sw; P.lr -= swg * sw;
     P.dy += D.bob * Math.abs(Math.cos(F.wp)) * F.wa - D.bob * 0.5 * F.wa;
-    P.br += D.sway * sw; P.al -= D.swing * 0.6 * sw; P.ar += D.swing * 0.6 * sw;
+    const aw = !TEEN && id === 'ASPIDOCHELONE' ? 1 : 0.6; // (mil: the shell's hind legs are legs: a full stride)
+    P.br += D.sway * sw; P.al -= swg * aw * sw; P.ar += swg * aw * sw;
     P.by += F.twist;
     // Phoenix: the rotor stays folded in line while it stands (the wing bar)
     if (id === 'PHOENIX' && F.s > 0.3) { L.rotorFold = 1; L.rotorAng = Math.round(L.rotorAng / Math.PI) * Math.PI; for (const r of L.rigs) for (const sp of r.spinners) if (sp.kind === 'rotorA' || sp.kind === 'rotorB') sp.obj.rotation.y = L.rotorAng; }
@@ -542,7 +584,9 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
       if (!TEEN && st.role === 'head') m.obj.visible = !L.fpHide && (!st.hide || b < 0.9); // R22 (mil): first person
       const r = rigs[m.key];
       if (r.extra) r.extra.visible = b < 0.5;
-      const kn = st.knee * Math.max(0, Math.min(1.08, b));
+      let kn = st.knee * Math.max(0, Math.min(1.08, b));
+      // consistency pass (mil): a hinged module leg on a shin keeps its far half (the thigh) on the thigh
+      if (st.knee !== 0 && (st.role === 'shinL' || st.role === 'shinR')) kn -= (st.role === 'shinL' ? P.kl : P.kr) * (D.joints?.[st.role]?.sign ?? 1) * Math.max(0, Math.min(1, b));
       if (st.knee !== 0 && kn !== m.knee) setKnee(m.key, kn);
     }
     // the detail: grows out of its pivot over the second half of the change
@@ -562,8 +606,22 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
     void poseB;
     teenPose(id);
   }
-  /** a role's animated transform applied to (pos, quat): the limb about its pivot, then the upper body about the hip */
+  /** a role's animated transform applied to (pos, quat): the limb about its pivot, then the upper body about the hip.
+   *  Consistency pass (mil): a lower segment (forearm, shin) bends about its joint first, then rides its parent limb;
+   *  the roles on the ground never ride the upper body, and a big body turn (a spin past 45 deg) carries them along */
   function roleXf(D: (typeof FORMS)[MachineId], P: Pose, role: Role, pos: THREE.Vector3, q: THREE.Quaternion): void {
+    const jt = D.joints?.[role as LowRole];
+    if (jt) {
+      const b = (role === 'shinL' ? P.kl : role === 'shinR' ? P.kr : role === 'foreL' ? P.el : P.er) * jt.sign;
+      if (b !== 0) {
+        piv.set(jt.at[0], jt.at[1], jt.at[2]);
+        if (jt.axis === 'z') rot(rq, 0, 0, b); else rot(rq, b, 0, 0);
+        pos.sub(piv).applyQuaternion(rq).add(piv);
+        q.premultiply(rq);
+      }
+      roleXf(D, P, jt.parent, pos, q);
+      return;
+    }
     const pv = D.pivots[role];
     let lp = 0, ly = 0, lr = 0;
     switch (role) {
@@ -581,11 +639,15 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
       pos.sub(piv).applyQuaternion(rq).add(piv);
       q.premultiply(rq);
     }
-    if (role !== 'legL' && role !== 'legR' && role !== 'base') {
+    const ground = !TEEN && D.ground ? D.ground.includes(role) : role === 'legL' || role === 'legR';
+    if (!ground && role !== 'base') {
       pos.sub(hipV).applyQuaternion(bq).add(hipV);
       q.premultiply(bq);
       pos.y += P.dy;
       pos.z += P.dz;
+    } else if (!TEEN && role !== 'base') {
+      const extra = P.by - Math.max(-45, Math.min(45, P.by));
+      if (extra !== 0) { rot(rq, 0, extra, 0); pos.sub(hipV).applyQuaternion(rq).add(hipV); q.premultiply(rq); }
     }
   }
 
@@ -629,7 +691,7 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
       for (const id of UNIT_ORDER) {
         const F = life[id].form; F.s = 0; F.want = 0; F.dirty = false; F.kind = -1; F.wa = 0; F.twist = 0; teenShow(id, false);
         for (let i = 0; i < F.last.length; i++) F.last[i] = 0;
-        units[id].inVehicle = true; showWhole(id, true);
+        units[id].inVehicle = true; showWhole(id, true); milMute(id, false);
         if (life[id].tf) teenRest(id);
       }
     },
@@ -649,7 +711,7 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
       if (F.want === want) return false;
       if (F.s > 0 && F.s < 1) return false; // mid-change: no spam
       F.want = want; F.dirty = true;
-      if (stand) { showWhole(id, false); }
+      if (stand) { showWhole(id, false); milMute(id, true); }
       if (L.tf) teenChange(id); // round 4: the vehicle stays on screen and starts to rear up
       L.chassis.updateWorldMatrix(true, false);
       formAt.set(0, FORMS[id].mid * 0.6, 0); L.chassis.localToWorld(formAt);
@@ -661,7 +723,7 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
       if (!units[id].inVehicle) return;
       F.want = F.s = stand ? 1 : 0; F.dirty = true;
       for (let i = 0; i < F.last.length; i++) F.last[i] = F.s;
-      if (stand) showWhole(id, false);
+      if (stand) { showWhole(id, false); milMute(id, true); }
       poseForm(id);
       if (!stand) { homeForm(id); showWhole(id, true); }
     },
@@ -694,7 +756,7 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
     cockpit(id, pos, dir) {
       if (!TEEN) {
         // R22 (cast=mil): the code-built standing form's eye (milstyles MIL_EYE, chassis frame) through its head mesh
-        const L = life[id], hd = L?.form.det.find((d) => d.role === 'head');
+        const L = life[id], hd = L?.form.det.find((d) => d.role === 'body'); // consistency pass: the eye rides the body
         if (!L || !hd || L.form.s < 1 || L.form.want !== 1) return false;
         hd.mesh.updateWorldMatrix(true, false);
         const e = MIL_EYE[id];
@@ -716,7 +778,7 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
       return true;
     },
     cockpitHide(id, hidden) {
-      if (!TEEN) { const L = life[id]; if (L) { L.fpHide = hidden; if (L.form.s > 0) poseForm(id); } return; } // R22 (mil)
+      if (!TEEN) { const L = life[id]; if (L) { L.fpHide = hidden && MIL_FP_HIDE_HEAD[id]; if (L.form.s > 0) poseForm(id); } return; } // R22 (mil)
       const hh = life[id]?.teen?.bones.helm;
       if (hh) hh.scale.setScalar(hidden ? 0.001 : 1);
     },

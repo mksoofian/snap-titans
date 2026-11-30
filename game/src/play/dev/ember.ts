@@ -2,6 +2,8 @@
  * play-ember.html (ember owner's viewer): the Ridgeback alone on a night ground with the game's post (bloom), posed
  * through the ember's dev hook. window.__view.set({ state, t, cam, core, heat, side, stagger, pin, feed, walk, dead, trail })
  * cam: threeq | side | front | top | core | low | far. ?ember=code forces the code body. window.__ready when loaded.
+ * Round 6: ?kind=dasher|stomper|spitter|boss shows that monster kind (cast teen; the camera scales with its size);
+ * ?day=1 lights it like the teen game's daytime (sky, sun) instead of the night ground. set({ kind }) switches it.
  */
 import * as THREE from 'three';
 import { createFx } from '../../fx';
@@ -18,16 +20,17 @@ renderer.setPixelRatio(1); renderer.setSize(W, H);
 renderer.shadowMap.enabled = true;
 document.body.appendChild(renderer.domElement);
 const scene = new THREE.Scene();
-scene.background = new THREE.Color('#121a24');
-scene.fog = new THREE.Fog('#121a24', 60, 260);
+const DAY = q.get('day') === '1';
+scene.background = new THREE.Color(DAY ? '#8fc4ec' : '#121a24');
+scene.fog = new THREE.Fog(DAY ? '#8fc4ec' : '#121a24', DAY ? 160 : 60, DAY ? 500 : 260);
 const camera = new THREE.PerspectiveCamera(40, W / H, 0.5, 1000);
 const { render, resize } = createFx(scene, renderer, camera);
 resize(W, H);
-scene.add(new THREE.HemisphereLight('#7f93b0', '#1a1612', 0.9));
-const moon = new THREE.DirectionalLight('#b9c9e6', 2.0); moon.position.set(-40, 60, 30); moon.castShadow = true;
-moon.shadow.camera.left = -40; moon.shadow.camera.right = 40; moon.shadow.camera.top = 40; moon.shadow.camera.bottom = -40; moon.shadow.mapSize.set(2048, 2048);
+scene.add(DAY ? new THREE.HemisphereLight('#dcecff', '#6a6250', 1.6) : new THREE.HemisphereLight('#7f93b0', '#1a1612', 0.9));
+const moon = DAY ? new THREE.DirectionalLight('#fff4e0', 3.2) : new THREE.DirectionalLight('#b9c9e6', 2.0); moon.position.set(-40, 60, 30); moon.castShadow = true;
+moon.shadow.camera.left = -80; moon.shadow.camera.right = 80; moon.shadow.camera.top = 80; moon.shadow.camera.bottom = -80; moon.shadow.mapSize.set(2048, 2048);
 scene.add(moon);
-const ground = new THREE.Mesh(new THREE.PlaneGeometry(600, 600), new THREE.MeshLambertMaterial({ color: '#2a2b2c' }));
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(600, 600), new THREE.MeshLambertMaterial({ color: DAY ? '#9a9478' : '#2a2b2c' }));
 ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
 // a 35 m ruler and a person-size post for scale
 const ruler = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.05, 35), new THREE.MeshBasicMaterial({ color: '#7fa3c8' })); ruler.position.set(10, 0.03, 0); scene.add(ruler);
@@ -52,16 +55,20 @@ const CAMS: Record<string, [number, number, number, number, number, number]> = {
   core: [10, 18, 22, 0, 8, 7], low: [22, 3, 26, 0, 6, 2], far: [70, 30, 70, 0, 4, 0], back: [-30, 16, -34, 0, 6, 0],
 };
 const hud = document.getElementById('hud')!;
-function set(o: { state?: EmberState; t?: number; cam?: string; core?: number; heat?: number; side?: number; stagger?: number; pin?: number; feed?: number; walk?: number; dead?: number; trail?: number; after?: number }): string {
+let kindNow = q.get('kind') ?? '';
+function set(o: { kind?: string; state?: EmberState; t?: number; cam?: string; core?: number; heat?: number; side?: number; stagger?: number; pin?: number; feed?: number; walk?: number; dead?: number; trail?: number; after?: number }): string {
   ember.reset(); ember.pos.set(0, 0, 0); ember.yaw = 0;
+  if (o.kind !== undefined) kindNow = o.kind;
+  if (kindNow) { ember.spawn?.(new THREE.Vector3(0, 0, 0), 1000, { speed: 1, tells: 1, damage: 1, heat: 0 }, kindNow); ember.pos.set(0, 0, 0); ember.yaw = 0; }
   if (o.trail) { ember.pos.set(0, 0, -30); dbg.trail(o.trail); dbg.force('burrow', 0); }
   else if (o.dead !== undefined) { dbg.force('surface', 1); ember.kill(); dbg.step(1 / 60, Math.round(o.dead * 60)); }
   else dbg.force(o.state ?? 'surface', o.t ?? 1, o);
   const c = CAMS[o.cam ?? 'threeq'] ?? CAMS.threeq;
-  camera.position.set(c[0], c[1], c[2]); camera.lookAt(c[3], c[4], c[5]);
+  const k = ember.size ?? 1;
+  camera.position.set(c[0] * k, c[1] * k, c[2] * k); camera.lookAt(c[3] * k, c[4] * k, c[5] * k);
   render(1 / 60);
   const i = renderer.info;
-  const s = `state ${ember.state}  tris(rig) ${dbg.tris}  frame calls ${i.render.calls} tris ${i.render.triangles}`;
+  const s = `${ember.kindName ?? ''} state ${ember.state}  tris(rig) ${dbg.tris}  frame calls ${i.render.calls} tris ${i.render.triangles}`;
   hud.textContent = s;
   return s;
 }

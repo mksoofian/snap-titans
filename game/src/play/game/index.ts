@@ -14,7 +14,7 @@
  */
 import * as THREE from 'three';
 import { LEVEL, UNIT_ORDER, type EmberLike, type EmberTune, type WeaponKind, type GameLike, type GotoName, type LevelSolid, type MachineId, type MachineUnit, type Phase, type PlayCtx, type PlayState, type Site } from '../types';
-import { ARMS, CHIMERA_ROW, DRUM, GRAPPLE, FIGHT, GRAVITY, HANDLING, HOP_COOLDOWN, KEY_NAMES, KID, kidWave, MOBILITY, RULES, SLOTS, SPECIAL, SPEED, TITAN, WEAPON } from './rules';
+import { ARMS, CHIMERA_ROW, DRUM, GRAPPLE, FIGHT, GRAVITY, HANDLING, HOP_COOLDOWN, KEY_NAMES, KID, KID_BOSS, kidKinds, kidWave, MOBILITY, RULES, SLOTS, SPECIAL, SPEED, TITAN, WEAPON } from './rules';
 import { createMilMelee } from './milmelee';
 import { createBoxTarget, createWeapons, emberTarget, WEAPON_SPECS, type FireOpts, type HookInfo, type WeaponHit, type WeaponTarget } from '../weapons';
 import { botTick } from './bot';
@@ -23,10 +23,11 @@ import { INFO } from './info';
 import { buildGrid, findPath } from './nav';
 import { resolveAim } from '../input/aim';
 import { CHIMERA_WEAPONS, MACHINE_WEAPONS, SIGHTS, STAND_WEAPONS } from '../ui/sights';
-import { MELEE } from '../machines/forms';
+import { FORMS, MELEE, MIL_SWING } from '../machines/forms';
 import { TEEN_SPOTS } from '../machines/whole';
 import { keyName, type PromptAction } from '../ui/prompts';
-import { GRAND_TITAN_URL, TEEN } from '../cast';
+import { GRAND_TITAN_URL, MODE, TEEN } from '../cast';
+import { isKind, KINDS, type MonsterKind } from '../ember/kinds';
 import { createGrandTitan, TITAN_FACE } from './titan';
 import { createTitanFight } from './titanfight';
 import type { TitanEvent } from '../grandtitan';
@@ -666,6 +667,10 @@ export function createGame(ctx: PlayCtx): GameLike {
   // special = the melee (wind-up, hits, recovery; the effects on the Ridgeback below). The AI stands up by itself when a
   // Ridgeback is up close and strikes; everyone is back in the vehicle before the CHIMERA call drive.
   const STAND = { speed: 0.42, armour: 0.6, throwV: 16, throwK: 0.35, formCd: 1.6, aiNear: 42, aiFar: 75, contact: 4 } as const;
+  /** consistency pass (mil): an AI machine stands up for a Ridgeback that is up within this (m), the same for all five */
+  const MIL_AI_NEAR = 55;
+  const milTurn = {} as Record<MachineId, { last: number; until: number }>;
+  for (const id of UNIT_ORDER) milTurn[id] = { last: -99, until: -1 };
   const ALL_STAND = ctx.flags.get('form') === 'stand';
   /** R19 (cast=mil): standing walk share of the (quicker) vehicle speed; dash / strafe state per machine */
   const STAND_MUL: number = TEEN ? STAND.speed : MOBILITY.stand;
@@ -856,7 +861,8 @@ export function createGame(ctx: PlayCtx): GameLike {
     else {
       // R19 (cast=mil): the strafe counts as walking too; longer strides at the quicker walk
       const spw = TEEN ? sp : Math.hypot(u.speed, mob[u.id].lat);
-      if (k > 0) F.wp += dt * (1.2 + spw * (TEEN ? 0.9 : 0.62));
+      // consistency pass (mil): the stride follows the leg: over a half cycle the planted foot sweeps back exactly the distance the body walks (no slide)
+      if (k > 0) F.wp += dt * (TEEN ? 1.2 + spw * 0.9 : spw > 0.3 ? Math.max(1.2, Math.PI * spw / (2 * (FORMS[u.id].legLen ?? 4.5) * Math.sin(MIL_SWING[u.id] * Math.PI / 180))) : 1.2);
       const wa = k >= 1 && F.mel < 0 ? Math.min(1, spw / 3) : 0;
       // R22 / R23 (mil): a brawl move, the block or the first-person guard plays its own key track
       if (!(brawl && k > 0 && brawl.anim(u, F.wp, wa))) machines.formAnim?.(u.id, F.wp, wa, kind, uu, 0);
@@ -871,10 +877,18 @@ export function createGame(ctx: PlayCtx): GameLike {
     const e = ember, p = u.root.position;
     const d = live(e) ? Math.hypot(e.pos.x - p.x, e.pos.z - p.z) : 999;
     const stand = isStanding(u.id);
-    const busyJob = (u.id === 'BEHEMOTH' && !TEEN && level.trenchDone < 4) || (u.id === 'LADON' && (tow.on || tow.flying > 0)) || (u.id === 'PHOENIX' && units.PHOENIX.specialCd <= 0 && UNIT_ORDER.some((id) => units[id].disabled));
+    // consistency pass (mil): the trench no longer keeps Behemoth in its vehicle while the Ridgeback is up within 30 m of
+    // it (it stands and brawls, then digs on), so all five AI machines stand up and brawl at comparable rates
+    // the same for Ladon's tow and for the squad's gathering at LINK 80 % (prepos): a Ridgeback up within 30 m is fought
+    // and a brawl turn: a machine that has not stood for 20 s takes 15 s off its job when a Ridgeback is up within 55 m
+    if (brawl && !stand && e.exposed && d < MIL_AI_NEAR && time - milTurn[u.id].last > 20 && time >= milTurn[u.id].until) milTurn[u.id].until = time + 15;
+    if (stand) milTurn[u.id].last = time;
+    const close = !!brawl && (d <= 30 || time < milTurn[u.id].until), prepos = INFO.prepos && !close;
+    const busyJob = (u.id === 'BEHEMOTH' && !TEEN && level.trenchDone < 4 && !close) || (u.id === 'LADON' && (tow.on || tow.flying > 0) && !close) || (u.id === 'PHOENIX' && units.PHOENIX.specialCd <= 0 && UNIT_ORDER.some((id) => units[id].disabled));
+    if (close && !stand && u.id === 'LADON' && tow.on && active !== 'LADON') { weapons.release(tow.id); tow.on = false; } // (it lets go to stand up)
     // R19 (TEEN): the robots are quick and fight best up close: they stand up from further out and stay standing longer
-    if (!stand && !busyJob && !INFO.prepos && e.exposed && d < (rf ? 75 : STAND.aiNear) && !u.disabled) changeForm(u, true, true);
-    else if (stand && !ALL_STAND && (busyJob || INFO.prepos || (!e.exposed && (!rf || d > 60)) || d > (rf ? 115 : STAND.aiFar)) && fs[u.id].mel < 0 && !rf?.busy(u.id)) changeForm(u, false, true);
+    if (!stand && !busyJob && !prepos && e.exposed && d < (rf ? 75 : brawl ? MIL_AI_NEAR : STAND.aiNear) && !u.disabled) changeForm(u, true, true);
+    else if (stand && !ALL_STAND && (busyJob || prepos || (!e.exposed && (!rf || d > 60)) || d > (rf ? 115 : STAND.aiFar)) && fs[u.id].mel < 0 && !rf?.busy(u.id)) changeForm(u, false, true);
   }
 
   events.on('weapon.hook', (e) => {
@@ -1101,7 +1115,7 @@ export function createGame(ctx: PlayCtx): GameLike {
     // every surfaced Ember and every wreck (horde owner)
     for (let k = 0; k < embers.length + horde.wrecks.length; k++) {
       let ex: number, ez: number, ey: number, hl: number;
-      if (k < embers.length) { const e = embers[k]; if (!e.exposed || !live(e)) continue; ex = e.pos.x; ez = e.pos.z; ey = e.yaw; hl = 11; }
+      if (k < embers.length) { const e = embers[k]; if (!e.exposed || !live(e)) continue; ex = e.pos.x; ez = e.pos.z; ey = e.yaw; hl = 11 * (e.size ?? 1); }
       else { const w = horde.wrecks[k - embers.length]; if (!w.on) continue; ex = w.x; ez = w.z; ey = w.yaw; hl = 13; }
       const s = Math.sin(ey), c = Math.cos(ey);
       const d = segSeg(a1.x, a1.z, b1.x, b1.z, ex - s * hl, ez - c * hl, ex + s * hl, ez + c * hl, o1, o2);
@@ -1150,7 +1164,7 @@ export function createGame(ctx: PlayCtx): GameLike {
         // the Ridgeback's body (only while it is up), smooth push (a breach under a machine throws it, see damage)
         for (let k = 0; k < embers.length + horde.wrecks.length; k++) {
           let ex: number, ez: number, ey: number, hl: number;
-          if (k < embers.length) { const e = embers[k]; if (!e.exposed || !live(e)) continue; ex = e.pos.x; ez = e.pos.z; ey = e.yaw; hl = 11; }
+          if (k < embers.length) { const e = embers[k]; if (!e.exposed || !live(e)) continue; ex = e.pos.x; ez = e.pos.z; ey = e.yaw; hl = 11 * (e.size ?? 1); }
           else { const w = horde.wrecks[k - embers.length]; if (!w.on) continue; ex = w.x; ez = w.z; ey = w.yaw; hl = 13; }
           const s = Math.sin(ey), c = Math.cos(ey);
           bodySeg(bi, ui.root.position.x, ui.root.position.z, ui.yaw, a1, b1);
@@ -1201,7 +1215,8 @@ export function createGame(ctx: PlayCtx): GameLike {
     // horde owner: away from every live Ember (its own target gets the given standoff, the others the usual one)
     for (const e of embers) {
       if (!live(e)) continue;
-      if (e.exposed) pushOut(out, e.pos, e.state === 'slam' ? RULES.slamFlee : e === ember ? standoff : RULES.standoff);
+      // round 6: a walker's pound wind-up reads 'slam' too (for a Ridgeback windup 'slam' is exactly state 'slam')
+      if (e.exposed) pushOut(out, e.pos, e.state === 'slam' || e.windup === 'slam' ? RULES.slamFlee : e === ember ? standoff : RULES.standoff);
       if (e.state === 'tell') pushOut(out, e.target, RULES.tellFlee);
     }
     return out;
@@ -1319,7 +1334,7 @@ export function createGame(ctx: PlayCtx): GameLike {
       const danger = (e.state === 'slam' || (e.windup ?? '') === 'slam' || (e.windup ?? '') === 'sweep') && (e.windLeft ?? 9) < 0.7;
       chestV.set(p.x, p.y + 6, p.z);
       const bd = tgtOf(e).closest(chestV, fv1);
-      if (bd < 12 && d < 7) brawl.aiAttack(u, e, danger);
+      if (bd < 14 && d < 9) brawl.aiAttack(u, e, danger); // consistency pass: in the light chain's reach (12 m + lunge)
       else if (fireCd[u.id] <= 0 && bd > 22) { aiAim(u, u.id === 'KITSUNE' ? 900 : u.id === 'BEHEMOTH' ? 340 : 60, aimPt); pull(u, aimPt, undefined); }
       return;
     }
@@ -1471,14 +1486,19 @@ export function createGame(ctx: PlayCtx): GameLike {
     teenCut?.clear(); chimCarry = 0; wonCall = '';
     rf?.reset(); // R19: no move, dash or knock-back carries over
     brawl?.reset();
+    for (const id of UNIT_ORDER) milTurn[id] = { last: -99, until: -1 }; // (mil brawl turns)
     mt?.reset();
     ember = focusE();
     embers[0].coreMax = FIGHT.coreMax; embers[0].coreHp = FIGHT.coreMax; INFO.coreHp = FIGHT.coreMax; INFO.coreMax = FIGHT.coreMax;
     if (TEEN && embers[0].spawn) {
       // R17: wave 1 with the kid tune (slow wind-ups, light hits) and a smaller core
-      const k = kidWave(1), c = Math.round(FIGHT.coreMax * KID.coreScale);
-      embers[0].spawn(v1.copy(embers[0].pos), c, { speed: k.speed, tells: k.tells, damage: k.damage, heat: k.heat, hunt: false });
+      // round 6: mode=boss brings KING CRAG instead (one giant, lots of health); kind=<name> forces every spawn's kind
+      const k = kidWave(1), kd: MonsterKind = BOSS ? 'boss' : FORCE_KIND || 'ridgeback';
+      const c = Math.round(FIGHT.coreMax * KID.coreScale * (BOSS ? KID_BOSS.hpK : KINDS[kd].hp));
+      embers[0].spawn(v1.copy(embers[0].pos), c, BOSS ? { speed: KID_BOSS.speed, tells: KID_BOSS.tells, damage: KID_BOSS.damage, heat: 0, hunt: true } : { speed: k.speed, tells: k.tells, damage: k.damage, heat: k.heat, hunt: false }, kd);
       INFO.coreHp = c; INFO.coreMax = c;
+      kindQ.length = 0; seenKinds.clear(); seenKinds.add(kd); INFO.spawnedKinds.length = 0; INFO.spawnedKinds.push(kd); INFO.waveKinds = [kd];
+      lastBossPh = 0; INFO.bossPhase = 0; bossIntro = BOSS;
     }
     for (const id of UNIT_ORDER) { downT[id] = 0; INFO.kidDown[id] = 0; }
     kidHook.t = 0; kidHook.id = 0; tipGap = 0;
@@ -2086,6 +2106,25 @@ export function createGame(ctx: PlayCtx): GameLike {
   /** breach spots for new Embers: soft ground round the deck, away from the trench ring */
   const SPAWNS: [number, number][] = [[105, 95], [-120, 75], [135, -35], [-135, -40], [55, 140], [-50, -130], [125, 40], [-95, 125]];
   const spawnV = new THREE.Vector3();
+  /** round 6 (TEEN): the kinds still to come this wave (spawn order), the kinds met so far (their tip shows once), the
+   *  kind=<name> test flag, mode=boss (KING CRAG), the boss phase last announced */
+  const kindQ: string[] = [], seenKinds = new Set<string>();
+  const KF = ctx.flags.get('kind'), FORCE_KIND: MonsterKind | '' = TEEN && isKind(KF) ? KF : '';
+  const BOSS = TEEN && MODE === 'boss';
+  let lastBossPh = 0, bossIntro = false;
+  INFO.forceKind = FORCE_KIND; INFO.boss = BOSS;
+  /** the TEEN wave banner line: "2 Dashers are coming!" plus the tip of a kind met for the first time */
+  function kidWaveLine(): string {
+    const order: string[] = [], n: Record<string, number> = {};
+    for (const k of kindQ) { if (!n[k]) { n[k] = 0; order.push(k); } n[k]++; }
+    const part = (k: string): string => { const nm = isKind(k) ? KINDS[k].name : 'Ridgeback'; return n[k] === 1 ? `a ${nm}` : `${n[k]} ${nm}s`; };
+    const parts = order.map(part);
+    const list = parts.length <= 1 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+    let line = `${list.charAt(0).toUpperCase()}${list.slice(1)} ${kindQ.length === 1 ? 'is' : 'are'} coming!`;
+    for (const k of order) if (!seenKinds.has(k)) { seenKinds.add(k); if (isKind(k)) { line += ` ${KINDS[k].tip}`; break; } }
+    for (const k of order) seenKinds.add(k);
+    return line;
+  }
   function readBest(): number { try { return Number(localStorage.getItem(BEST_KEY) ?? 0) || 0; } catch { return 0; } }
   function writeBest(v: number): void { try { localStorage.setItem(BEST_KEY, String(v)); } catch { /* private window: no score kept */ } }
   /** the wave table: total Ridgebacks, how many at once, core health each, tuning, Scuttlers */
@@ -2097,6 +2136,10 @@ export function createGame(ctx: PlayCtx): GameLike {
       const k = kidWave(w);
       out.queue = k.queue; out.cap = k.cap; t.speed = k.speed; t.tells = k.tells; t.damage = k.damage; t.heat = k.heat; t.hunt = w >= 3;
       out.core = Math.round((w <= 1 ? FIGHT.coreMax : w === 2 ? 5000 : 4000 * (1 + 0.06 * Math.max(0, w - 4))) * KID.coreScale);
+      // round 6: the wave's monster kinds (kind=<name> forces them all); the queue is their count
+      const kk = kidKinds(w);
+      kindQ.length = 0; for (const x of kk.kinds) kindQ.push(FORCE_KIND || x);
+      out.queue = kindQ.length; out.cap = kk.cap; INFO.waveKinds = kindQ.slice();
       return k.swarm;
     }
     if (w <= 1) { out.queue = 1; out.cap = 1; out.core = FIGHT.coreMax; t.speed = 1; t.tells = 1; t.damage = 0.6; t.heat = 0; return 0; }
@@ -2113,7 +2156,7 @@ export function createGame(ctx: PlayCtx): GameLike {
     H.wave = w; H.inWave = true;
     H.pendingSwarm = waveSpec(w, H);
     H.spawnT = SPAWN_GAP;
-    const sub = TEEN ? (H.queue === 1 ? 'Here comes a monster!' : `${H.queue} monsters are coming!`) : H.queue === 1 ? (w === 2 ? 'one Ridgeback, hotter and faster' : 'one Ridgeback') : `${H.queue} Ridgebacks${H.cap < H.queue ? `, ${H.cap} at a time` : ' at once'}`;
+    const sub = TEEN ? kidWaveLine() : H.queue === 1 ? (w === 2 ? 'one Ridgeback, hotter and faster' : 'one Ridgeback') : `${H.queue} Ridgebacks${H.cap < H.queue ? `, ${H.cap} at a time` : ' at once'}`;
     hud.banner?.(`WAVE ${w}`, H.pendingSwarm && !TEEN ? `${sub} + a Scuttler swarm` : sub, 2.8);
     events.emit('horde.wave', { wave: w, kind: 'start', embers: H.queue, scuttlers: H.pendingSwarm });
     INFO.wave = w;
@@ -2131,7 +2174,12 @@ export function createGame(ctx: PlayCtx): GameLike {
       if (ok || k === SPAWNS.length - 1) { spawnV.set(sp[0], 0, sp[1]); H.spawnIdx = (H.spawnIdx + k + 1) % SPAWNS.length; break; }
     }
     weapons.clearWounds?.(e.targetId ?? '');
-    e.spawn(spawnV, H.core, H.tune);
+    if (TEEN) {
+      // round 6: the next kind in the wave's order, with its share of the wave's core health
+      const q = kindQ.shift(), kd: MonsterKind = isKind(q) ? q : 'ridgeback';
+      e.spawn(spawnV, Math.round(H.core * KINDS[kd].hp), H.tune, kd);
+      INFO.spawnedKinds.push(kd);
+    } else e.spawn(spawnV, H.core, H.tune);
     if (phase === 'chimera' || phase === 'strike') e.setMode('chimera', site.pos);
     H.queue--; H.spawnT = 0;
     return true;
@@ -2143,6 +2191,8 @@ export function createGame(ctx: PlayCtx): GameLike {
     if (chimera.active) { CH.killAt.push(CH.fightT); if (holdE === e) releaseHold('dead'); }
     if (H.wave <= 1 && H.kills === 1) { H.firstKill = 3; hud.banner?.(TEEN ? 'YOU DID IT!' : 'FIRST KILL', TEEN ? 'more monsters are coming' : 'more are coming', 3); }
     if (tow.on && tow.ember === e) { weapons.release(tow.id); tow.on = false; }
+    // round 6 (mode=boss): KING CRAG beaten: the win card
+    if (BOSS && e.kind === 'boss') { H.queue = 0; kindQ.length = 0; win(); }
   }
   events.on('ember.breach', (e) => { if (H.pendingSwarm > 0 && phase !== 'build') { swarm.spawn(H.pendingSwarm, e.at); H.pendingSwarm = 0; } });
   swarm.onBite = (id, dmg, at) => { if (phase === 'fight' || phase === 'approach' || phase === 'call') damageUnit(units[id], dmg, at); };
@@ -2152,8 +2202,22 @@ export function createGame(ctx: PlayCtx): GameLike {
     const o = fo0(); o.damage = e.damage; o.scale = 2.4;
     weapons.fire('drum', e.from, aimIn, 'EMBER', o);
   });
+  // round 6 (TEEN): a Spitter's blob lands on its marked circle
+  events.on('ember.spit', (e) => areaDamage(e.at, e.radius, e.damage));
   function hordeTick(dt: number): void {
     H.firstKill = Math.max(0, H.firstKill - dt);
+    if (TEEN) {
+      // round 6: the live kinds for tests; the boss intro and its phase banners
+      INFO.kinds.length = 0;
+      for (const e of embers) if (live(e)) {
+        INFO.kinds.push(e.kind ?? 'ridgeback');
+        if (e.kind === 'boss') {
+          const ph = e.bossPhase ?? 0; INFO.bossPhase = ph;
+          if (ph > lastBossPh) { lastBossPh = ph; hud.banner?.('KING CRAG IS ANGRY!', ph === 1 ? 'Watch out for the big STOMP!' : 'Dodge the glowing blobs!', 2.8); }
+        }
+      }
+      if (bossIntro && (phase === 'fight' || phase === 'approach')) { bossIntro = false; hud.banner?.('BOSS FIGHT!', 'King Crag is coming! Beat the giant!', 3.2); }
+    }
     H.spawnT += dt;
     const busy = phase === 'call' || phase === 'build' || phase === 'strike';
     let n = horde.alive();
@@ -2757,7 +2821,7 @@ export function createGame(ctx: PlayCtx): GameLike {
         if (tgtOf(e).closest(tv1, tv2) > h.radius + TITAN.reachPad) continue;
         tv3.subVectors(tv2, tv1);
         titanStrike(e, tv2, tv3, TITAN.quake, h.stagger, 3, 'finisher');
-        if (live(e)) { ember = e; damageCore(TITAN.finShare * (e.coreMax ?? FIGHT.coreMax)); ember = focusE(); }
+        if (live(e)) { ember = e; damageCore(TITAN.finShare * (e.kind === 'boss' ? 0.4 : 1) * (e.coreMax ?? FIGHT.coreMax)); ember = focusE(); } // round 6: the boss resists the share
       }
       TT.fin = 0;
     }
@@ -3094,7 +3158,13 @@ export function createGame(ctx: PlayCtx): GameLike {
         }
         break;
       case 'win':
-        if (winCard && phaseTime >= 2.5) { winCard = false; hud.card('FIRST KILL', winLines); }
+        if (winCard && phaseTime >= 2.5) {
+          winCard = false;
+          // round 6 (mode=boss): the kid win card
+          if (TEEN) { const m = Math.floor(time / 60), sc = Math.floor(time % 60); hud.card('YOU WON!', ['You beat King Crag!', `Time ${m}:${String(sc).padStart(2, '0')}`, 'PLAY AGAIN']); }
+          else hud.card('FIRST KILL', winLines);
+        }
+        if (TEEN && BOSS && !winCard && phaseTime > 3 && (controls.hit('call') || controls.hit('hop') || controls.hit('fire'))) { api.goto('approach'); return; }
         break;
       case 'lose':
         // R17 (TEEN): one press of the big button starts the same wave again

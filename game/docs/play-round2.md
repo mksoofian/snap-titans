@@ -325,6 +325,10 @@ must play exactly as before unless a line says otherwise: both versions are kept
   throws; Phoenix aerial dives and rotor slashes; Aspidochelone shield bashes and shell spins). No two share a move set.
 - Done for the five military STANDING FORMS (R22 brawling + first person polished on Kitsune, R23 move sets): see play.md
   "Standing-form brawling and first person, military (R22, R23)". CHIMERA and TITAN: not in that piece.
+- Done (consistency pass, 29 Nov): the owner played Strike Force and wrote "Military mode standing characters still not
+  consistent." The five standing forms now share one rule set (reach, refill, armour, block + counter, dash attack), one
+  camera rule, a first-person eye that works on all five, toned-down hit effects, elbows and knees on all five, vehicle
+  colours, and AI that stands up on all five: play.md "Standing-form consistency pass (military)".
 
 ### R20 for the TEEN cast (owner playtest ruling, 30 Nov; teen CHIMERA only, `cast=mil` keeps its own R20 above)
 Owner: "Chimera bite attack should be discarded. Instead it's a tail whip that strikes opponents, and if they are out of

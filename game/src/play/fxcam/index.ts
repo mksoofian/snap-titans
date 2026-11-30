@@ -218,7 +218,7 @@ export function createFxCam(ctx: PlayCtx): FxCamLike {
     cam.threat(e.at, e.seconds);
     if (e.kind === 'breach') fx.ring(groundAt(e.at, v2), { ground: true, radius: 12, color: EMBER_ORANGE, life: e.seconds, width: 3, intensity: 1.4 });
     // R17 (TEEN): every wind-up marks the ground it will hit (a slam round the Ridgeback, a thrown drum where it lands)
-    else if (TEEN) fx.ring(groundAt(e.at, v2), { ground: true, radius: e.attack === 'throw' ? 10 : 16, color: EMBER_ORANGE, life: e.seconds, width: 2.5, intensity: 1.6 });
+    else if (TEEN) fx.ring(groundAt(e.at, v2), { ground: true, radius: e.radius ?? (e.attack === 'throw' ? 10 : 16), color: EMBER_ORANGE, life: e.seconds, width: e.radius && e.radius > 20 ? 3.5 : 2.5, intensity: 1.6 });
     snd('pl.voice', e.at, { dur: e.kind === 'slam' ? 1.2 : 1.5, size: 0.7 });
     if (e.kind === 'breach') snd('pl.tremor', e.at, { size: 1 });
   });
@@ -246,6 +246,14 @@ export function createFxCam(ctx: PlayCtx): FxCamLike {
     shake(e.berm ? 1.0 : 0.8, e.at); hitStop(0.05);
     tellLeft = 0;
   });
+  // round 6 (TEEN): a Spitter's blob lands: a bright splash ring, a puff and a thud (no shake: it is small)
+  E.on('ember.spit', (e) => {
+    groundAt(e.at, v2);
+    fx.ring(v2, { ground: true, radius: e.radius * 1.2, color: 0xffe24a, life: 0.6, width: e.radius * 0.3, intensity: 2.2 });
+    dust(v2, { radius: e.radius * 0.4, count: 10, life: 1.2, color: DUST, height: 0.8 });
+    fx.light(v3.set(v2.x, v2.y + 3, v2.z), { color: 0xffd040, intensity: 90, range: e.radius * 4, life: 0.4 });
+    snd('pl.slam', e.at, { size: 0.4 });
+  });
   E.on('ember.core', (e) => {
     if (!e.open) return;
     fx.light(e.at, { color: EMBER_ORANGE, intensity: 120, range: 26, life: 0.5 });
@@ -254,10 +262,13 @@ export function createFxCam(ctx: PlayCtx): FxCamLike {
   });
   E.on('ember.heat', (e) => { heatBand = e.band; if (e.band === 2) snd('pl.voice', ctx.ember.pos, { dur: 1, size: 0.5, gain: 0.6 }); });
   E.on('ember.stagger', (e) => {
-    fx.glint(e.at, { size: 9, color: 0xeaf4ff, intensity: 4, life: 0.25 });
-    fx.ring(e.at, { radius: 14, color: STEEL, life: 0.45, intensity: 3 });
-    fx.sparks(e.at, UP, { count: 30, speed: 22, spread: 1.6, size: 0.2, color: STEEL, color2: 0x7090c0 });
-    fx.post.flash(0.12, STEEL);
+    // consistency pass (cast=mil): a stagger landed by a standing form's brawl is drawn small (no screen flash, no big
+    // glint), so the striking limb and the fighter stay in view at the moment of impact
+    const gm = ctx.game as unknown as { active?: MachineId } | undefined, brawlK = !TEEN && gm?.active && (ctx.machines.formK?.(gm.active) ?? 0) >= 1 ? 0.3 : 1;
+    if (brawlK >= 1) fx.glint(e.at, { size: 9, color: 0xeaf4ff, intensity: 4, life: 0.25 });
+    fx.ring(e.at, { radius: 14 * brawlK, color: STEEL, life: 0.45 * Math.max(0.5, brawlK), intensity: 3 * brawlK });
+    fx.sparks(e.at, UP, { count: Math.round(30 * brawlK), speed: 22, spread: 1.6, size: 0.2, color: STEEL, color2: 0x7090c0 });
+    if (brawlK >= 1) fx.post.flash(0.12, STEEL);
     snd('pl.voice', e.at, { dur: 0.9, size: 1, pitch: 1.25 });
     ctx.cue('ui.perfect', { gain: 0.7 });
     tellLeft = 0;

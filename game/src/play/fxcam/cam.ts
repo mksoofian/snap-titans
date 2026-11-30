@@ -48,6 +48,12 @@ const FAR = [1, 1.45];
 const STAND_MID: Record<MachineId, number> = { KITSUNE: 3.4, BEHEMOTH: 2.8, LADON: 3.8, PHOENIX: 2.2, ASPIDOCHELONE: 1.6 };
 /** R13: orbit distance factor when standing (art pass: far enough that the walker sits in the lower third and never hides its shots) */
 const STAND_BACK: Record<MachineId, number> = { KITSUNE: 1.55, BEHEMOTH: 1.3, LADON: 1.4, PHOENIX: 1.5, ASPIDOCHELONE: 1.1 };
+/** consistency pass (cast=mil): ONE camera rule for the five standing forms, from each form's measured size (m: its
+ *  height, or 0.75 x its length / span when that is bigger): orbit distance 1.85 x size, orbit centre at half its height,
+ *  shoulder offset 0.42 x size, the orbit never steeper than 0.5 rad down (the old per-machine factors framed Phoenix at
+ *  28 m and Aspidochelone's head off the frame) */
+const MIL_STAND_SIZE: Record<MachineId, number> = { KITSUNE: 11.8, BEHEMOTH: 11, LADON: 12, PHOENIX: 9.5, ASPIDOCHELONE: 11.5 };
+const MIL_STAND_H: Record<MachineId, number> = { KITSUNE: 11.8, BEHEMOTH: 11, LADON: 12, PHOENIX: 9, ASPIDOCHELONE: 9.7 };
 const PITCH_MIN = -1.05, PITCH_MAX = 0.42;
 /** seconds without look input before the camera eases back behind a moving machine */
 const RECENTRE_AFTER = 1.2;
@@ -542,14 +548,15 @@ export class PlayCam {
     const fk = U2 && U2.formK ? U2.formK(this.kind as MachineId) : 0;
     this.standK += (fk - this.standK) * (1 - Math.exp(-dt * 3));
     const mk: MachineId = mech ? this.kind as MachineId : 'KITSUNE';
-    const back = S.back * far * pull * (1 + (STAND_BACK[mk] - 1) * this.standK);
-    const sideK = 1 + 0.5 * this.standK;
+    const milS = !TEEN && mech ? MIL_STAND_SIZE[mk] : 0, sK = this.standK;
+    const back = milS ? (S.back * far * (1 - sK) + 1.85 * milS * sK) * pull : S.back * far * pull * (1 + (STAND_BACK[mk] - 1) * this.standK);
+    const sideK = milS ? ((1 - sK) * S.side * far + 0.42 * milS * sK) / (S.side * far) : 1 + 0.5 * this.standK;
     const sy = Math.sin(this.camYaw), cy = Math.cos(this.camYaw), sp = Math.sin(this.camPitch), cp = Math.cos(this.camPitch);
     const F = this.fwd.set(sy * cp, sp, cy * cp);
-    const px = this.pivot.x, py = this.pivot.y + S.mid + this.standK * STAND_MID[mk], pz = this.pivot.z;
+    const px = this.pivot.x, py = this.pivot.y + (milS ? S.mid * (1 - sK) + 0.5 * MIL_STAND_H[mk] * sK : S.mid + this.standK * STAND_MID[mk]), pz = this.pivot.z;
     // the line from the camera to the machine is the sight line turned down by alpha: the machine stays at the same
     // screen spot (lower third) at any pitch; right of the camera = (-cos yaw, 0, sin yaw)
-    const pd = Math.max(-1.2, this.camPitch - S.alpha * (1 + 0.2 * this.standK)), cd = Math.cos(pd), sd = Math.sin(pd);
+    const pd = Math.max(milS ? -1.2 + 0.7 * sK : -1.2, this.camPitch - S.alpha * (1 + 0.2 * this.standK)), cd = Math.cos(pd), sd = Math.sin(pd);
     P.set(px - sy * cd * back - cy * S.side * far * sideK, py - sd * back, pz - cy * cd * back + sy * S.side * far * sideK);
     if (this.kind === 'TITAN') {
       // round 3: the giant's camera keeps its height (about its chest, rising a little as the sight looks down): an

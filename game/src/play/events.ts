@@ -38,9 +38,11 @@ export interface PlayEvents {
   /** ember: a tremor pulse along the burrow line (about every 0.4 s while burrowed) */
   'ember.tremor': { at: THREE.Vector3; heat: number };
   /** ember: a tell. kind 'breach' (ground bulge, 1.6 s) or 'slam' (spine plates up, 1.4 s) */
-  'ember.tell': { kind: 'breach' | 'slam'; at: THREE.Vector3; seconds: number; slot?: number; attack?: 'slam' | 'sweep' | 'throw' | 'breach' };
+  'ember.tell': { kind: 'breach' | 'slam'; at: THREE.Vector3; seconds: number; slot?: number; attack?: 'slam' | 'sweep' | 'throw' | 'breach'; /** round 6: the ground ring's radius (a kind's own attack size) */ radius?: number };
   /** (R15 horde) ember: flings a slab of slag and wreckage at a machine (the game fires it through the weapons) */
   'ember.throw': { from: THREE.Vector3; to: THREE.Vector3; damage: number };
+  /** round 6 (TEEN): a Spitter's / the boss's glowing blob lands on its marked circle (the game applies the damage) */
+  'ember.spit': { at: THREE.Vector3; radius: number; damage: number; slot?: number };
   /** (R15 horde) the wave flow: a wave starts (banner), is cleared, or the breather begins */
   'horde.wave': { wave: number; kind: 'start' | 'clear' | 'breather'; embers: number; scuttlers: number };
   /** (R15 horde) a Scuttler bit a machine / died */

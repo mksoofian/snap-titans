@@ -22,9 +22,11 @@ import { LEVEL, UNIT_ORDER, type EmberLike, type EmberMode, type EmberState, typ
 import { PartBuilder } from '../../gfx/build';
 import { rampTexture } from '../../gfx/materials';
 import { noise1 } from '../../core/rng';
-import { bakeWreck, GLOW, makeRig, PIV, wreckMaterial } from './model';
+import { bakeWreck, GLOW, glbEmissiveMap, grayEmissiveMap, makeRig, PIV, wreckMaterial } from './model';
 import { createSwarm } from './scuttlers';
 import { TEEN } from '../cast';
+import { extraMaterial, kindExtras, KINDS, isKind, type KindSpec, type MonsterKind } from './kinds';
+export { KINDS, type MonsterKind } from './kinds';
 
 export const RIDGEBACK = {
   // R19 (cast=mil): Ridgebacks get a small speed rise (x1.15) so the quicker machines do not leave them harmless
@@ -110,7 +112,7 @@ export function createEmbers(ctx: PlayCtx): HordeLike {
       }
       const m = new THREE.Mesh(geo, wreckMaterial());
       m.name = `ember:wreck${slot}`; m.receiveShadow = true; m.castShadow = false; // budget: wrecks cast no shadow
-      m.position.copy(root.position); m.quaternion.copy(root.quaternion);
+      m.position.copy(root.position); m.quaternion.copy(root.quaternion); m.scale.copy(root.scale); // round 6: a kind's size
       ctx.scene.add(m);
       wreckMeshes[slot] = m;
       const w = wrecks[slot];
@@ -181,7 +183,7 @@ export function createEmbers(ctx: PlayCtx): HordeLike {
       for (let j = i + 1; j < list.length; j++) {
         const b = list[j];
         if (!live(b) || !(a.exposed && b.exposed)) continue;
-        const dx = b.pos.x - a.pos.x, dz = b.pos.z - a.pos.z, d = Math.hypot(dx, dz) || 0.01, min = 22;
+        const dx = b.pos.x - a.pos.x, dz = b.pos.z - a.pos.z, d = Math.hypot(dx, dz) || 0.01, min = 11 * ((a.size ?? 1) + (b.size ?? 1)); // round 6: 22 m for two Ridgebacks
         if (d >= min) continue;
         const f = Math.min(1, dt * 3) * (min - d) * 0.5, ux = dx / d, uz = dz / d;
         if (!ctx.level.isHard(a.pos.x - ux * f, a.pos.z - uz * f)) { a.pos.x -= ux * f; a.pos.z -= uz * f; }
@@ -191,6 +193,11 @@ export function createEmbers(ctx: PlayCtx): HordeLike {
   }
   return horde;
 }
+
+/** round 6 (TEEN): the Spitter's glowing blobs: one small instanced mesh per slot (lit by instance colour) */
+const N_BLOB = 6;
+let blobGeo: THREE.BufferGeometry | null = null, blobMat: THREE.MeshBasicMaterial | null = null;
+const ONE3: [number, number, number] = [1, 1, 1];
 
 /** one Ridgeback (dev pages): the horde's first slot */
 export function createEmber(ctx: PlayCtx): EmberLike {
@@ -267,6 +274,65 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
   const pos = new THREE.Vector3(), target = new THREE.Vector3(), slamAt = new THREE.Vector3(), site = new THREE.Vector3();
   const hurt: Record<string, number> = {};
 
+  // ---- round 6 (TEEN): this slot's monster KIND (kinds.ts). 'ridgeback' keeps every number exactly as before -------
+  let kind: MonsterKind = 'ridgeback', K: KindSpec = KINDS.ridgeback, S = 1;
+  /** the glow colours in use (the kind's; GLOW for the Ridgeback) and the GLB emissive tint */
+  const G = { crack: GLOW.crack, slit: GLOW.slit, core: GLOW.core };
+  const emitC = new THREE.Color(1, 1, 1), shaftBase = rig.shaftMat.color.clone(), lightBase = rig.light.color.getHex();
+  const baseEmap = glbEmissiveMap();
+  /** walkers: the attack winding up ('' none), its time left and length, cooldowns, the Dasher's run phase
+   *  (0 run in, 1 run out, 2 rest), the boss phase (0..2) and the blob targets */
+  let atk: '' | 'swipe' | 'pound' | 'spit' = '', atkT = 0, atkDur = 0, poundCd = 3, spitCd = 2, swipeCd = 1, dashPh = 0, dashT = 0, poundAfter = 9, bossPhase = 0, spitN = 0;
+  const atkAt = new THREE.Vector3(), runTo = new THREE.Vector3(), spitTo = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  const extras: Partial<Record<MonsterKind, THREE.Mesh[]>> = {};
+  function kindMeshes(k: MonsterKind): THREE.Mesh[] {
+    const had = extras[k];
+    if (had) return had;
+    const list: THREE.Mesh[] = [], ex = kindExtras(k);
+    const add = (geo: THREE.BufferGeometry | undefined, parent: THREE.Object3D, glow: boolean): void => {
+      if (!geo) return;
+      const m = new THREE.Mesh(geo, glow ? rig.crackMat : extraMaterial());
+      m.name = `kind:${k}`; m.castShadow = !glow; m.receiveShadow = !glow; m.visible = false;
+      parent.add(m); list.push(m);
+    };
+    add(ex.head, rig.head, false); add(ex.headGlow, rig.head, true); add(ex.body, rig.body, false); add(ex.bodyGlow, rig.body, true); add(ex.tail, rig.tail, false);
+    extras[k] = list;
+    return list;
+  }
+  /** dress this slot as kind k: size, proportions, hide tint, glow colours, extras */
+  function applyKind(k: MonsterKind): void {
+    for (const key in extras) for (const m of extras[key as MonsterKind]!) m.visible = false;
+    kind = k; K = KINDS[k]; S = K.size;
+    root.scale.setScalar(S);
+    const P = K.parts;
+    rig.body.scale.fromArray(P.body ?? ONE3); rig.head.scale.fromArray(P.head ?? ONE3); rig.tail.scale.fromArray(P.tail ?? ONE3);
+    for (const L of rig.legs) L.scale.fromArray(P.legs ?? ONE3);
+    for (const r of rig.ridge) r.scale.fromArray(P.ridge ?? ONE3);
+    G.crack = K.crack; G.slit = K.slit; G.core = K.core;
+    if (k === 'ridgeback') { rig.light.color.setHex(lightBase); rig.shaftMat.color.copy(shaftBase); emitC.setRGB(1, 1, 1); }
+    else {
+      rig.light.color.setHex(K.light); rig.shaftMat.color.copy(K.crack);
+      emitC.copy(K.crack).multiplyScalar(1 / Math.max(K.crack.r, K.crack.g, K.crack.b));
+    }
+    if (rig.usesGlb) {
+      rig.hideMat.color.setHex(K.hide);
+      const want = k === 'ridgeback' ? baseEmap : grayEmissiveMap() ?? baseEmap;
+      if (rig.hideMat.emissiveMap !== want) { rig.hideMat.emissiveMap = want; rig.hideMat.needsUpdate = true; }
+    }
+    if (k !== 'ridgeback') for (const m of kindMeshes(k)) m.visible = true;
+    atk = ''; atkT = 0; poundCd = 3; spitCd = 2.5; swipeCd = 1; dashPh = 0; dashT = 0; poundAfter = 9; bossPhase = 0;
+  }
+  // the blobs in flight (start, end, age, flight time, arc height)
+  const blobs = TEEN ? new THREE.InstancedMesh(blobGeo ??= new THREE.IcosahedronGeometry(1.7, 1), blobMat ??= new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), N_BLOB) : null;
+  const bA = new Float32Array(N_BLOB * 3), bB = new Float32Array(N_BLOB * 3), bAge = new Float32Array(N_BLOB), bDur = new Float32Array(N_BLOB), bH = new Float32Array(N_BLOB), bDmg = new Float32Array(N_BLOB), bR = new Float32Array(N_BLOB);
+  const bOn = new Uint8Array(N_BLOB);
+  if (blobs) {
+    blobs.name = 'ember:blobs'; blobs.frustumCulled = false; blobs.visible = false; blobs.castShadow = false;
+    blobs.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    for (let i = 0; i < N_BLOB; i++) { blobs.setMatrixAt(i, new THREE.Matrix4().makeScale(0, 0, 0)); blobs.setColorAt(i, new THREE.Color(1, 1, 1)); }
+    ctx.scene.add(blobs);
+  }
+
   const setState = (s: EmberState): void => {
     const prev = state;
     state = s; st = 0;
@@ -326,8 +392,8 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
       if (o === api || !o.spawned || o.state === 'dead') continue;
       const q = o.exposed ? o.pos : o.state === 'tell' ? o.target : null;
       if (!q) continue;
-      const dx = p.x - q.x, dz = p.z - q.z, d = Math.hypot(dx, dz);
-      if (d < 26) { const ux = d > 0.1 ? dx / d : (slot % 2 ? 1 : -1), uz = d > 0.1 ? dz / d : 0; p.x = q.x + ux * 26; p.z = q.z + uz * 26; }
+      const dx = p.x - q.x, dz = p.z - q.z, d = Math.hypot(dx, dz), R = 13 * (S + (o.size ?? 1)); // round 6: 26 m for two Ridgebacks
+      if (d < R) { const ux = d > 0.1 ? dx / d : (slot % 2 ? 1 : -1), uz = d > 0.1 ? dz / d : 0; p.x = q.x + ux * R; p.z = q.z + uz * R; }
     }
   };
   /** chimera owner (R9): the burrow ambush comes up UNDER CHIMERA; with two or three alive they flank it (each slot its
@@ -342,6 +408,8 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
   /** A2: the machine the burrow is going for: the breach point follows it until the tell (no free escape) */
   let victim: MachineId | null = null;
   const chooseTarget = (): void => {
+    // round 6: a walker (back under after a dive) comes up again where it is
+    if (K.walker) { victim = null; target.set(pos.x, 0, pos.z); burrowDur = 1.2; return; }
     const heatK = api.heat / 100;
     burrowDur = RIDGEBACK.burrowCold + (RIDGEBACK.burrowHot - RIDGEBACK.burrowCold) * heatK;
     if (mode === 'chimera') {
@@ -382,8 +450,10 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
       api.reset();
       spawned = false; state = 'dead'; crumbled = true; rig.pose.visible = false; rig.light.intensity = 0; root.visible = false;
     },
-    spawn(at, coreMax, t) {
+    spawn(at, coreMax, t, k) {
       api.reset();
+      // round 6: the monster kind (TEEN only; cast=mil always brings a Ridgeback)
+      if (TEEN && k && isKind(k) && k !== 'ridgeback') applyKind(k);
       spawned = true; state = 'burrow'; st = 0; crumbled = false; deadT = 0; rig.pose.visible = true;
       tune.speed = t.speed; tune.tells = t.tells; tune.damage = t.damage; tune.heat = t.heat; tune.hunt = !!t.hunt;
       tellS = RIDGEBACK.tell * t.tells; windS = RIDGEBACK.slamWindup * t.tells;
@@ -392,9 +462,15 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
       api.yaw = Math.atan2(-pos.x, -pos.z);
       chooseTarget();
       burrowDur = 3 + slot * 1.3;
+      // round 6: a walker comes up right where it spawned, then walks
+      if (K.walker) { target.set(pos.x, 0, pos.z); victim = null; burrowDur = 1.4 + slot * 0.9; }
       root.position.set(pos.x, RIDGEBACK.under, pos.z);
       root.visible = false;
     },
+    get kind() { return kind; },
+    get kindName() { return K.name; },
+    get size() { return S; },
+    get bossPhase() { return bossPhase; },
     get state() { return state; },
     get stateTime() { return st; },
     get mode() { return mode; },
@@ -434,7 +510,7 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
     },
     tow(dx, dz, dyaw) {
       if (!(state === 'surface' || state === 'slam' || state === 'breach')) return false;
-      const nx = pos.x + dx, nz = pos.z + dz;
+      const nx = pos.x + dx * K.push, nz = pos.z + dz * K.push; // round 6: heavy kinds move less
       api.yaw += dyaw;
       if (ctx.level.isHard(nx, nz)) return false;
       pos.x = nx; pos.z = nz;
@@ -452,6 +528,8 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
     },
     corePos(out) {
       root.updateMatrixWorld();
+      // round 6: a kind's body is scaled round its pivot, so read the core group itself
+      if (kind !== 'ridgeback') return out.setFromMatrixPosition(rig.core.matrixWorld);
       return out.copy(coreLocal).applyMatrix4(rig.pose.matrixWorld);
     },
     aimPoint(out) { root.updateMatrixWorld(); return out.set(0, 6, 0).applyMatrix4(root.matrixWorld); },
@@ -494,7 +572,7 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
     },
     drag(dx, dz, dyaw) {
       if (state === 'dead' || !api.exposed) return;
-      pos.x += dx; pos.z += dz; api.yaw += dyaw;
+      pos.x += dx * K.push; pos.z += dz * K.push; api.yaw += dyaw;
       ctx.level.clampToArena(pos);
       walkAmt = Math.max(walkAmt, Math.min(1, Math.hypot(dx, dz) * 20));
     },
@@ -513,11 +591,12 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
       if (state === 'dead' || !api.exposed) return;
       if (state !== 'surface') { setState('surface'); surfClock = 0; }
       pinT = 0; holdT = 0; sweepT = 0; throwT = 0;
-      tossT = seconds; tossDur = seconds; tossDx = dx; tossDz = dz; tossSide = side >= 0 ? 1 : -1; tossDown = down;
+      tossT = seconds; tossDur = seconds; tossDx = dx * K.push; tossDz = dz * K.push; tossSide = side >= 0 ? 1 : -1; tossDown = down;
       surfaceDur = Math.max(surfaceDur, surfClock + seconds + down + 2);
     },
-    get windup() { return state === 'slam' ? 'slam' : sweepT > 0 ? 'sweep' : throwT > 0 ? 'throw' : state === 'tell' ? 'breach' : ''; },
-    get windLeft() { return state === 'slam' ? Math.max(0, windS - st) : sweepT > 0 ? sweepT : throwT > 0 ? throwT : state === 'tell' ? Math.max(0, tellS - st) : 0; },
+    // round 6: a walker's attacks read as the Ridgeback's (pound = slam, swipe = sweep, spit = throw) for the AI and bot
+    get windup() { return atkT > 0 ? (atk === 'pound' ? 'slam' : atk === 'swipe' ? 'sweep' : 'throw') : state === 'slam' ? 'slam' : sweepT > 0 ? 'sweep' : throwT > 0 ? 'throw' : state === 'tell' ? 'breach' : ''; },
+    get windLeft() { return atkT > 0 ? atkT : state === 'slam' ? Math.max(0, windS - st) : sweepT > 0 ? sweepT : throwT > 0 ? throwT : state === 'tell' ? Math.max(0, tellS - st) : 0; },
     forceOpen(seconds) { if (state !== 'dead') openCore(seconds); },
     kill() {
       if (state === 'dead') return;
@@ -527,6 +606,7 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
       ctx.events.emit('ember.death', { at: api.corePos(corePosV) });
     },
     setMode(m, at) {
+      if (K.walker && m === 'build') m = 'hunt'; // round 6: walkers never take part in the scripted build slam
       mode = m; modeClock = 0; buildStep = 0;
       if (at) site.copy(at);
       if (state === 'dead') return;
@@ -536,7 +616,8 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
         buildTarget();
       } else if (m === 'chimera') {
         firstChimera = true;
-        if (api.exposed) { if (state !== 'dive') { diveDur = RIDGEBACK.dive; setState('dive'); } } else { setState('burrow'); chooseTarget(); }
+        if (K.walker) { /* round 6: walkers stay up and fight CHIMERA where they stand */ }
+        else if (api.exposed) { if (state !== 'dive') { diveDur = RIDGEBACK.dive; setState('dive'); } } else { setState('burrow'); chooseTarget(); }
       }
     },
     stagger() {
@@ -553,6 +634,7 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
       staggerT = Math.max(0, staggerT - dt);
       updateDebris(dt);
       updateCracks(dt);
+      if (blobs) updateBlobs(dt);
       if (state === 'dead') { if (spawned || !crumbled) deadUpdate(dt); return; }
       api.heat = Math.max(0, api.heat - RIDGEBACK.cool * dt);
       const band = api.heat > 66 ? 2 : api.heat > 33 ? 1 : 0;
@@ -575,6 +657,8 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
       pose(dt);
     },
     reset() {
+      if (kind !== 'ridgeback') applyKind('ridgeback');
+      if (blobs) { bOn.fill(0); blobs.visible = false; }
       for (let i = 0; i < 3; i++) { torn[i] = false; rig.ridge[i].visible = true; }
       tornN = 0; liftT = 0; headKnock = 0;
       holdT = 0; tossT = 0; toppleT = 0; toppleAnim = 0; flinchRoll = 0; flinchYaw = 0; tripNext = false; tripped = false; api.coreHp = api.coreMax ?? CORE_MAX;
@@ -633,7 +717,7 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
   function huntStep(dt: number): void {
     switch (state) {
       case 'burrow': {
-        if (mode === 'chimera') { flankOf(target); target.y = 0; ctx.level.clampToArena(outOfHard(target)); }
+        if (mode === 'chimera' && !K.walker) { flankOf(target); target.y = 0; ctx.level.clampToArena(outOfHard(target)); }
         else if (mode === 'hunt' && victim && !guardOn()) {
           const u = ctx.machines.units[victim];
           if (!u.disabled && u.inVehicle && !ctx.level.isHard(u.root.position.x, u.root.position.z)) { target.set(u.root.position.x, 0, u.root.position.z); spreadTarget(target); ctx.level.clampToArena(outOfHard(target)); }
@@ -644,7 +728,7 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
         break;
       }
       case 'tell':
-        if (st >= tellS) breach(cancelled ? 0 : mode === 'build' ? 0 : RIDGEBACK.breachDamage * tune.damage);
+        if (st >= tellS) breach(cancelled || K.walker ? 0 : mode === 'build' ? 0 : RIDGEBACK.breachDamage * tune.damage);
         break;
       case 'breach':
         if (st >= 1) { setState('surface'); surfaceDur = rng.range(RIDGEBACK.surfaceMin, RIDGEBACK.surfaceMax) + pinT; surfClock = 0; }
@@ -653,6 +737,7 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
         surfClock += dt;
         walkAmt = 0; feedAmt = Math.max(0, feedAmt - dt);
         sweepCd = Math.max(0, sweepCd - dt); throwCd = Math.max(0, throwCd - dt);
+        if (K.walker) { walkerStep(dt); break; } // round 6: Dasher, Stomper, Spitter, the boss
         if (staggerT > 0 || toppleT > 0) { sweepT = 0; throwT = 0; break; }
         // A2: a tail sweep in progress, then the slag throw wind-up
         if (sweepT > 0) { sweepT -= dt; if (sweepT <= 0) doSweep(); break; }
@@ -672,7 +757,7 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
         surfClock += dt;
         if (st >= windS) {
           lastSlamDmg = RIDGEBACK.slamDamage * tune.damage;
-          ctx.events.emit('ember.slam', { at: slamAt, radius: RIDGEBACK.slamRadius, damage: lastSlamDmg, berm: false, slot, attack: 'slam' });
+          ctx.events.emit('ember.slam', { at: slamAt, radius: RIDGEBACK.slamRadius * S, damage: lastSlamDmg, berm: false, slot, attack: 'slam' });
           openCore(RIDGEBACK.coreOpen);
           slamCd = RIDGEBACK.slamGap; slamAfter = 0;
           setState('surface');
@@ -708,7 +793,7 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
     const lx = (slamAt.x - pos.x) * c - (slamAt.z - pos.z) * s;
     slamSide = lx >= 0 ? 1 : -1;
     setState('slam');
-    ctx.events.emit('ember.tell', { kind: 'slam', at: slamAt, seconds: windS, slot, attack: 'slam' });
+    ctx.events.emit('ember.tell', { kind: 'slam', at: slamAt, seconds: windS, slot, attack: 'slam', radius: S === 1 ? undefined : RIDGEBACK.slamRadius * S });
   }
   /** move underground; stops and forces a surfacing where the next step would be hard ground (deck, trench ring) */
   function burrowMove(p: THREE.Vector3, step: number): boolean {
@@ -765,10 +850,10 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
     } else if (d <= 21) feedAmt = Math.min(1, feedAmt + dt * 2);
   }
   /** nearest machine (or CHIMERA) within range of the body; writes its position */
-  function nearestVictim(out: THREE.Vector3, range: number = RIDGEBACK.slamRange): boolean {
+  function nearestVictim(out: THREE.Vector3, range: number = RIDGEBACK.slamRange * S): boolean {
     let best = range + 1e-3, found = false;
     if (ctx.chimera?.active) {
-      const d = Math.hypot(ctx.chimera.pos.x - pos.x, ctx.chimera.pos.z - pos.z) - 8;
+      const d = Math.hypot(ctx.chimera.pos.x - pos.x, ctx.chimera.pos.z - pos.z) - 8 * S;
       if (d < best) { best = d; out.copy(ctx.chimera.pos); found = true; }
     }
     for (const id of UNIT_ORDER) {
@@ -787,7 +872,7 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
     const ch = ctx.chimera;
     if (ch?.active && mode === 'chimera') {
       const dx = ch.pos.x - pos.x, dz = ch.pos.z - pos.z, along = dx * fx + dz * fz;
-      if (along <= 4 && Math.hypot(dx, dz) <= RIDGEBACK.sweepRange + 6) { out.set(ch.pos.x, 0, ch.pos.z); return true; }
+      if (along <= 4 * S && Math.hypot(dx, dz) <= RIDGEBACK.sweepRange * S + 6) { out.set(ch.pos.x, 0, ch.pos.z); return true; }
       return false;
     }
     for (const id of UNIT_ORDER) {
@@ -795,8 +880,8 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
       if (u.disabled || !u.inVehicle || Math.abs(u.speed) > RIDGEBACK.sweepStill || id === 'PHOENIX') continue;
       const q = u.root.position, dx = q.x - pos.x, dz = q.z - pos.z;
       const along = dx * fx + dz * fz; // + ahead, - behind
-      if (along > 6) continue; // the head and slam cover the front
-      if (Math.hypot(dx, dz) > RIDGEBACK.sweepRange) continue;
+      if (along > 6 * S) continue; // the head and slam cover the front
+      if (Math.hypot(dx, dz) > RIDGEBACK.sweepRange * S) continue;
       out.set(q.x, 0, q.z);
       return true;
     }
@@ -806,11 +891,11 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
     sweepT = RIDGEBACK.sweepWind * tune.tells;
     const c = Math.cos(api.yaw), sn = Math.sin(api.yaw);
     sweepSide = (sweepAt.x - pos.x) * c - (sweepAt.z - pos.z) * sn >= 0 ? 1 : -1;
-    ctx.events.emit('ember.tell', { kind: 'slam', at: sweepAt, seconds: sweepT, slot, attack: 'sweep' });
+    ctx.events.emit('ember.tell', { kind: 'slam', at: sweepAt, seconds: sweepT, slot, attack: 'sweep', radius: S === 1 ? undefined : RIDGEBACK.sweepRadius * S });
   }
   function doSweep(): void {
     sweepAnim = 1;
-    ctx.events.emit('ember.slam', { at: sweepAt, radius: RIDGEBACK.sweepRadius, damage: RIDGEBACK.sweepDamage * tune.damage, berm: false, slot, attack: 'sweep' });
+    ctx.events.emit('ember.slam', { at: sweepAt, radius: RIDGEBACK.sweepRadius * S, damage: RIDGEBACK.sweepDamage * tune.damage, berm: false, slot, attack: 'sweep' });
     sweepCd = RIDGEBACK.sweepGap;
     slamCd = Math.max(slamCd, 1.2);
   }
@@ -844,7 +929,7 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
   function breach(damage: number): void {
     pos.x = target.x; pos.z = target.z;
     setState('breach');
-    ctx.events.emit('ember.breach', { at: pos, radius: RIDGEBACK.breachRadius, damage, slot });
+    ctx.events.emit('ember.breach', { at: pos, radius: RIDGEBACK.breachRadius * S, damage, slot });
     openCore(RIDGEBACK.coreOpen);
     // R12: forced up at a dug trench segment it trips on the cut: a long stagger with the core open
     tripped = tripNext; tripNext = false;
@@ -934,7 +1019,7 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
     const c = Math.cos(api.yaw), s = Math.sin(api.yaw);
     const dx = tmp.x - pos.x, dz = tmp.z - pos.z;
     const lx = dx * c - dz * s, lz = dx * s + dz * c;
-    const a = 6.6, b = lz > 0 ? 17 : 16;
+    const a = 6.6 * S, b = (lz > 0 ? 17 : 16) * S; // round 6: a kind's size
     const d = Math.hypot(lx, lz) || 0.01;
     const k = Math.hypot(lx / a, lz / b); // < 1: head inside
     const bite = 0.9; // the jaw sinks this far into the hide
@@ -952,13 +1037,198 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
       // round 5 integrator: measured to the monster's SPINE (its body is a 28 m capsule), not its centre: 16 m from the
       // centre let the beast stand inside its head or tail end (and whip it from inside)
       const fx = Math.sin(api.yaw), fz = Math.cos(api.yaw);
-      const t = Math.max(-12, Math.min(12, (ch.pos.x - pos.x) * fx + (ch.pos.z - pos.z) * fz));
-      const ex = pos.x + fx * t - ch.pos.x, ez = pos.z + fz * t - ch.pos.z, e = Math.hypot(ex, ez) || 0.01, m = ch.bodyR ?? 16;
+      const t = Math.max(-12 * S, Math.min(12 * S, (ch.pos.x - pos.x) * fx + (ch.pos.z - pos.z) * fz));
+      const ex = pos.x + fx * t - ch.pos.x, ez = pos.z + fz * t - ch.pos.z, e = Math.hypot(ex, ez) || 0.01, m = (ch.bodyR ?? 16) + 6.6 * (S - 1);
       if (e < m) { const f = Math.min(1, dt * 6) * (m - e); pos.x += (ex / e) * f; pos.z += (ez / e) * f; }
       return;
     }
     const dx = pos.x - ch.pos.x, dz = pos.z - ch.pos.z, d = Math.hypot(dx, dz) || 0.01, min = ch.bodyR ?? 19; // round 4: the teen beast's own size
     if (d < min) { const f = Math.min(1, dt * 6) * (min - d); pos.x += (dx / d) * f; pos.z += (dz / d) * f; }
+  }
+
+  // ---- round 6 (TEEN): walkers (Dasher, Stomper, Spitter, the boss) ---------------------------------------------
+  const wrapA = (a: number): number => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
+  /** walk on the surface toward (tx, tz), or away from it: turn first, then move along the facing; slides along hard
+   *  ground (the deck); returns the distance to the point */
+  function walkStep(tx: number, tz: number, speed: number, dt: number, away = false): number {
+    let dx = tx - pos.x, dz = tz - pos.z;
+    const d = Math.hypot(dx, dz);
+    if (d < 0.05) return d;
+    if (away) { dx = -dx; dz = -dz; }
+    const want = Math.atan2(dx, dz), off = wrapA(want - api.yaw), maxT = K.turn * dt;
+    api.yaw += Math.max(-maxT, Math.min(maxT, off));
+    const k = Math.abs(off) < 1.3 ? Math.cos(Math.abs(off)) : 0.12;
+    const step = Math.min(away ? Infinity : d, speed * dt) * k;
+    const nx = pos.x + Math.sin(api.yaw) * step, nz = pos.z + Math.cos(api.yaw) * step;
+    if (!ctx.level.isHard(nx, nz)) { pos.x = nx; pos.z = nz; }
+    else if (!ctx.level.isHard(nx, pos.z)) pos.x = nx;
+    else if (!ctx.level.isHard(pos.x, nz)) pos.z = nz;
+    ctx.level.clampToArena(pos);
+    walkAmt = Math.max(walkAmt, Math.min(1, 0.35 + step / Math.max(1e-4, K.walk * dt)));
+    return d;
+  }
+  function cancelAtk(): void { atk = ''; atkT = 0; }
+  function bossPhaseTick(): void {
+    const f = (api.coreHp ?? 1) / Math.max(1, api.coreMax ?? 1), ph = f > 0.66 ? 0 : f > 0.33 ? 1 : 2;
+    if (ph <= bossPhase) return;
+    // it roars: the wind-up stops, the core opens a moment (a reward), the new moves come soon
+    bossPhase = ph; cancelAtk(); sweepT = 0; throwT = 0;
+    openCore(2.5); poundCd = 2; spitCd = 3.5; swipeCd = 2;
+    ctx.events.emit('ember.stagger', { at: pos, hits: 0 });
+  }
+  function startSwipe(p: THREE.Vector3): void {
+    const sw = K.swipe!;
+    atk = 'swipe'; atkT = atkDur = sw.wind * tune.tells; atkAt.set(p.x, 0, p.z);
+    const c = Math.cos(api.yaw), sn = Math.sin(api.yaw);
+    sweepSide = (atkAt.x - pos.x) * c - (atkAt.z - pos.z) * sn >= 0 ? 1 : -1;
+    ctx.events.emit('ember.tell', { kind: 'slam', at: atkAt, seconds: atkT, slot, attack: 'sweep', radius: sw.radius });
+  }
+  function startPound(): void {
+    const pd = K.pound!;
+    atk = 'pound'; atkT = atkDur = pd.wind * tune.tells; atkAt.set(pos.x, 0, pos.z);
+    ctx.events.emit('ember.tell', { kind: 'slam', at: atkAt, seconds: atkT, slot, attack: 'slam', radius: pd.radius });
+  }
+  function startSpit(n: number, p: THREE.Vector3): void {
+    const sp = K.spit!;
+    atk = 'spit'; atkT = atkDur = sp.wind * tune.tells; atkAt.set(p.x, 0, p.z);
+    spitN = Math.min(n, spitTo.length);
+    // the circles: on the victim, then either side of it across the line of fire (no lead: the circle is the truth)
+    const dx = p.x - pos.x, dz = p.z - pos.z, d = Math.hypot(dx, dz) || 1, px = -dz / d, pz = dx / d;
+    for (let i = 0; i < spitN; i++) {
+      const o = i === 0 ? 0 : (i % 2 ? 1 : -1) * sp.spread * Math.ceil(i / 2);
+      spitTo[i].set(p.x + px * o, 0, p.z + pz * o);
+      ctx.level.clampToArena(spitTo[i]);
+      ctx.events.emit('ember.tell', { kind: 'slam', at: spitTo[i], seconds: atkT + sp.flight, slot, attack: 'throw', radius: sp.radius });
+    }
+  }
+  function landAtk(): void {
+    const a = atk; cancelAtk();
+    if (a === 'swipe') {
+      const sw = K.swipe!;
+      sweepAnim = 1; headKnock = sweepSide * 0.5;
+      ctx.events.emit('ember.slam', { at: atkAt, radius: sw.radius, damage: sw.damage * tune.damage, berm: false, slot, attack: 'sweep' });
+      swipeCd = kind === 'boss' ? 6 : 0.5;
+      if (kind === 'dasher') {
+        // run out the way it came, then rest (panting, the core open: the moment to hit it)
+        const dx = pos.x - atkAt.x, dz = pos.z - atkAt.z, d = Math.hypot(dx, dz) || 1;
+        runTo.set(pos.x + (dx / d) * 48, 0, pos.z + (dz / d) * 48);
+        ctx.level.clampToArena(runTo);
+        dashPh = 1; dashT = sw.out;
+      }
+    } else if (a === 'pound') {
+      const pd = K.pound!;
+      ctx.events.emit('ember.slam', { at: atkAt, radius: pd.radius, damage: pd.damage * tune.damage, berm: false, slot, attack: 'slam' });
+      openCore(pd.open);
+      poundCd = pd.gap + pd.open; poundAfter = 0; slamCd = Math.max(slamCd, 2);
+      for (let i = 0; i < 22; i++) {
+        const an = (i / 22) * Math.PI * 2, r = 6 * S + rng.range(0, 4);
+        spawnDebris(1, pos.x + Math.sin(an) * r, ctx.level.groundY(pos.x, pos.z) + 0.5, pos.z + Math.cos(an) * r, Math.sin(an) * rng.range(4, 9), rng.range(5, 10), Math.cos(an) * rng.range(4, 9), rng.range(0.6, 1.4), i % 2 ? 0x4a453f : 0x37322d);
+      }
+    } else if (a === 'spit') {
+      const sp = K.spit!;
+      root.updateMatrixWorld();
+      throwFrom.set(0, 7.5, 16).applyMatrix4(root.matrixWorld);
+      for (let i = 0; i < spitN; i++) launchBlob(throwFrom, spitTo[i], sp.flight, sp.damage * tune.damage, sp.radius);
+      spitCd = sp.gap;
+    }
+  }
+  function walkerStep(dt: number): void {
+    poundCd = Math.max(0, poundCd - dt); spitCd = Math.max(0, spitCd - dt); swipeCd = Math.max(0, swipeCd - dt);
+    if (kind === 'boss') bossPhaseTick();
+    // a pound once begun is heavy: only a topple or a throw stops it (hits, holds and staggers do not), so it always
+    // comes, slowly and clearly; everything else stops for a stagger, a hold or a pin
+    const down = toppleT > 0 || tossT > 0, held = staggerT > 0 || pinT > 0 || holdT > 0;
+    if (atk === 'pound' && !down) { atkT -= dt; if (atkT <= 0) landAtk(); return; }
+    if (down || held) { if (atk) cancelAtk(); sweepT = 0; throwT = 0; if (dashPh === 1) { dashPh = 2; dashT = 0.6; } return; }
+    if (atk) {
+      atkT -= dt;
+      if (atk !== 'pound') turnToward(atkAt, dt * K.turn);
+      if (atkT <= 0) landAtk();
+      return;
+    }
+    if (sweepT > 0) { sweepT -= dt; if (sweepT <= 0) doSweep(); return; }
+    if (throwT > 0) { throwT -= dt; turnToward(throwTo, dt * RIDGEBACK.turn * 2); if (throwT <= 0) doThrow(); return; }
+    if (!nearestVictim(tmp, 600)) return;
+    const d = Math.hypot(tmp.x - pos.x, tmp.z - pos.z), run = K.walk * tune.speed;
+    switch (kind) {
+      case 'dasher': {
+        const sw = K.swipe!;
+        if (dashPh === 1) {
+          dashT -= dt;
+          if (walkStep(runTo.x, runTo.z, run, dt) < 4 || dashT <= 0) { dashPh = 2; dashT = sw.rest; openCore(sw.rest); }
+        } else if (dashPh === 2) {
+          dashT -= dt; turnToward(tmp, dt * K.turn);
+          if (dashT <= 0) dashPh = 0;
+        } else if (d <= sw.reach && swipeCd <= 0) startSwipe(tmp);
+        else walkStep(tmp.x, tmp.z, run, dt);
+        break;
+      }
+      case 'stomper': {
+        const pd = K.pound!;
+        if (poundCd <= 0 && d <= pd.range) startPound();
+        else if (sweepCd <= 0 && stillNearFlank(sweepAt)) startSweep();
+        else if (d > pd.range * 0.55) walkStep(tmp.x, tmp.z, run, dt);
+        else turnToward(tmp, dt * K.turn);
+        break;
+      }
+      case 'spitter': {
+        const sp = K.spit!;
+        if (d < sp.close) openCore(0.3); // weak up close: its core stays open while a machine is right by it
+        if (spitCd <= 0 && d >= sp.min && d <= 130) { startSpit(sp.n, tmp); break; }
+        if (d < sp.keepMin) walkStep(tmp.x, tmp.z, run, dt, true);
+        else if (d > sp.keepMax) walkStep(tmp.x, tmp.z, run, dt);
+        else turnToward(tmp, dt * K.turn);
+        break;
+      }
+      case 'boss': {
+        const pd = K.pound!, sp = K.spit!, sw = K.swipe!;
+        if (bossPhase >= 1 && poundCd <= 0 && d <= pd.range) startPound();
+        else if (bossPhase >= 2 && spitCd <= 0 && d >= sp.min) startSpit(sp.n, tmp);
+        else if (bossPhase >= 2 && swipeCd <= 0 && d <= sw.reach) startSwipe(tmp);
+        else if (slamCd <= 0 && nearestVictim(slamAt, RIDGEBACK.slamRange * S)) startSlam();
+        else if (sweepCd <= 0 && stillNearFlank(sweepAt)) startSweep();
+        else if (bossPhase === 0 && mode === 'hunt' && throwCd <= 0 && rangedVictim(throwTo)) { throwT = RIDGEBACK.throwWind * tune.tells; ctx.events.emit('ember.tell', { kind: 'slam', at: throwTo, seconds: throwT, slot, attack: 'throw' }); }
+        else if (d > 36) walkStep(tmp.x, tmp.z, run, dt);
+        else turnToward(tmp, dt * K.turn);
+        break;
+      }
+    }
+  }
+  // ---- round 6: the blobs (slow, high, glowing; they land exactly on their marked circle) -------------------------
+  function launchBlob(from: THREE.Vector3, to: THREE.Vector3, flight: number, damage: number, radius: number): void {
+    let i = 0;
+    while (i < N_BLOB && bOn[i]) i++;
+    if (i >= N_BLOB) return;
+    bOn[i] = 1; bAge[i] = 0; bDur[i] = flight; bDmg[i] = damage; bR[i] = radius;
+    bA[i * 3] = from.x; bA[i * 3 + 1] = from.y; bA[i * 3 + 2] = from.z;
+    bB[i * 3] = to.x; bB[i * 3 + 1] = ctx.level.groundY(to.x, to.z) + 0.6; bB[i * 3 + 2] = to.z;
+    bH[i] = 16 + 0.12 * Math.hypot(to.x - from.x, to.z - from.z);
+    blobs?.setColorAt(i, col.copy(G.crack).multiplyScalar(1.3));
+    if (blobs?.instanceColor) blobs.instanceColor.needsUpdate = true;
+  }
+  const blobAt = new THREE.Vector3();
+  function updateBlobs(dt: number): void {
+    if (!blobs) return;
+    let hi = -1;
+    for (let i = 0; i < N_BLOB; i++) {
+      if (!bOn[i]) { blobs.setMatrixAt(i, zeroM); continue; }
+      bAge[i] += dt;
+      const u = Math.min(1, bAge[i] / bDur[i]), i3 = i * 3;
+      p3.set(bA[i3] + (bB[i3] - bA[i3]) * u, bA[i3 + 1] + (bB[i3 + 1] - bA[i3 + 1]) * u + 4 * bH[i] * u * (1 - u), bA[i3 + 2] + (bB[i3 + 2] - bA[i3 + 2]) * u);
+      const w = (1 + 0.12 * Math.sin(clock * 18 + i)) * (kind === 'boss' ? 1.4 : 1);
+      m4.compose(p3, q4.identity(), s3.set(w, w * (1 + 0.25 * Math.abs(1 - 2 * u)), w));
+      blobs.setMatrixAt(i, m4);
+      hi = i;
+      if (u >= 1) {
+        bOn[i] = 0; blobs.setMatrixAt(i, zeroM);
+        blobAt.set(bB[i3], 0, bB[i3 + 2]);
+        ctx.events.emit('ember.spit', { at: blobAt, radius: bR[i], damage: bDmg[i], slot });
+        for (let k = 0; k < 6; k++) { const a = rng.range(0, 6.28); spawnDebris(1, blobAt.x + Math.sin(a) * 2, ctx.level.groundY(blobAt.x, blobAt.z) + 0.6, blobAt.z + Math.cos(a) * 2, Math.sin(a) * rng.range(3, 7), rng.range(4, 8), Math.cos(a) * rng.range(3, 7), rng.range(0.4, 0.8), 0x6a5a2a); }
+      }
+    }
+    blobs.count = hi + 1;
+    blobs.visible = hi >= 0;
+    blobs.instanceMatrix.needsUpdate = true;
   }
 
   function emitTremor(dt: number): void {
@@ -1070,7 +1340,7 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
       const drain = Math.max(0, 1 - deadT / DEAD_DRAIN);
       setGlow(drain, 0);
       const flick = deadT < DEAD_DRAIN ? (Math.sin(deadT * 47) > 0.2 ? 1 : 0.25) : 0;
-      rig.coreMat.color.copy(GLOW.core).multiplyScalar(0.15 + 0.9 * drain * flick);
+      rig.coreMat.color.copy(G.core).multiplyScalar(0.15 + 0.9 * drain * flick);
       rig.coreMesh.scale.setScalar(1 - 0.25 * Math.min(1, deadT / DEAD_DRAIN) + 0.06 * Math.sin(deadT * 31));
       rig.coreMesh.rotation.y += dt * 4;
       rig.shaftMat.opacity = 0.5 * drain * flick;
@@ -1106,9 +1376,9 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
   function setGlow(k: number, open: number): void {
     const hk = 0.6 + 0.9 * heatVis;
     const breath = 0.82 + 0.18 * Math.sin(clock * 1.25) + 0.05 * noise1(clock * 3, 11);
-    rig.crackMat.color.copy(GLOW.crack).multiplyScalar(k * hk * breath * (1 + 0.5 * open));
-    rig.slitMat.color.copy(GLOW.slit).multiplyScalar(k * (0.75 + 0.6 * heatVis) * (0.9 + 0.1 * Math.sin(clock * 2.1)));
-    if (rig.glbEmissive) rig.glbEmissive.setScalar(1.1 * k * hk * breath);
+    rig.crackMat.color.copy(G.crack).multiplyScalar(k * hk * breath * (1 + 0.5 * open));
+    rig.slitMat.color.copy(G.slit).multiplyScalar(k * (0.75 + 0.6 * heatVis) * (0.9 + 0.1 * Math.sin(clock * 2.1)));
+    if (rig.glbEmissive) { if (kind === 'ridgeback') rig.glbEmissive.setScalar(1.1 * k * hk * breath); else rig.glbEmissive.copy(emitC).multiplyScalar(1.25 * k * hk * breath); }
   }
   function pose(dt: number): void {
     heatVis += (api.heat / 100 - heatVis) * Math.min(1, dt * 2);
@@ -1118,7 +1388,7 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
     switch (state) {
       case 'breach': {
         const u = st;
-        if (u < 0.55) { const e = 1 - Math.pow(1 - u / 0.55, 3); up = 1; lift = RIDGEBACK.under * (1 - e) + 1.8 * e; pitch = -0.55 * (1 - e) - 0.12; }
+        if (u < 0.55) { const e = 1 - Math.pow(1 - u / 0.55, 3); up = 1; lift = RIDGEBACK.under * S * (1 - e) + 1.8 * e; pitch = -0.55 * (1 - e) - 0.12; }
         else { const v = Math.min(1, (u - 0.55) / 0.45); up = 1; lift = 1.8 * (1 - v * v) - 0.35 * Math.sin(Math.min(1, v * 1.3) * Math.PI) * (v > 0.6 ? 1 : 0); pitch = -0.12 * (1 - v); }
         break;
       }
@@ -1170,6 +1440,10 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
     root.rotation.y = api.yaw;
     P.rotation.set(pitch, flinchYaw, roll);
     P.position.y = bob * (up > 0 && state !== 'breach' && state !== 'dive' ? 1 : 0) + Math.max(0, 6.6 * Math.abs(Math.sin(roll)) - 1.6);
+    if (K.lift) P.position.y += K.lift; // round 6: long legs
+    if (atk === 'pound' && atkDur > 0) { const u = 1 - atkT / atkDur; P.rotation.x -= 0.3 * Math.sin(Math.min(1, u * 1.2) * Math.PI * 0.5); P.position.y += 2.2 * u * u; }
+    if (poundAfter < 0.9) { const v = poundAfter / 0.9; P.rotation.x += 0.1 * (1 - v) * (1 - v); P.rotation.z += 0.05 * Math.sin(clock * 41) * (1 - v); }
+    if (dashPh === 2) P.position.y += 0.25 * Math.sin(clock * 9);
     // ridge sections
     for (let i = 0; i < rig.ridge.length; i++) {
       const r = rig.ridge[i], pv = PIV.ridge[i];
@@ -1179,7 +1453,7 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
       r.rotation.set(ridgeUp * (i === 0 ? -0.12 : i === 2 ? 0.12 : 0) + settle, 0, rattle * 0.07 * Math.sin(clock * 33 + i * 1.9) + settle);
     }
     // legs: slow walk cycle on the spade legs, braced in the slam, flailing when pinned
-    walkPhase += dt * (0.9 + 1.6 * walkAmt);
+    walkPhase += dt * (0.9 + 1.6 * walkAmt * K.gait);
     for (let i = 0; i < rig.legs.length; i++) {
       const L = rig.legs[i];
       const ph = walkPhase * Math.PI + (i === 0 || i === 3 ? 0 : Math.PI);
@@ -1196,12 +1470,14 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
     const lash = sweepAnim > 0 ? sweepSide * 1.0 * Math.sin(sweepAnim * Math.PI) : 0;
     rig.tail.rotation.set(0.04 * Math.sin(clock * 0.8), 0.1 * Math.sin(clock * 0.55) + (pinned ? 0.3 * Math.sin(clock * 6) : 0) + cock + lash, 0);
     if (throwT > 0) rig.head.rotation.x -= 0.35 * (1 - throwT / (RIDGEBACK.throwWind * tune.tells));
+    if (atk === 'spit' && atkDur > 0) rig.head.rotation.x -= 0.45 * (1 - atkT / atkDur);
+    if (atk === 'swipe' && atkDur > 0) rig.head.rotation.y -= sweepSide * 0.4 * (1 - atkT / atkDur);
     // core: petals part and the glow pours out
     coreAnim += ((core > 0 ? 1 : 0) - coreAnim) * Math.min(1, dt * (core > 0 ? 5 : 2.5));
     const o = coreAnim;
     for (let i = 0; i < rig.petals.length; i++) rig.petals[i].rotation.x = -o * (1.85 + 0.05 * Math.sin(clock * 6 + i));
     const pulse = 0.85 + 0.15 * Math.sin(clock * 7.3);
-    rig.coreMat.color.copy(GLOW.core).multiplyScalar((0.35 + 0.95 * o) * pulse * (0.8 + 0.5 * heatVis));
+    rig.coreMat.color.copy(G.core).multiplyScalar((0.35 + 0.95 * o) * pulse * (0.8 + 0.5 * heatVis));
     rig.coreMesh.scale.setScalar(0.85 + 0.25 * o * pulse);
     rig.shaftMat.opacity = 0.15 * o * pulse;
     rig.shaft.visible = o > 0.02;
@@ -1215,14 +1491,14 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
     if (burrowVis) {
       mound.position.set(pos.x, ground - 0.9 + 0.15 * Math.sin(clock * 5), pos.z);
       mound.rotation.set(0.04 * Math.sin(clock * 3), api.yaw, 0.04 * Math.cos(clock * 2.6));
-      mound.scale.set(0.95, 0.75 + 0.1 * Math.sin(clock * 4), 1.5);
+      mound.scale.set(0.95 * S, (0.75 + 0.1 * Math.sin(clock * 4)) * S, 1.5 * S);
       if (mode !== 'build') emitTremor(dt);
     }
     bulge.visible = state === 'tell';
     if (bulge.visible) {
       const u = Math.min(1, st / tellS), jit = 0.12 * Math.sin(clock * 29) * u;
       bulge.position.set(target.x + jit, ctx.level.groundY(target.x, target.z) - 1.4 + 1.9 * u, target.z - jit);
-      bulge.scale.set(1.0 + 0.6 * u, 0.5 + 1.1 * u, 1.0 + 0.6 * u);
+      bulge.scale.set((1.0 + 0.6 * u) * S, (0.5 + 1.1 * u) * S, (1.0 + 0.6 * u) * S);
       bulge.rotation.set(0, clock * 0.05, 0);
     }
   }

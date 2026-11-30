@@ -33,6 +33,12 @@ Read this part first; everything below it is the older note from the move of 28 
   five blasters. Tripo balance 1,095; no approved credits left. Open: nobody has played it by hand or with a pad; first person is hard
   to read (hit flash fills the view); kicks are washed out by effects; standing forms have no elbows or knees; night scene is dark.
   Two sessions share this checkout (teen and military): tell the other before long edits to game/index.ts, fxcam, ui.
+- Military standing-form consistency pass (30 Nov, owner: "Military mode standing characters still not consistent"): one rule set for
+  all five (reach, block, armour, signature refill, dash attack), elbows and knees, olive / grey paint with colour only on stripes, one
+  third-person camera rule, first person on all five, small hit effects, AI brawls on all five. Audit and before/after sheets in
+  `.work/round2/consist/`. Open: feet slide (no foot planting), AI brawl counts still spread about 3x, Behemoth and Phoenix first person
+  weak, knee gaps, night scene dark, peak 286 draw calls (limit 300). The standing forms are still code-built; real models would need
+  five new pictures and about 500 Tripo credits (not approved).
 - This Mac: Node 22 in `~/.local/node/bin` (not on PATH), `gh` in `~/.local/bin`, Blender 5.2.5 and Chrome in /Applications.
   Scratch in `.work/round2/`. Check with: `npx tsc --noEmit` and the bot run in `game/docs/play.md`.
 

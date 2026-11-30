@@ -14,7 +14,13 @@
 import * as THREE from 'three';
 import type { MachineId } from '../types';
 
-export type Role = 'body' | 'base' | 'legL' | 'legR' | 'armL' | 'armR' | 'head' | 'tail';
+export type Role = 'body' | 'base' | 'legL' | 'legR' | 'armL' | 'armR' | 'head' | 'tail' | LowRole;
+/** consistency pass (cast=mil): the lower limb segments (forearms, shins), each bent about its own joint (elbow, knee)
+ *  on top of its parent limb's transform; Pose channels el / er (forearms) and kl / kr (shins) */
+export type LowRole = 'foreL' | 'foreR' | 'shinL' | 'shinR';
+/** a lower segment's joint in the CHASSIS frame of the standing pose, the limb it hangs from, the bend axis (x: pitch,
+ *  the usual elbow / knee; z: a wing flap) and the sign of the channel on that axis */
+export interface Joint { at: [number, number, number]; parent: Role; axis: 'x' | 'z'; sign: number }
 /** scale: the module shrinks to it while standing (the standing form's own detail does the rest); hide: the module is
  *  hidden once seated (its job is taken by the standing detail) */
 export interface Seat { pos: [number, number, number]; rot: [number, number, number]; knee?: number; role: Role; scale?: number; hide?: boolean }
@@ -29,6 +35,11 @@ export interface FormDef {
   mid: number;
   /** the standing stance itself, on top of the seats (arms forward, a hunch) */
   rest?: Partial<Pose>;
+  /** consistency pass (cast=mil): elbows / knees; the roles that stand on the ground (legs: never ride the upper body;
+   *  default legL / legR); the leg length for the walk's stride (m, hip to ground) */
+  joints?: Partial<Record<LowRole, Joint>>;
+  ground?: Role[];
+  legLen?: number;
 }
 
 const R = (pos: [number, number, number], rot: [number, number, number], role: Role, knee?: number, scale?: number, hide?: boolean): Seat => ({ pos, rot, role, knee, scale, hide });
@@ -39,8 +50,8 @@ export const FORMS: Record<MachineId, FormDef> = {
   // tails fanned up behind the shoulders on their one rack like a fan
   KITSUNE: {
     seats: {
-      'kit.bogie#0': R([-1.85, 2.45, -0.35], [-97, 0, 4], 'legR', 40),
-      'kit.bogie#1': R([1.85, 2.45, -0.35], [-97, 0, -4], 'legL', 40),
+      'kit.bogie#0': R([-1.85, 2.45, -0.35], [-97, 0, 4], 'shinR', 40),
+      'kit.bogie#1': R([1.85, 2.45, -0.35], [-97, 0, -4], 'shinL', 40),
       'kit.core#0': R([0, 7.35, -1.05], [-82, 180, 0], 'body', 0, 0.68),
       'kit.mask#0': R([2.45, 9.75, -0.35], [0, 0, -8], 'body', 0, 0.55),
       'kit.tail#0': R([0, 8.9, -2.0], [52, 0, 0], 'tail', 0, 0.9),
@@ -55,11 +66,11 @@ export const FORMS: Record<MachineId, FormDef> = {
   // fists, the stack mortars upright on the shoulders as twin exhaust stacks
   BEHEMOTH: {
     seats: {
-      'beh.track#0': R([-2.55, 2.8, -0.6], [-98, 0, 5], 'legR', 34, 0.62),
-      'beh.track#1': R([2.55, 2.8, -0.6], [-98, 0, -5], 'legL', 34, 0.62),
+      'beh.track#0': R([-2.55, 2.8, -0.6], [-98, 0, 5], 'shinR', 34, 0.62),
+      'beh.track#1': R([2.55, 2.8, -0.6], [-98, 0, -5], 'shinL', 34, 0.62),
       'beh.core#0': R([0, 7.05, -0.7], [-78, 180, 0], 'body', 0, 0.7),
-      'beh.blade#0': R([-3.95, 5.15, 1.25], [0, 90, 64], 'armR', 0, 0.85),
-      'beh.blade#1': R([3.95, 5.15, 1.25], [0, 90, 64], 'armL', 0, 0.85),
+      'beh.blade#0': R([-3.95, 5.15, 1.25], [0, 90, 64], 'foreR', 0, 0.85),
+      'beh.blade#1': R([3.95, 5.15, 1.25], [0, 90, 64], 'foreL', 0, 0.85),
       'beh.horn#0': R([-0.95, 9.55, 2.0], [-38, -24, 0], 'head', 0, 0.85),
       'beh.horn#1': R([0.95, 9.55, 2.0], [-38, 24, 0], 'head', 0, 0.85),
       'beh.mortar#0': R([-2.25, 10.0, -1.35], [-8, 0, 6], 'body', 0, 0.8),
@@ -76,11 +87,11 @@ export const FORMS: Record<MachineId, FormDef> = {
   LADON: {
     seats: {
       'lad.carriage#0': R([0, 7.0, -1.75], [-90, 0, 0], 'body', 0, 0.62),
-      'lad.stab#0': R([-1.9, 1.75, 0.3], [113, 0, 0], 'legR', 0, 0.62),
-      'lad.stab#1': R([1.9, 1.75, 0.3], [113, 0, 0], 'legL', 0, 0.62),
+      'lad.stab#0': R([-1.9, 1.75, 0.3], [113, 0, 0], 'shinR', 0, 0.62),
+      'lad.stab#1': R([1.9, 1.75, 0.3], [113, 0, 0], 'shinL', 0, 0.62),
       'lad.core#0': R([0, 7.3, -0.35], [-90, 180, 0], 'body', 0, 0.66),
       'lad.boom#0': R([-3.0, 7.0, 2.2], [45, 0, 0], 'armR', 0, 0.7),
-      'lad.grab#0': R([-3.0, 3.15, 5.2], [66, 0, 0], 'armR', 0, 0.62),
+      'lad.grab#0': R([-3.0, 3.15, 5.2], [66, 0, 0], 'foreR', 0, 0.62),
     },
     hip: [0, 4.6, 0], pivots: { legL: [1.7, 4.6, 0], legR: [-1.7, 4.6, 0], armL: [2.85, 9.2, -0.1], armR: [-2.95, 9.4, -0.1], head: [0, 10.0, -0.1] },
     rest: { bp: 7, ar: 6, al: -16, alr: -8, hp: -4 },
@@ -113,8 +124,8 @@ export const FORMS: Record<MachineId, FormDef> = {
       'asp.core#0': R([0, 4.6, 0], [-4, 0, 0], 'body', 0, 0.8),
       'asp.gun#0': R([0, 4.55, 6.75], [-8, 0, 0], 'head', 0, 0.85),
       'asp.gun#1': R([0, 9.0, -1.4], [0, 0, 0], 'body', 0, 0.75),
-      'asp.stern#0': R([-2.7, 1.45, -3.4], [-90, 0, 6], 'armR', 0, 0.85),
-      'asp.stern#1': R([2.7, 1.45, -3.4], [-90, 0, -6], 'armL', 0, 0.85),
+      'asp.stern#0': R([-2.7, 1.45, -3.4], [-90, 0, 6], 'foreR', 0, 0.85),
+      'asp.stern#1': R([2.7, 1.45, -3.4], [-90, 0, -6], 'foreL', 0, 0.85),
       'asp.wing#0': R([-2.0, 7.05, -0.3], [0, 0, 30], 'body', 0, 0.92),
       'asp.wing#1': R([2.0, 7.05, -0.3], [0, 0, -30], 'body', 0, 0.92),
     },
@@ -124,10 +135,43 @@ export const FORMS: Record<MachineId, FormDef> = {
   },
 };
 
+
+// consistency pass (cast=mil): elbows and knees for all five (two-segment limbs: the lower segment bends about its joint
+// on top of its parent limb), the roles that stand on the ground, the leg length the walk's stride is set from. The
+// knee of a hinged module leg (Kitsune's bogies, Behemoth's tracks) sits on the module's own hinge, so the module's far
+// half (the thigh) is counter-bent by the knee channel and stays on the thigh (machines/index.ts poseForm).
+const J = (at: [number, number, number], parent: Role, axis: 'x' | 'z' = 'x', sign = 1): Joint => ({ at, parent, axis, sign });
+const mirror = (a: [number, number, number]): [number, number, number] => [-a[0], a[1], a[2]];
+// (Kitsune's and Behemoth's feet reach forward of their knee hinges: a knee bend swings the shin FORWARD so the foot
+// lifts, sign -1; Ladon's knee, Phoenix's bird leg and the shell's columns bend the usual way: +1)
+const limbs = (knee: [number, number, number], elbow: [number, number, number]): Partial<Record<LowRole, Joint>> =>
+  ({ shinL: J(knee, 'legL', 'x', -1), shinR: J(mirror(knee), 'legR', 'x', -1), foreL: J(elbow, 'armL', 'x', -1), foreR: J(mirror(elbow), 'armR', 'x', -1) });
+FORMS.KITSUNE.joints = limbs([1.91, 2.35, -1.14], [2.55, 6.75, 0.55]); FORMS.KITSUNE.legLen = 4.7;
+FORMS.BEHEMOTH.joints = limbs([2.62, 2.69, -1.36], [3.6, 6.45, 0.45]); FORMS.BEHEMOTH.legLen = 4.8;
+// Ladon: the left arm's own elbow; the right arm is the boom, its "elbow" the boom head the grab hangs from
+FORMS.LADON.joints = { ...limbs([1.9, 2.75, 0.72], [3.25, 7.2, 0.2]), shinL: J([1.9, 2.75, 0.72], 'legL'), shinR: J([-1.9, 2.75, 0.72], 'legR'), foreR: J([-3.0, 4.97, 4.23], 'armR', 'x', -1) }; FORMS.LADON.legLen = 4.6;
+// Phoenix: no arms; both wings hang off the one wing bar (armL), the outer wings flap about mid span (el / er)
+FORMS.PHOENIX.joints = { shinL: J([1.12, 2.25, 1.05], 'legL'), shinR: J([-1.12, 2.25, 1.05], 'legR'), foreL: J([3.0, 6.9, -0.9], 'armL', 'z', 1), foreR: J([-3.0, 6.9, -0.9], 'armL', 'z', -1) };
+FORMS.PHOENIX.legLen = 3.6;
+// Aspidochelone: four legs (the hind pair on the arm roles), all four stand on the ground; knees at mid height
+FORMS.ASPIDOCHELONE.joints = { shinL: J([2.97, 2.0, 3.2], 'legL'), shinR: J([-2.97, 2.0, 3.2], 'legR'), foreL: J([2.85, 1.8, -3.45], 'armL'), foreR: J([-2.85, 1.8, -3.45], 'armR') };
+FORMS.ASPIDOCHELONE.ground = ['legL', 'legR', 'armL', 'armR', 'shinL', 'shinR', 'foreL', 'foreR'];
+FORMS.ASPIDOCHELONE.legLen = 4.0;
+/** cast=mil: the walk's leg swing (deg); the stride rate follows from it and the leg length (game/index.ts) */
+export const MIL_SWING: Record<MachineId, number> = { KITSUNE: 22, BEHEMOTH: 18, LADON: 18, PHOENIX: 24, ASPIDOCHELONE: 16 };
+/** cast=mil: the standing stance's elbow / knee bend (added to FORMS rest by machines/index.ts poseForm, never TEEN) */
+export const MIL_REST: Record<MachineId, Partial<Pose>> = {
+  KITSUNE: { el: 28, er: 28, kl: 10, kr: 10 }, BEHEMOTH: { el: 30, er: 30, kl: 12, kr: 12 }, LADON: { el: 26, er: 8, kl: 10, kr: 10 },
+  PHOENIX: { el: 6, er: 6, kl: 6, kr: 6 }, ASPIDOCHELONE: { kl: 8, kr: 8, el: 8, er: 8 },
+};
+
 /** an animation pose: body pitch / yaw / roll (deg, about the hip centre), body lift / lunge (m), arms pitch and roll
  *  (deg), head pitch / yaw, tail pitch, legs extra pitch */
-export interface Pose { bp: number; by: number; br: number; dy: number; dz: number; al: number; ar: number; alr: number; arr: number; hp: number; hy: number; tp: number; ll: number; lr: number }
-export const ZERO: Pose = { bp: 0, by: 0, br: 0, dy: 0, dz: 0, al: 0, ar: 0, alr: 0, arr: 0, hp: 0, hy: 0, tp: 0, ll: 0, lr: 0 };
+export interface Pose { bp: number; by: number; br: number; dy: number; dz: number; al: number; ar: number; alr: number; arr: number; hp: number; hy: number; tp: number; ll: number; lr: number;
+  /** consistency pass (cast=mil): elbow bend L / R and knee bend L / R (deg; + bends: the forearm comes forward and up,
+   *  the shin swings back; on Phoenix el / er flap the outer wings up) */
+  el: number; er: number; kl: number; kr: number }
+export const ZERO: Pose = { bp: 0, by: 0, br: 0, dy: 0, dz: 0, al: 0, ar: 0, alr: 0, arr: 0, hp: 0, hy: 0, tp: 0, ll: 0, lr: 0, el: 0, er: 0, kl: 0, kr: 0 };
 type Key = [number, Partial<Pose>];
 
 /** melee (kind 0) and alternate attack recoil (kind 2) key frames per machine, u 0..1 */
@@ -227,7 +271,7 @@ export function seatsOf(id: MachineId): SeatRt[] {
   const out: SeatRt[] = [];
   let order = 0;
   // the change order: legs first (it stands up), then the body, then arms, head and tail
-  const rank: Record<Role, number> = { base: 0, legL: 0, legR: 0, body: 1, armL: 2, armR: 2, head: 3, tail: 3 };
+  const rank: Record<Role, number> = { base: 0, legL: 0, legR: 0, shinL: 0, shinR: 0, body: 1, armL: 2, armR: 2, foreL: 2, foreR: 2, head: 3, tail: 3 };
   const keys = Object.keys(def.seats).sort((a, b) => rank[def.seats[a].role] - rank[def.seats[b].role]);
   for (const key of keys) {
     const s = def.seats[key];

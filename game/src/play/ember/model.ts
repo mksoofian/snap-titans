@@ -491,6 +491,32 @@ function cloneRig(b: RidgebackRig): RidgebackRig {
   };
 }
 
+/** round 6 (monster kinds, TEEN): the GLB's emissive map in grey (its brightest channel), so a kind can tint the glow
+ *  between the hide plates its own colour (the map is orange). Made once, on first use; null when there is no map */
+let grayEmap: THREE.Texture | null | undefined;
+export function grayEmissiveMap(): THREE.Texture | null {
+  if (grayEmap !== undefined) return grayEmap;
+  grayEmap = null;
+  const src = GLB?.emap;
+  const img = src?.image as (CanvasImageSource & { width: number; height: number }) | undefined;
+  if (!src || !img || !img.width || typeof document === 'undefined') return null;
+  try {
+    const cv = document.createElement('canvas'); cv.width = img.width; cv.height = img.height;
+    const g = cv.getContext('2d', { willReadFrequently: true });
+    if (!g) return null;
+    g.drawImage(img, 0, 0);
+    const d = g.getImageData(0, 0, cv.width, cv.height), a = d.data;
+    for (let i = 0; i < a.length; i += 4) { const m = Math.max(a[i], a[i + 1], a[i + 2]); a[i] = m; a[i + 1] = m; a[i + 2] = m; }
+    g.putImageData(d, 0, 0);
+    const t = new THREE.CanvasTexture(cv);
+    t.flipY = src.flipY; t.colorSpace = src.colorSpace; t.wrapS = src.wrapS; t.wrapT = src.wrapT; t.channel = src.channel;
+    t.needsUpdate = true;
+    grayEmap = t;
+  } catch { grayEmap = null; }
+  return grayEmap;
+}
+export const glbEmissiveMap = (): THREE.Texture | null => GLB?.emap ?? null;
+
 let wreckMat: THREE.MeshToonMaterial | null = null;
 /** the shared dark, cooled material of every wreck */
 export function wreckMaterial(): THREE.MeshToonMaterial {

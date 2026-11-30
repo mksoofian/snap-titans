@@ -440,6 +440,7 @@ export function createKidHud(ctx: PlayCtx, root: HTMLElement): KidHud {
       show(el.mon, (vehicles || chim) && !lost && live, 'block');
       if (live) {
         sty(el.mbi, 'width', pct((e.coreHp ?? 1) / Math.max(1, e.coreMax ?? 1)));
+        txt(el.mn, (e.kindName ?? 'Ridgeback').toUpperCase()); // round 6: the monster kind's name (KING CRAG in mode=boss)
         txt(el.cnt, nAlive > 1 ? `x${nAlive}` : '');
         show(el.cnt, nAlive > 1, 'inline-block');
         cls(el.mon, 'open', e.exposed && (e.coreOpen > 0 || (e.staggered ?? 0) > 0 || (e.toppled ?? 0) > 0));
