@@ -329,6 +329,10 @@ must play exactly as before unless a line says otherwise: both versions are kept
   consistent." The five standing forms now share one rule set (reach, refill, armour, block + counter, dash attack), one
   camera rule, a first-person eye that works on all five, toned-down hit effects, elbows and knees on all five, vehicle
   colours, and AI that stands up on all five: play.md "Standing-form consistency pass (military)".
+- Done (standing-form models, 29 Nov): the owner said the standing characters were still not consistent, then "Build
+  real models". All five military standing forms are now real models from new segmented Tripo meshes (one node tree
+  each, about 25-30k triangles, 2.3-2.5 MB), driven by the same Pose channels, so every move, the walk, block, dash and
+  first person play as before; a missing file keeps the code-built form: play.md "Military standing-form models".
 
 ### R20 for the TEEN cast (owner playtest ruling, 30 Nov; teen CHIMERA only, `cast=mil` keeps its own R20 above)
 Owner: "Chimera bite attack should be discarded. Instead it's a tail whip that strikes opponents, and if they are out of

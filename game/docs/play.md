@@ -1232,6 +1232,63 @@ their own move sets (R23) but now play, read and frame by ONE rule set. Audit, s
   (ember side) still cover the middle of the frame at melee range; Behemoth's fists are only partly in the first-person
   frame at idle (13 % of the forearm on screen; 47 % mid punch); the AI brawl counts still differ about 3x between machines.
 
+## Military standing-form models (standing models owner, 29 Nov; `cast=mil` only, the teen cast untouched by this section)
+Owner, after the consistency pass: the standing characters were "still not consistent", then "Build real models". The five
+military standing forms (V in the vehicle phase, `form=stand`) are now drawn with real models made from segmented
+Tripo meshes instead of the code-built modules + standkit pieces (those stay in the code as the fallback).
+- Files: `public/assets/play/mil/<m>-stand.glb` + `<m>-stand.json` (m = kitsune, behemoth, ladon, phoenix,
+  aspidochelone). Script: `tools/blender/mil_stand_model.py -- <m> prep|build|ident` (prep: node meshopt decode of
+  `art/concept/mythic/models/<m>/stand/<m>-stand-parts-meshopt.glb`, import, first decimation, `.work/round2/standmodels/<m>/prep.blend`,
+  heavy: run alone; ident: part-coloured and per-part renders + `ident.json` to fill the PART table; build: face-by-face
+  splits, frame, groups, pivots, decimation, one 2048 atlas, export). One Blender at a time. Source pictures:
+  `art/concept/mythic/battle/<m>-stand-mil-v1.png`.
+- Frame as the TITAN model: metres, +y up, +z forward, +x its own left, soles on y = 0, scaled to the code-built form's
+  height (`MIL_STAND_H` in fxcam/cam.ts: 11.8 / 11 / 12 / 9 / 9.7 m), so the camera rule, reach and hit volumes are
+  unchanged. Node tree, origin at each joint: pelvis > torso > head, armX_upper > armX_fore; pelvis > legX_upper >
+  legX_lower; extras: Kitsune `tail` (8 launcher tails, on the pelvis), Ladon `boom` (torso), Phoenix `wingL` / `wingR`
+  (torso) and `tail` (pelvis), Aspidochelone `shell` (torso); Behemoth's mortars are part of the torso.
+- PART tables (`MACHINES` in the script; what Tripo fused and how it was split):
+  | machine | parts | groups, tris, file | fused / split |
+  | --- | --- | --- | --- |
+  | Kitsune | 20 | 12, 29.1k, 2.42 MB | nothing across a joint; 8 tails (the picture's ninth did not come through) |
+  | Behemoth | 16 | 11, 25.5k, 2.37 MB | head inside the torso part: split (centre strip above the cab line); side tracks split at the knee (upper on the thigh, lower on the shin) |
+  | Ladon | 20 | 12, 27.7k, 2.55 MB | nothing across a joint; MIRRORED left / right (Tripo put the grab claw on the left arm; the moves grab with the right, whip the hook with the left); outrigger feet ride the shins |
+  | Phoenix | 20 | 14, 30.2k, 2.44 MB | each arm one part: split across its long axis (PCA) at 48 % from the shoulder |
+  | Aspidochelone | 29 | 12, 28.7k, 2.30 MB | right leg one part: split at the knee height of the left leg |
+  Points (json, model frame): soleL / soleR, fistL / fistR, handL / handR, head, eye, muzzle, chest, fpEye, plus
+  Kitsune `tailTips` (one per tail part), Behemoth `mortars` ([right, left] muzzles), Ladon `jaw` / `hook` / `boomTip`.
+- Game: `src/play/machines/milrobot.ts` (loader + rig) and `!TEEN` hunks in `machines/index.ts` (`loadMils`, `milShow`,
+  `milPose`, `milPoint`, muzzle / anchor / cockpit). The rig is driven by the SAME Pose channels poseForm computes for
+  the code-built form (moves of milstyles.ts / milbrawl.ts, walk, idle, look, rest stance, flinch, block, guards):
+  bp / by / br turn the torso about its waist (past 45 deg the whole model: spins), dy / dz move the pelvis, the legs
+  reach back to the ground by two-bone IK (the target is where ll and the knee bend beyond the crouch's support bend put
+  the foot, so planted feet stay put and kicks still swing out), arms al / alr + elbow el, head hp / hy, tail tp (Kitsune
+  x2 up so the tail flick goes over the shoulders). Per-machine `TUNE` (A-pose arm correction), `MIL_GRADE` (atlas
+  saturation / base: the Tripo atlases read grey-white under the game's light), `FP_HIDE`, `FP_EYE_AT`. Phoenix: both arms
+  take the wing bar's al / alr (mirrored), el / er flap `wingL` / `wingR`. Material: one `ModelMaterial` per model, as
+  TITAN, with the machine's glow / rim and no power-front seam light; forearms, tails and wings cast no shadow.
+- Change (about 1 s, all five): the module tween for the first half, then at s 0.5 the model replaces the modules and
+  standing detail under the existing 'swap' burst, unfolding from a crouch (scale 0.82 -> 1, knees bent, hunched, arms
+  tucked); reverse on the way down.
+- Weapons and points while the model stands: `unit.muzzle` = the model's muzzle (head); Kitsune's tail shots leave from
+  the tail tips (`machines.milPoint`, game/index.ts `tailTip`); Behemoth's hidden mortar modules ride the model's mortar
+  muzzles; Ladon's `jaw` / `hook` anchors are the claw / hook; first person (`machines.cockpit`) = json `fpEye` (over the
+  head, riding the torso; Aspidochelone over its shell lip), facing the torso; hidden in first person: the head (+ Ladon's
+  boom, Phoenix's wings).
+- Fallbacks / flags: a model the build lacks is never requested (the folder's json sidecars, `import.meta.glob`); a
+  missing or broken file keeps the code-built form for that machine (one console.info). URL `milstand=0` forces the
+  code-built forms (also `blockout=1`). Tests: `__machines.stats.mil`, `__machines.life[id].mil`.
+- Measured 29 Nov (headless 960x540, `manual=1`, 180 s bot `.work/round2/standmodels/bot_mil.js`, no console errors):
+  `nochimera=1`: peak 201 draw calls / 558k triangles with the models (code-built forms, same script, `milstand=0`: 286 /
+  533k); default run: peak 208 calls / 591k. Teen cast 60 s bot: no console errors, no mil model loaded.
+- Stills / contact sheets: `.work/round2/standmodels/stills/sheet-m5-<ID>.png` (turnaround + idle, light, heavy,
+  signature, block, walk, first person idle / punch, close idle / light), mid-change `change-0.4|0.6|0.8-row.png`.
+- Not done / known wrong: no human has played it. The in-game look is khaki rather than the code-built olive (the grade
+  is a compromise). Joints are rigid splits (shoulder pads sink into the torso on big raises, no deformation). Kitsune's
+  hips are not quite symmetric (Tripo's mesh). Aspidochelone is now a biped (the picture) while its moves were written
+  for a four-legged shell: its hind-leg channels swing its arms. The walk's stride still uses the code-built leg length
+  (`FORMS[id].legLen`), the models' legs are longer, so the feet slide a little.
+
 ## TITAN, military (R21) (TITAN owner, 29 Nov; `cast=mil` only, the teen cast untouched by this section)
 Ruling: play-round2.md R21 (with R22 / R23 as they apply to it). Code: `src/play/miltitan/` (`rig.ts` the rig on the real
 model, `moves.ts` key poses, `bot.ts` the bot as TITAN, `hud.ts` the blaster row), `src/play/game/miltitan.ts` (the
@@ -1414,3 +1471,32 @@ pause sheet rows), `fxcam/fpview.ts` (first person allowed for TITAN in `cast=mi
 - Gaps: no human has played the kinds; extras are blocky code-built pieces (the Stomper's and King Crag's side armour
   reads as boxes); CHIMERA's claw holds keep a Stomper from starting pounds most of the time; the bot beats King Crag
   mostly as the Grand Titan, so its blob phase rarely shows; ground rings stay orange for every kind.
+
+### Round 7: real monster models (TEEN only)
+- Files: `public/assets/play/teen/monster-{dasher,stomper,spitter,boss}.glb` (+ a `.json` report each), made by
+  `tools/blender/teen_monsters.py <kind|all> [probe|review]` from the Tripo models `art/concept/monsters/tripo/*`
+  (node prep with `teen_vehicle_prep.mjs`, then Blender: orient, scale, decimate, fresh UV atlas, base colour baked to
+  one 2048 JPEG, plus an emissive JPEG = the atlas masked to the kind's bright glow texels, cracks / core / eyes /
+  crystals). Frame = the Ridgeback rig frame; the nose-to-tail length is the Ridgeback's 35 m x the kind's size.
+  | kind | size (w x h x l, m) | triangles | file |
+  | --- | --- | --- | --- |
+  | Dasher | 9.9 x 14.7 x 21.0 | 15.9k | 1.69 MB |
+  | Stomper | 25.9 x 28.5 x 49.0 | 15.9k | 1.35 MB |
+  | Spitter | 20.1 x 24.0 x 35.0 | 15.9k | 1.75 MB |
+  | King Crag | 36.8 x 40.2 x 70.1 | 15.9k | 1.90 MB |
+- Game: `ember/kindModels.ts` loads the four in parallel at import (top-level await, TEEN only) and splits each by
+  triangle centroid into the rig parts with per-kind regions and pivots (`ember/kinds.ts KIND_MODELS`, GLB metres).
+  `applyKind` shows the kind's parts instead of the Ridgeback's (one mesh per rig part, the slot's hide material takes
+  the model's texture and emissive map, glow driven white since the map has the kind's colour), moves the part pivots
+  and the code-built core (petals, light) onto the model's chest glow, drops the slits, the code add-ons, the part
+  scales and the Dasher's leg lift; fins / crystals / shell plates are the three ridge sections (they rise 35 % of the
+  Ridgeback's lift). Wrecks keep the kind's own texture (`wreckMaterial(map)`). A missing or broken file: that kind
+  silently keeps the round-6 look; `monsters=old` forces it. `cast=mil` and the plain Ridgeback are unchanged.
+- Viewer: `play-ember.html?day=1&kind=<kind>`; `__view.set` also takes `phase` (walk cycle), `sweep` (0..1 lash) and
+  `pound` (0..1 wind-up).
+- Checked (`.work/round7/monsters/`): 90 s bot fight per `kind=` flag, each hit by guns, robot claws and CHIMERA and
+  killed (Dasher 3, Stomper 2, Spitter 2, King Crag 1); teen 240 s `stage=canyon` wave 5, 9 kills (as before); `mode=boss`
+  won; `cast=mil` 60 s smoke clean. Peak frame: teen 130 calls / 409k triangles, kinds 116-126 / 320-403k, boss mode
+  123 / 323k, mil 238 / 543k.
+- Rough: the split is by plane / box, so big leg swings or a lifted shell show small torn edges (most on the Stomper's
+  shell and King Crag's crystals in the slam); the code core sits over the model's own painted core; no human has played it.

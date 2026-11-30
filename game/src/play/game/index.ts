@@ -739,6 +739,7 @@ export function createGame(ctx: PlayCtx): GameLike {
   function tailTip(out: THREE.Vector3): THREE.Vector3 {
     // round 4 integrator (TEEN): the drawn robot's own boom tips (the hidden rack only approximates them)
     if (TEEN && machines.teenPoint?.('KITSUNE', 'alt', out, tailI % 9)) { tailI += 4; return out; }
+    if (!TEEN && machines.milPoint?.('KITSUNE', 'tail', out, tailI % 9)) { tailI += 3; return out; } // cast=mil standing model's tail tips
     const m = machines.modules['kit.tail#0'];
     const f = (tailI % 9) / 8 - 0.5, yaw = f * 2 * 36 * Math.PI / 180, pitch = 41 * Math.PI / 180;
     tailI += 4; // jump across the fan so the shots alternate sides

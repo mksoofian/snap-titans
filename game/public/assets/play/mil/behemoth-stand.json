@@ -1,0 +1,409 @@
+{
+ "machine": "behemoth",
+ "scale_m_per_tripo_unit": 11.2053,
+ "height_m": 11.0,
+ "groups": {
+  "head": {
+   "tripo_parts": [
+    0,
+    14,
+    15
+   ],
+   "prep_tris": 46097,
+   "tris": 1760,
+   "parent": "torso",
+   "pivot": [
+    -0.006,
+    9.035,
+    -0.541
+   ],
+   "local": [
+    -0.041,
+    2.792,
+    -0.181
+   ],
+   "min": [
+    -1.52,
+    8.723,
+    -1.696
+   ],
+   "max": [
+    1.557,
+    9.992,
+    1.199
+   ]
+  },
+  "torso": {
+   "tripo_parts": [
+    0,
+    1,
+    12
+   ],
+   "prep_tris": 116471,
+   "tris": 5200,
+   "parent": "pelvis",
+   "pivot": [
+    0.035,
+    6.244,
+    -0.36
+   ],
+   "local": [
+    0.042,
+    0.681,
+    0.145
+   ],
+   "min": [
+    -2.123,
+    5.926,
+    -3.34
+   ],
+   "max": [
+    2.092,
+    10.972,
+    1.352
+   ]
+  },
+  "legR_lower": {
+   "tripo_parts": [
+    2,
+    8
+   ],
+   "prep_tris": 60540,
+   "tris": 2240,
+   "parent": "legR_upper",
+   "pivot": [
+    -1.613,
+    3.264,
+    0.099
+   ],
+   "local": [
+    -1.024,
+    -2.272,
+    0.539
+   ],
+   "min": [
+    -3.103,
+    -0.073,
+    -1.61
+   ],
+   "max": [
+    -0.908,
+    3.531,
+    1.693
+   ]
+  },
+  "legL_lower": {
+   "tripo_parts": [
+    3,
+    9
+   ],
+   "prep_tris": 60007,
+   "tris": 2240,
+   "parent": "legL_upper",
+   "pivot": [
+    1.657,
+    3.274,
+    -0.006
+   ],
+   "local": [
+    1.078,
+    -2.214,
+    0.422
+   ],
+   "min": [
+    0.933,
+    -0.021,
+    -1.626
+   ],
+   "max": [
+    3.096,
+    3.527,
+    1.694
+   ]
+  },
+  "armR_upper": {
+   "tripo_parts": [
+    4
+   ],
+   "prep_tris": 40000,
+   "tris": 2240,
+   "parent": "torso",
+   "pivot": [
+    -1.826,
+    8.123,
+    -0.443
+   ],
+   "local": [
+    -1.861,
+    1.88,
+    -0.083
+   ],
+   "min": [
+    -3.823,
+    5.665,
+    -1.24
+   ],
+   "max": [
+    -1.651,
+    9.0,
+    0.679
+   ]
+  },
+  "armL_upper": {
+   "tripo_parts": [
+    5
+   ],
+   "prep_tris": 39999,
+   "tris": 2240,
+   "parent": "torso",
+   "pivot": [
+    1.884,
+    8.105,
+    -0.544
+   ],
+   "local": [
+    1.849,
+    1.861,
+    -0.184
+   ],
+   "min": [
+    1.705,
+    5.73,
+    -1.286
+   ],
+   "max": [
+    3.784,
+    9.113,
+    0.621
+   ]
+  },
+  "armL_fore": {
+   "tripo_parts": [
+    6
+   ],
+   "prep_tris": 40000,
+   "tris": 2240,
+   "parent": "armL_upper",
+   "pivot": [
+    3.233,
+    5.949,
+    -0.362
+   ],
+   "local": [
+    1.349,
+    -2.156,
+    0.182
+   ],
+   "min": [
+    2.341,
+    3.007,
+    -0.88
+   ],
+   "max": [
+    4.66,
+    6.208,
+    1.727
+   ]
+  },
+  "armR_fore": {
+   "tripo_parts": [
+    7
+   ],
+   "prep_tris": 40000,
+   "tris": 2240,
+   "parent": "armR_upper",
+   "pivot": [
+    -3.247,
+    5.829,
+    -0.399
+   ],
+   "local": [
+    -1.422,
+    -2.294,
+    0.043
+   ],
+   "min": [
+    -4.658,
+    3.129,
+    -0.796
+   ],
+   "max": [
+    -2.654,
+    6.162,
+    1.541
+   ]
+  },
+  "legR_upper": {
+   "tripo_parts": [
+    8,
+    11
+   ],
+   "prep_tris": 59458,
+   "tris": 1760,
+   "parent": "pelvis",
+   "pivot": [
+    -0.589,
+    5.535,
+    -0.44
+   ],
+   "local": [
+    -0.582,
+    -0.027,
+    0.064
+   ],
+   "min": [
+    -2.533,
+    3.026,
+    -1.397
+   ],
+   "max": [
+    -0.316,
+    5.95,
+    1.326
+   ]
+  },
+  "legL_upper": {
+   "tripo_parts": [
+    9,
+    10
+   ],
+   "prep_tris": 59992,
+   "tris": 1759,
+   "parent": "pelvis",
+   "pivot": [
+    0.579,
+    5.488,
+    -0.428
+   ],
+   "local": [
+    0.586,
+    -0.074,
+    0.076
+   ],
+   "min": [
+    0.329,
+    3.014,
+    -1.41
+   ],
+   "max": [
+    2.525,
+    5.93,
+    1.336
+   ]
+  },
+  "pelvis": {
+   "tripo_parts": [
+    13
+   ],
+   "prep_tris": 40000,
+   "tris": 1600,
+   "parent": null,
+   "pivot": [
+    -0.007,
+    5.563,
+    -0.504
+   ],
+   "local": [
+    -0.007,
+    5.563,
+    -0.504
+   ],
+   "min": [
+    -1.13,
+    4.749,
+    -1.563
+   ],
+   "max": [
+    1.116,
+    6.376,
+    0.555
+   ]
+  }
+ },
+ "points": {
+  "soleL": [
+   1.81,
+   0.0,
+   -0.143
+  ],
+  "fistL": [
+   3.908,
+   3.532,
+   0.875
+  ],
+  "handL": [
+   4.386,
+   3.007,
+   0.582
+  ],
+  "soleR": [
+   -1.848,
+   0.0,
+   0.005
+  ],
+  "fistR": [
+   -4.152,
+   3.648,
+   0.656
+  ],
+  "handR": [
+   -4.619,
+   3.129,
+   0.057
+  ],
+  "head": [
+   0.018,
+   9.358,
+   -0.248
+  ],
+  "eye": [
+   0.0,
+   9.522,
+   0.694
+  ],
+  "muzzle": [
+   1.352,
+   9.816,
+   1.199
+  ],
+  "chest": [
+   0.0,
+   8.449,
+   0.472
+  ],
+  "fpEye": [
+   0.0,
+   10.242,
+   -0.548
+  ],
+  "mortars": [
+   [
+    -1.341,
+    10.767,
+    -1.42
+   ],
+   [
+    1.242,
+    10.779,
+    -1.403
+   ]
+  ]
+ },
+ "pivot_rule": {
+  "pelvis": "pelvis bbox centre",
+  "torso": "contact with pelvis (311 verts within 0.15 m)",
+  "head": "contact with torso (528 verts within 0.15 m)",
+  "armL_upper": "contact with torso (96 verts within 0.15 m)",
+  "armL_fore": "contact with armL_upper (140 verts within 0.15 m)",
+  "armR_upper": "contact with torso (119 verts within 0.15 m)",
+  "armR_fore": "contact with armR_upper (126 verts within 0.15 m)",
+  "legL_upper": "contact with pelvis (155 verts within 0.15 m)",
+  "legL_lower": "contact with legL_upper (307 verts within 0.15 m)",
+  "legR_upper": "contact with pelvis (171 verts within 0.15 m)",
+  "legR_lower": "contact with legR_upper (284 verts within 0.15 m)"
+ },
+ "tris": 25519,
+ "bytes": 2373516,
+ "frame": "metres; glTF +y up, +z forward, +x its own LEFT; soles on y = 0; x = 0 on the pelvis mid-plane, z = 0 halfway between the soles. Node translations are relative to the parent; 'pivot' and every point are in the model (root) frame.",
+ "source": "art/concept/mythic/models/behemoth/stand/behemoth-stand-parts-meshopt.glb via game/tools/blender/mil_stand_model.py"
+}

@@ -173,6 +173,9 @@ export interface MachinesLike {
   /** round 4 integrator (TEEN): a named point of the machine's drawn teen robot (TeenRobot.point: 'alt' i, 'jaw',
    *  'head', 'chest', 'ring') while the robot is shown; false otherwise */
   teenPoint?(id: MachineId, name: string, out: THREE.Vector3, i?: number): boolean;
+  /** cast=mil: a named point of the military standing-form model while it is shown ('tail' i = tail tip i, 'fistL',
+   *  'muzzle', 'fpEye' ... see machines/milrobot.ts); false otherwise (the code-built form's frames stay) */
+  milPoint?(id: MachineId, name: string, out: THREE.Vector3, i?: number): boolean;
   /** round 4 integrator (TEEN): the drawn model's box in the unit root's frame ('vehicle': the teen vehicle at rest,
    *  'robot': the teen robot standing, known after it first stood); false when not known (the module footprint stays) */
   footprint?(id: MachineId, form: 'vehicle' | 'robot', out: THREE.Box3): boolean;

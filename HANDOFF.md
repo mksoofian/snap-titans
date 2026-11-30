@@ -38,7 +38,12 @@ Read this part first; everything below it is the older note from the move of 28 
   third-person camera rule, first person on all five, small hit effects, AI brawls on all five. Audit and before/after sheets in
   `.work/round2/consist/`. Open: feet slide (no foot planting), AI brawl counts still spread about 3x, Behemoth and Phoenix first person
   weak, knee gaps, night scene dark, peak 286 draw calls (limit 300). The standing forms are still code-built; real models would need
-  five new pictures and about 500 Tripo credits (not approved).
+  five new pictures and about 500 Tripo credits (owner then said "Build real models": done, see next line).
+- Military standing-form MODELS (30 Nov): five real Tripo models replace the code-built standing forms in `cast=mil`
+  (`public/assets/play/mil/<m>-stand.glb/.json`, `tools/blender/mil_stand_model.py`, `machines/milrobot.ts`; URL `milstand=0` = old forms).
+  Pictures `art/concept/mythic/battle/<m>-stand-mil-v1.png` (Tripo's free image tool), Tripo parts in `art/concept/mythic/models/<m>/stand/`,
+  500 credits, balance 355. Open: in-game colour reads khaki/pale; Kitsune has 8 tails not 9; Ladon mirrored (claw on left); Aspidochelone
+  is a biped but its moves were written for four legs; feet slide; first-person views not re-checked after fixes; nobody has played it.
 - This Mac: Node 22 in `~/.local/node/bin` (not on PATH), `gh` in `~/.local/bin`, Blender 5.2.5 and Chrome in /Applications.
   Scratch in `.work/round2/`. Check with: `npx tsc --noEmit` and the bot run in `game/docs/play.md`.
 

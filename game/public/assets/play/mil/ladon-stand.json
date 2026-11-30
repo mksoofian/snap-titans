@@ -1,0 +1,441 @@
+{
+ "machine": "ladon",
+ "scale_m_per_tripo_unit": 12.5947,
+ "height_m": 12.0,
+ "groups": {
+  "torso": {
+   "tripo_parts": [
+    0,
+    9,
+    19
+   ],
+   "prep_tris": 96059,
+   "tris": 4400,
+   "parent": "pelvis",
+   "pivot": [
+    -0.176,
+    6.842,
+    0.542
+   ],
+   "local": [
+    -0.178,
+    0.816,
+    0.101
+   ],
+   "min": [
+    -2.953,
+    6.691,
+    -3.763
+   ],
+   "max": [
+    2.252,
+    11.988,
+    2.904
+   ]
+  },
+  "legR_lower": {
+   "tripo_parts": [
+    1,
+    4,
+    17,
+    18
+   ],
+   "prep_tris": 152173,
+   "tris": 2720,
+   "parent": "legR_upper",
+   "pivot": [
+    -1.945,
+    3.674,
+    1.151
+   ],
+   "local": [
+    -1.328,
+    -2.33,
+    0.532
+   ],
+   "min": [
+    -5.321,
+    -0.036,
+    -3.562
+   ],
+   "max": [
+    -1.394,
+    4.018,
+    3.384
+   ]
+  },
+  "boom": {
+   "tripo_parts": [
+    2,
+    13
+   ],
+   "prep_tris": 79222,
+   "tris": 2800,
+   "parent": "torso",
+   "pivot": [
+    0.264,
+    10.246,
+    -1.479
+   ],
+   "local": [
+    0.441,
+    3.404,
+    -2.021
+   ],
+   "min": [
+    -0.543,
+    6.681,
+    -4.711
+   ],
+   "max": [
+    2.659,
+    11.911,
+    7.572
+   ]
+  },
+  "legL_lower": {
+   "tripo_parts": [
+    3,
+    15,
+    16
+   ],
+   "prep_tris": 119998,
+   "tris": 2720,
+   "parent": "legL_upper",
+   "pivot": [
+    1.868,
+    3.641,
+    1.173
+   ],
+   "local": [
+    1.234,
+    -2.372,
+    0.637
+   ],
+   "min": [
+    1.39,
+    -0.033,
+    -4.04
+   ],
+   "max": [
+    5.353,
+    3.95,
+    3.448
+   ]
+  },
+  "armR_fore": {
+   "tripo_parts": [
+    5
+   ],
+   "prep_tris": 39999,
+   "tris": 2240,
+   "parent": "armR_upper",
+   "pivot": [
+    -3.778,
+    7.909,
+    0.031
+   ],
+   "local": [
+    -1.627,
+    -1.144,
+    0.201
+   ],
+   "min": [
+    -6.326,
+    3.656,
+    -0.795
+   ],
+   "max": [
+    -3.273,
+    8.236,
+    1.996
+   ]
+  },
+  "legL_upper": {
+   "tripo_parts": [
+    6
+   ],
+   "prep_tris": 40000,
+   "tris": 1760,
+   "parent": "pelvis",
+   "pivot": [
+    0.634,
+    6.013,
+    0.536
+   ],
+   "local": [
+    0.632,
+    -0.013,
+    0.095
+   ],
+   "min": [
+    0.356,
+    3.524,
+    -0.906
+   ],
+   "max": [
+    2.991,
+    6.651,
+    1.946
+   ]
+  },
+  "legR_upper": {
+   "tripo_parts": [
+    7
+   ],
+   "prep_tris": 40000,
+   "tris": 1760,
+   "parent": "pelvis",
+   "pivot": [
+    -0.617,
+    6.003,
+    0.619
+   ],
+   "local": [
+    -0.619,
+    -0.023,
+    0.178
+   ],
+   "min": [
+    -3.008,
+    3.55,
+    -0.917
+   ],
+   "max": [
+    -0.361,
+    6.663,
+    1.95
+   ]
+  },
+  "armR_upper": {
+   "tripo_parts": [
+    8
+   ],
+   "prep_tris": 40000,
+   "tris": 2239,
+   "parent": "torso",
+   "pivot": [
+    -2.152,
+    9.053,
+    -0.17
+   ],
+   "local": [
+    -1.975,
+    2.211,
+    -0.712
+   ],
+   "min": [
+    -4.718,
+    7.594,
+    -1.149
+   ],
+   "max": [
+    -1.893,
+    10.18,
+    1.258
+   ]
+  },
+  "armL_upper": {
+   "tripo_parts": [
+    10
+   ],
+   "prep_tris": 39999,
+   "tris": 2239,
+   "parent": "torso",
+   "pivot": [
+    2.208,
+    9.09,
+    -0.215
+   ],
+   "local": [
+    2.384,
+    2.249,
+    -0.757
+   ],
+   "min": [
+    2.034,
+    7.593,
+    -1.046
+   ],
+   "max": [
+    4.61,
+    10.194,
+    1.323
+   ]
+  },
+  "armL_fore": {
+   "tripo_parts": [
+    11
+   ],
+   "prep_tris": 40000,
+   "tris": 2240,
+   "parent": "armL_upper",
+   "pivot": [
+    3.744,
+    7.946,
+    0.217
+   ],
+   "local": [
+    1.536,
+    -1.145,
+    0.431
+   ],
+   "min": [
+    3.139,
+    3.36,
+    -0.555
+   ],
+   "max": [
+    5.535,
+    8.252,
+    3.337
+   ]
+  },
+  "pelvis": {
+   "tripo_parts": [
+    12
+   ],
+   "prep_tris": 39999,
+   "tris": 1600,
+   "parent": null,
+   "pivot": [
+    0.002,
+    6.026,
+    0.441
+   ],
+   "local": [
+    0.002,
+    6.026,
+    0.441
+   ],
+   "min": [
+    -1.309,
+    5.191,
+    -0.767
+   ],
+   "max": [
+    1.312,
+    6.861,
+    1.648
+   ]
+  },
+  "head": {
+   "tripo_parts": [
+    14
+   ],
+   "prep_tris": 34477,
+   "tris": 959,
+   "parent": "torso",
+   "pivot": [
+    -0.157,
+    9.901,
+    0.954
+   ],
+   "local": [
+    0.019,
+    3.06,
+    0.412
+   ],
+   "min": [
+    -0.869,
+    9.668,
+    0.389
+   ],
+   "max": [
+    0.348,
+    10.685,
+    1.582
+   ]
+  }
+ },
+ "points": {
+  "soleL": [
+   3.092,
+   0.0,
+   0.121
+  ],
+  "fistL": [
+   5.075,
+   3.949,
+   2.814
+  ],
+  "handL": [
+   5.319,
+   3.392,
+   3.148
+  ],
+  "soleR": [
+   -3.397,
+   0.0,
+   -0.002
+  ],
+  "fistR": [
+   -5.377,
+   4.297,
+   0.812
+  ],
+  "handR": [
+   -6.114,
+   4.233,
+   1.724
+  ],
+  "head": [
+   -0.261,
+   10.176,
+   0.986
+  ],
+  "eye": [
+   0.0,
+   10.092,
+   1.496
+  ],
+  "muzzle": [
+   -0.372,
+   9.919,
+   1.582
+  ],
+  "chest": [
+   0.0,
+   9.339,
+   2.242
+  ],
+  "fpEye": [
+   0.0,
+   10.935,
+   0.686
+  ],
+  "jaw": [
+   -5.377,
+   4.297,
+   0.812
+  ],
+  "hook": [
+   5.319,
+   3.392,
+   3.148
+  ],
+  "boomTip": [
+   2.073,
+   8.15,
+   7.01
+  ]
+ },
+ "pivot_rule": {
+  "pelvis": "pelvis bbox centre",
+  "torso": "contact with pelvis (111 verts within 0.15 m)",
+  "head": "contact with torso (284 verts within 0.15 m)",
+  "armL_upper": "contact with torso (59 verts within 0.15 m)",
+  "armL_fore": "contact with armL_upper (306 verts within 0.15 m)",
+  "armR_upper": "contact with torso (77 verts within 0.15 m)",
+  "armR_fore": "contact with armR_upper (202 verts within 0.15 m)",
+  "legL_upper": "contact with pelvis (305 verts within 0.15 m)",
+  "legL_lower": "contact with legL_upper (109 verts within 0.15 m)",
+  "legR_upper": "contact with pelvis (260 verts within 0.15 m)",
+  "legR_lower": "contact with legR_upper (95 verts within 0.15 m)",
+  "boom": "contact with torso (190 verts within 0.15 m)"
+ },
+ "tris": 27677,
+ "bytes": 2546916,
+ "frame": "metres; glTF +y up, +z forward, +x its own LEFT; soles on y = 0; x = 0 on the pelvis mid-plane, z = 0 halfway between the soles. Node translations are relative to the parent; 'pivot' and every point are in the model (root) frame.",
+ "source": "art/concept/mythic/models/ladon/stand/ladon-stand-parts-meshopt.glb via game/tools/blender/mil_stand_model.py"
+}

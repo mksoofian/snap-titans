@@ -31,6 +31,7 @@ import { MIL_EYE, MIL_FP_HIDE_HEAD } from './milstyles';
 import { TEEN, teenVehicleUrl } from '../cast';
 import { gaitOf, loadTeenRobot, TEEN_FAR, TEEN_MID, type TeenIn, type TeenRobot } from './teenrobot';
 import { EYE_COLOR, MACHINE_COLOR, styleModel, type Styled } from './teenstyle';
+import { loadMilRobot, type MilRobot } from './milrobot';
 
 const DEG = Math.PI / 180;
 const BUILD: Record<string, (s: ModuleSpec) => void> = {
@@ -88,6 +89,12 @@ interface UnitLife {
   tf: TeenForm | null;
   /** R22 (cast=mil): the first-person camera sits in the standing form's head: its head pieces are hidden */
   fpHide?: boolean;
+  /** military standing-form model (cast=mil, machines/milrobot.ts): drawn as the standing form once loaded (null: the
+   *  code-built form), shown while milOn (the second half of the change and standing) */
+  mil?: MilRobot | null;
+  milOn?: boolean;
+  /** cast=mil: first person is on (the standing model hides its FP_HIDE groups) */
+  milFp?: boolean;
 }
 /** round 4: the teen change. Vehicle box (model frame, unscaled): centre c, half extents hy / hz; vs its base scale;
  *  pitch (rad) it rears to; kRear its extra scale when reared (so its upright height = the folded robot's); the
@@ -238,6 +245,7 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
       },
       muzzle(out) {
         if (L.teenOn && L.teen) return L.teen.point('alt', out, 0);
+        if (L.milOn && L.mil) return L.mil.point(L.mil.has('gun') ? 'gun' : 'muzzle', out); // mil standing model
         if (L.wholeOn) { chassis.updateWorldMatrix(true, false); return chassis.localToWorld(out.copy(L.wMuzzle)); }
         mainRig.obj.updateWorldMatrix(true, false);
         return mainRig.obj.localToWorld(out.copy(mainLocal));
@@ -342,7 +350,43 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
     for (const d of F.det) d.mesh.visible = false;
     milMute(id, false);
     teenShow(id, false);
+    milShow(id, false);
     if (L.tf) teenRest(id);
+  }
+  /** cast=mil: the standing-form model on / off (the modules and the standing detail are hidden under it) */
+  function milShow(id: MachineId, on: boolean): void {
+    const L = life[id];
+    if (TEEN || !L.mil) { L.milOn = false; return; }
+    L.milOn = on;
+    L.mil.root.visible = on;
+    if (on) { for (const m of L.form.refs) m.obj.visible = false; for (const d of L.form.det) d.mesh.visible = false; }
+  }
+  /** cast=mil: pose the standing-form model from the code-built form's Pose channels; it takes over from the modules at
+   *  the middle of the change under the swap burst and unfolds from a crouch (reverse on the way down) */
+  function milPose(id: MachineId, P: Pose): void {
+    const L = life[id], F = L.form, R = L.mil;
+    if (TEEN || !R) return;
+    const on = F.s > 0.5;
+    if (on !== !!L.milOn && F.s > 0 && F.s < 1 && units[id].inVehicle) {
+      L.chassis.updateWorldMatrix(true, false);
+      formAt.set(0, FORMS[id].mid * 0.55, 0); L.chassis.localToWorld(formAt);
+      ctx.events.emit('machine.form', { id, at: formAt, stand: F.want === 1, beat: 'swap', k: 1 });
+    }
+    if (on !== !!L.milOn || on) milShow(id, on);
+    if (!on) return;
+    const fold = F.s >= 1 ? 0 : 1 - (F.s - 0.5) / 0.5;
+    R.root.scale.setScalar(0.82 + 0.18 * (1 - fold));
+    R.hideHead(!!L.milFp);
+    R.pose(P, fold);
+    if (id === 'BEHEMOTH' && R.has('mortars')) {
+      // the game fires the stack shotgun from the hidden mortar modules: they ride the model's mortar muzzles
+      for (const [key, i] of [['beh.mortar#0', 0], ['beh.mortar#1', 1]] as const) {
+        const m = modules[key], r = rigs[key];
+        R.point('mortars', tv, i); L.chassis.worldToLocal(tv);
+        m.obj.quaternion.identity(); m.obj.scale.setScalar(1);
+        m.obj.position.copy(tv).sub(r.muzzle ?? ZV);
+      }
+    }
   }
   /** the teen robot on / off (the modules and the standing detail are hidden under it) */
   function teenShow(id: MachineId, on: boolean): void {
@@ -605,6 +649,7 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
     }
     void poseB;
     teenPose(id);
+    milPose(id, P); // cast=mil: the standing-form model (no-op without one)
   }
   /** a role's animated transform applied to (pos, quat): the limb about its pivot, then the upper body about the hip.
    *  Consistency pass (mil): a lower segment (forearm, shin) bends about its joint first, then rides its parent limb;
@@ -689,7 +734,7 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
         if (r.extra) r.extra.visible = true;
       }
       for (const id of UNIT_ORDER) {
-        const F = life[id].form; F.s = 0; F.want = 0; F.dirty = false; F.kind = -1; F.wa = 0; F.twist = 0; teenShow(id, false);
+        const F = life[id].form; F.s = 0; F.want = 0; F.dirty = false; F.kind = -1; F.wa = 0; F.twist = 0; teenShow(id, false); milShow(id, false);
         for (let i = 0; i < F.last.length; i++) F.last[i] = 0;
         units[id].inVehicle = true; showWhole(id, true); milMute(id, false);
         if (life[id].tf) teenRest(id);
@@ -734,6 +779,12 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
       L.teen.point(name, out, i);
       return true;
     },
+    milPoint(id, name, out, i) {
+      const L = life[id];
+      if (TEEN || !L?.mil || !L.milOn || !L.mil.has(name)) return false;
+      L.mil.point(name, out, i);
+      return true;
+    },
     footprint(id, form, out) {
       const L = life[id], tf = L?.tf;
       if (!TEEN || !tf) return false;
@@ -754,6 +805,14 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
     robotAnim(id, o) { const I = life[id].teenIn; I.track = o.track; I.trackW = o.trackW; I.keepWalk = o.keepWalk; I.lean = o.lean; I.bank = o.bank; },
     robotGait(id, speed) { const R = life[id]?.teen; return R ? gaitOf(R.legLen, speed).w : 0; },
     cockpit(id, pos, dir) {
+      if (!TEEN && life[id]?.mil) {
+        // cast=mil standing-form model: its first-person eye (json fpEye: over the head, riding the torso)
+        const L = life[id], R = L.mil!;
+        if (!L.milOn || L.form.s < 1 || L.form.want !== 1) return false;
+        R.point('fpEye', pos);
+        dir.set(0, 0, 1).applyQuaternion(R.bodyQuat(tq)).normalize();
+        return true;
+      }
       if (!TEEN) {
         // R22 (cast=mil): the code-built standing form's eye (milstyles MIL_EYE, chassis frame) through its head mesh
         const L = life[id], hd = L?.form.det.find((d) => d.role === 'body'); // consistency pass: the eye rides the body
@@ -778,7 +837,7 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
       return true;
     },
     cockpitHide(id, hidden) {
-      if (!TEEN) { const L = life[id]; if (L) { L.fpHide = hidden && MIL_FP_HIDE_HEAD[id]; if (L.form.s > 0) poseForm(id); } return; } // R22 (mil)
+      if (!TEEN) { const L = life[id]; if (L) { L.fpHide = hidden && MIL_FP_HIDE_HEAD[id]; L.milFp = hidden; if (L.form.s > 0) poseForm(id); } return; } // R22 (mil); milFp: the standing model's own fp hide list
       const hh = life[id]?.teen?.bones.helm;
       if (hh) hh.scale.setScalar(hidden ? 0.001 : 1);
     },
@@ -807,6 +866,7 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
       const L = life[id];
       if (!L) return false;
       if (L.teenOn && L.teen && id === 'LADON' && (name === 'jaw' || name === 'hook' || name === 'winch')) { L.teen.point('jaw', out); return true; }
+      if (L.milOn && L.mil && L.mil.has(name)) { L.mil.point(name, out); return true; } // cast=mil standing model
       const wa = L.wholeOn ? L.wAnchors[name] : undefined;
       if (wa) { L.chassis.updateWorldMatrix(true, false); L.chassis.localToWorld(out.copy(wa)); return true; }
       for (const r of L.rigs) {
@@ -881,11 +941,12 @@ export function createMachines(ctx: PlayCtx): MachinesLike {
     });
     return out;
   }
-  const stats = { teenForm: {} as Record<string, unknown>, tris, meshes, glb: {} as Record<string, string>, whole: {} as Record<string, string>, wholeTris: 0, teen: {} as Record<string, string>, teenTris: 0 };
+  const stats = { teenForm: {} as Record<string, unknown>, tris, meshes, glb: {} as Record<string, string>, whole: {} as Record<string, string>, wholeTris: 0, teen: {} as Record<string, string>, teenTris: 0, mil: {} as Record<string, string> };
   api.modelsReady = loadModels(ctx, rigs, life, stats).catch((e) => { console.info('machines: real models skipped:', String(e)); })
     .then(() => loadWholes(ctx, life, stats, showWhole))
     .catch((e) => { console.info('machines: whole models skipped:', String(e)); })
     .then(() => loadTeens(ctx, life, stats))
+    .then(() => loadMils(ctx, life, stats))
     .then(() => {
       for (const id of UNIT_ORDER) {
         const L = life[id];
@@ -1043,5 +1104,24 @@ async function loadTeens(ctx: PlayCtx, life: Record<MachineId, UnitLife>, stats:
       console.info(`machines: teen robot ${id} not used (${String(e)}), code-built standing form`);
       stats.teen[id] = 'error';
     }
+  }
+}
+
+// ------------------------------------------------------------------------------------------------------------------
+// cast=mil: the military standing-form models (machines/milrobot.ts), one at a time; a missing model keeps the
+// code-built standing form for that machine (one console.info). URL `milstand=0` forces the code-built forms.
+// ------------------------------------------------------------------------------------------------------------------
+async function loadMils(ctx: PlayCtx, life: Record<MachineId, UnitLife>, stats: { mil: Record<string, string> }): Promise<void> {
+  if (TEEN || ctx.flags.get('blockout') === '1' || ctx.flags.get('milstand') === '0') return;
+  for (const id of UNIT_ORDER) {
+    const L = life[id];
+    // the machine's glow and rim, but no power-front seam light (it washed the olive textures out to grey-white; TITAN's
+    // model has none either)
+    const r = await loadMilRobot(id, { ...L.mat.cel, powerY: { value: -1e5 }, powerOn: { value: 0 } });
+    if (!r) { console.info(`machines: mil standing model ${id} missing, code-built standing form`); stats.mil[id] = 'missing'; continue; }
+    r.root.visible = false;
+    L.chassis.add(r.root);
+    L.mil = r; L.milOn = false;
+    stats.mil[id] = `${r.tris} tris, ${r.meshes} meshes, ${(r.bytes / 1e6).toFixed(2)} MB`;
   }
 }
