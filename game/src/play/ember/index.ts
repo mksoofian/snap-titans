@@ -26,6 +26,8 @@ import { bakeWreck, GLOW, glbEmissiveMap, grayEmissiveMap, makeRig, PIV, wreckMa
 import { createSwarm } from './scuttlers';
 import { TEEN } from '../cast';
 import { extraMaterial, kindExtras, KINDS, isKind, type KindSpec, type MonsterKind } from './kinds';
+import { kindModel } from './kindModels';
+import { addLod } from '../machines/lod';
 export { KINDS, type MonsterKind } from './kinds';
 
 export const RIDGEBACK = {
@@ -61,7 +63,7 @@ interface Shared {
   groundMat: THREE.MeshToonMaterial; domeGeo: THREE.BufferGeometry; crackGeo: THREE.BufferGeometry; crackMat: THREE.MeshBasicMaterial;
   debrisGeo: THREE.BufferGeometry; debrisMat: THREE.MeshToonMaterial;
   /** a dead Ridgeback becomes a wreck (geometry baked in the root frame, placed at the root's pose) */
-  addWreck(geo: THREE.BufferGeometry, root: THREE.Object3D): void;
+  addWreck(geo: THREE.BufferGeometry, root: THREE.Object3D, map?: THREE.Texture | null): void;
   /** other live Embers (separation) */
   list: EmberLike[];
 }
@@ -98,7 +100,7 @@ export function createEmbers(ctx: PlayCtx): HordeLike {
   const list: EmberLike[] = [];
   const shared: Shared = {
     groundMat, domeGeo, crackGeo, crackMat, debrisGeo, debrisMat, list,
-    addWreck(geo, root) {
+    addWreck(geo, root, map) {
       // a free slot, else the oldest standing one starts to sink (the free +1 slot carries it while it sinks)
       let slot = -1;
       for (let i = 0; i < wrecks.length; i++) if (!wrecks[i].on && !wreckMeshes[i]) { slot = i; break; }
@@ -110,7 +112,7 @@ export function createEmbers(ctx: PlayCtx): HordeLike {
         for (let i = 0; i < wrecks.length; i++) if (wrecks[i].sink > wrecks[deep].sink) deep = i;
         dropWreck(deep); slot = deep;
       }
-      const m = new THREE.Mesh(geo, wreckMaterial());
+      const m = new THREE.Mesh(geo, wreckMaterial(map)); // round 7: a kind model's wreck keeps its own texture
       m.name = `ember:wreck${slot}`; m.receiveShadow = true; m.castShadow = false; // budget: wrecks cast no shadow
       m.position.copy(root.position); m.quaternion.copy(root.quaternion); m.scale.copy(root.scale); // round 6: a kind's size
       ctx.scene.add(m);
@@ -299,12 +301,49 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
     extras[k] = list;
     return list;
   }
-  /** dress this slot as kind k: size, proportions, hide tint, glow colours, extras */
+  // ---- round 7 (TEEN): a kind's own model (kindModels.ts), split into the same rig parts. The slot's hide material
+  // takes the model's texture and emissive map while that kind is on; the Ridgeback's meshes and slits hide.
+  const parts = [rig.body, rig.head, rig.tail, ...rig.legs, ...rig.ridge];
+  const baseMeshes: THREE.Mesh[] = [];
+  rig.pose.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && !m.name.startsWith('glb-kind-') && (m.material === rig.hideMat || m.name === 'slits')) baseMeshes.push(m); });
+  // a rig cloned from the first slot's may carry that slot's kind meshes: keep them hidden for good
+  rig.pose.traverse((o) => { if (o.name.startsWith('glb-kind-')) o.visible = false; });
+  const basePiv = parts.map((p) => p.position.clone());
+  const baseCore = rig.core.position.clone(), baseMap = rig.hideMat.map;
+  /** the pivots in use (the Ridgeback's PIV, or the kind model's): legs and ridge y are animated from them */
+  const curLeg: number[][] = PIV.legs.map((p) => [p[0], p[1], p[2]]), curRidge: number[][] = PIV.ridge.map((p) => [p[0], p[1], p[2]]);
+  let modelOn = false, liftK = 0;
+  const models: Partial<Record<MonsterKind, THREE.Mesh[]>> = {};
+  function modelMeshes(k: MonsterKind): THREE.Mesh[] {
+    const had = models[k];
+    if (had) return had;
+    const D = kindModel(k)!, list: THREE.Mesh[] = [];
+    D.geos.forEach((g, i) => {
+      if (!g) return;
+      const m = new THREE.Mesh(g, rig.hideMat);
+      m.name = `glb-kind-${k}-${parts[i].name}`; m.castShadow = true; m.receiveShadow = true; m.visible = false;
+      parts[i].add(m); list.push(m);
+      addLod(m, 0.7, 70, 'ember');
+    });
+    models[k] = list;
+    return list;
+  }
+  /** dress this slot as kind k: size, proportions, hide tint, glow colours, extras (or the kind's own model) */
   function applyKind(k: MonsterKind): void {
     for (const key in extras) for (const m of extras[key as MonsterKind]!) m.visible = false;
+    for (const key in models) for (const m of models[key as MonsterKind]!) m.visible = false;
     kind = k; K = KINDS[k]; S = K.size;
     root.scale.setScalar(S);
-    const P = K.parts;
+    const D = k !== 'ridgeback' && rig.usesGlb ? kindModel(k) : null;
+    modelOn = !!D; liftK = D ? 0 : K.lift;
+    for (const m of baseMeshes) m.visible = !D;
+    parts.forEach((p, i) => { if (D) p.position.fromArray(D.pivots[i]); else p.position.copy(basePiv[i]); });
+    for (let i = 0; i < 4; i++) { const v = D ? D.pivots[3 + i] : PIV.legs[i]; curLeg[i][0] = v[0]; curLeg[i][1] = v[1]; curLeg[i][2] = v[2]; }
+    for (let i = 0; i < 3; i++) { const v = D ? D.pivots[7 + i] : PIV.ridge[i]; curRidge[i][0] = v[0]; curRidge[i][1] = v[1]; curRidge[i][2] = v[2]; }
+    if (D) {
+      rig.core.position.copy(D.coreAt).sub(rig.body.position); rig.core.rotation.copy(D.coreRot); rig.core.scale.setScalar(D.coreScale);
+    } else { rig.core.position.copy(baseCore); rig.core.rotation.set(0, 0, 0); rig.core.scale.setScalar(1); }
+    const P = D ? {} : K.parts;
     rig.body.scale.fromArray(P.body ?? ONE3); rig.head.scale.fromArray(P.head ?? ONE3); rig.tail.scale.fromArray(P.tail ?? ONE3);
     for (const L of rig.legs) L.scale.fromArray(P.legs ?? ONE3);
     for (const r of rig.ridge) r.scale.fromArray(P.ridge ?? ONE3);
@@ -314,12 +353,22 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
       rig.light.color.setHex(K.light); rig.shaftMat.color.copy(K.crack);
       emitC.copy(K.crack).multiplyScalar(1 / Math.max(K.crack.r, K.crack.g, K.crack.b));
     }
-    if (rig.usesGlb) {
+    if (D) {
+      // the model's emissive map is already in the kind's colour: drive it white
+      emitC.setRGB(1, 1, 1);
+      rig.hideMat.color.setHex(D.hide);
+      const had = !!rig.hideMat.emissiveMap;
+      rig.hideMat.map = D.map; rig.hideMat.emissiveMap = D.emap;
+      if (had !== !!D.emap) rig.hideMat.needsUpdate = true;
+      for (const m of modelMeshes(k)) m.visible = true;
+    } else if (rig.usesGlb) {
       rig.hideMat.color.setHex(K.hide);
       const want = k === 'ridgeback' ? baseEmap : grayEmissiveMap() ?? baseEmap;
-      if (rig.hideMat.emissiveMap !== want) { rig.hideMat.emissiveMap = want; rig.hideMat.needsUpdate = true; }
+      const had = !!rig.hideMat.emissiveMap;
+      rig.hideMat.map = baseMap;
+      if (rig.hideMat.emissiveMap !== want) { rig.hideMat.emissiveMap = want; if (had !== !!want) rig.hideMat.needsUpdate = true; }
     }
-    if (k !== 'ridgeback') for (const m of kindMeshes(k)) m.visible = true;
+    if (k !== 'ridgeback' && !D) for (const m of kindMeshes(k)) m.visible = true;
     atk = ''; atkT = 0; poundCd = 3; spitCd = 2.5; swipeCd = 1; dashPh = 0; dashT = 0; poundAfter = 9; bossPhase = 0;
   }
   // the blobs in flight (start, end, age, flight time, arc height)
@@ -490,7 +539,7 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
       let best = -1, bd = Infinity;
       root.updateMatrixWorld();
       const lz = near ? near.clone().applyMatrix4(rig.pose.matrixWorld.clone().invert()).z : 0;
-      for (let i = 0; i < 3; i++) { if (torn[i]) continue; const d = Math.abs(PIV.ridge[i][2] - lz); if (d < bd) { bd = d; best = i; } }
+      for (let i = 0; i < 3; i++) { if (torn[i]) continue; const d = Math.abs(curRidge[i][2] - lz); if (d < bd) { bd = d; best = i; } }
       if (best < 0) return -1;
       torn[best] = true; tornN++;
       rig.ridge[best].visible = false;
@@ -1366,7 +1415,7 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
       spawnDebris(1, tmp.x, tmp.y, tmp.z, tmp2.x * out, rng.range(0, 5), tmp2.z * out,
         steel ? rng.range(0.8, 1.4) : rng.range(1.4, 2.6), steel ? STEELC[i % 3] : SLAGC[i % 5]);
     }
-    shared.addWreck(bakeWreck(rig, root), root);
+    shared.addWreck(bakeWreck(rig, root), root, modelOn ? rig.hideMat.map : null);
     rig.pose.visible = false;
     rig.light.intensity = 0;
     spawned = false;
@@ -1440,16 +1489,17 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
     root.rotation.y = api.yaw;
     P.rotation.set(pitch, flinchYaw, roll);
     P.position.y = bob * (up > 0 && state !== 'breach' && state !== 'dive' ? 1 : 0) + Math.max(0, 6.6 * Math.abs(Math.sin(roll)) - 1.6);
-    if (K.lift) P.position.y += K.lift; // round 6: long legs
+    if (liftK) P.position.y += liftK; // round 6: long legs (round 7: not for a kind's own model)
     if (atk === 'pound' && atkDur > 0) { const u = 1 - atkT / atkDur; P.rotation.x -= 0.3 * Math.sin(Math.min(1, u * 1.2) * Math.PI * 0.5); P.position.y += 2.2 * u * u; }
     if (poundAfter < 0.9) { const v = poundAfter / 0.9; P.rotation.x += 0.1 * (1 - v) * (1 - v); P.rotation.z += 0.05 * Math.sin(clock * 41) * (1 - v); }
     if (dashPh === 2) P.position.y += 0.25 * Math.sin(clock * 9);
     // ridge sections
     for (let i = 0; i < rig.ridge.length; i++) {
-      const r = rig.ridge[i], pv = PIV.ridge[i];
+      const r = rig.ridge[i], pv = curRidge[i];
       const settle = 0.015 * noise1(clock * 0.35 + i * 7, 31 + i);
       const lev = i === liftI && liftT > 0 ? Math.min(1, liftT * 2) : 0;
-      r.position.y = pv[1] + ridgeUp * (1.6 + 0.4 * i) + rattle * 0.12 * Math.sin(clock * 41 + i * 2.3) + lev * 2.4;
+      // round 7: a kind model's fins / crystals / shell plates are cut from one welded hide: they rise less (bigger gaps show)
+      r.position.y = pv[1] + (ridgeUp * (1.6 + 0.4 * i) + lev * 2.4) * (modelOn ? 0.35 : 1) + rattle * 0.12 * Math.sin(clock * 41 + i * 2.3);
       r.rotation.set(ridgeUp * (i === 0 ? -0.12 : i === 2 ? 0.12 : 0) + settle, 0, rattle * 0.07 * Math.sin(clock * 33 + i * 1.9) + settle);
     }
     // legs: slow walk cycle on the spade legs, braced in the slam, flailing when pinned
@@ -1459,7 +1509,7 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
       const ph = walkPhase * Math.PI + (i === 0 || i === 3 ? 0 : Math.PI);
       const w = walkAmt * 0.32 * Math.sin(ph), flail = pinned ? 0.35 * Math.sin(clock * 9 + i * 1.7) : 0;
       L.rotation.set(w + flail + (state === 'breach' ? -0.5 * Math.max(0, 1 - st) : 0), 0, (i % 2 ? -1 : 1) * (state === 'slam' ? 0.1 : 0));
-      L.position.y = PIV.legs[i][1] + Math.max(0, Math.cos(ph)) * 0.35 * walkAmt;
+      L.position.y = curLeg[i][1] + Math.max(0, Math.cos(ph)) * 0.35 * walkAmt;
     }
     // head: dips to feed, rises in the breach, digs in the dive; tail sways
     liftT = Math.max(0, liftT - dt); headKnock *= Math.exp(-dt * 1.4);
@@ -1506,9 +1556,13 @@ function createRidgeback(ctx: PlayCtx, slot: number, shared: Shared): EmberLike 
   /** dev only (play-ember.html, tests): force a pose without running the cycle */
   (api as unknown as { debug: unknown }).debug = {
     rig,
-    force(s: EmberState, t: number, o: { core?: number; heat?: number; side?: number; stagger?: number; pin?: number; after?: number; feed?: number; walk?: number } = {}) {
+    force(s: EmberState, t: number, o: { core?: number; heat?: number; side?: number; stagger?: number; pin?: number; after?: number; feed?: number; walk?: number; phase?: number; sweep?: number; pound?: number } = {}) {
       state = s; st = t; core = o.core ?? 0; coreAnim = core > 0 ? 1 : 0; api.heat = o.heat ?? 0; heatVis = api.heat / 100;
       slamSide = o.side ?? 1; staggerT = o.stagger ?? 0; pinT = o.pin ?? 0; slamAfter = o.after ?? 99; feedAmt = o.feed ?? 0; walkAmt = o.walk ?? 0;
+      // round 7 (viewer): the walk cycle's phase, a tail sweep / claw swipe mid-lash (0..1), a pound wind-up (0..1)
+      if (o.phase !== undefined) walkPhase = o.phase;
+      sweepSide = o.side ?? 1; sweepAnim = o.sweep ?? 0;
+      if (o.pound !== undefined) { atk = 'pound'; atkDur = 1; atkT = 1 - o.pound; } else if (atk === 'pound') { atk = ''; atkT = 0; }
       if (s === 'tell') target.set(pos.x, 0, pos.z);
       pose(0); updateCracks(0);
     },

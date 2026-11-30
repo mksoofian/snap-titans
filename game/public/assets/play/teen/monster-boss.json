@@ -1,0 +1,340 @@
+{
+ "kind": "boss",
+ "file": "monster-boss.glb",
+ "source": "art/concept/monsters/tripo/king-crag_full_meshopt.glb",
+ "units": "metres",
+ "axes": "glTF: +z forward (the head), +y up, +x = the monster's LEFT (Ridgeback rig frame)",
+ "origin": "ground (lowest vertex y = 0) under the centre of the XZ bounding box",
+ "length_rule": "z extent = Ridgeback 35.0 m x kind size 2.0 = 70.0 m",
+ "scale_from_tripo": 69.0471,
+ "yaw_deg_from_tripo": -81.7,
+ "prep_tris": 398755,
+ "bake": {
+  "method": "Cycles EMIT, selected (pre-simplified 400k Tripo mesh, its UVs + texture) to active, two reaches (scaled with the kind's size); misses and gutters filled from neighbouring texels (16 px dilation + push-pull)",
+  "texels_hit_near": 1621066,
+  "texels_hit_far_only": 333376,
+  "atlas_used_frac": 0.466
+ },
+ "glow_frac_of_used": 0.1247,
+ "bytes": 1896456,
+ "material": {
+  "name": "monster_boss",
+  "atlas_px": 2048,
+  "format": "JPEG q84",
+  "emissive": "same atlas masked to the glow texels",
+  "roughness": 0.8,
+  "metalness": 0.0
+ },
+ "triangles": 15925,
+ "bounds_min_gl": [
+  -18.409,
+  0.0,
+  -35.064
+ ],
+ "bounds_max_gl": [
+  18.409,
+  40.168,
+  35.064
+ ],
+ "size_m": [
+  36.819,
+  40.168,
+  70.128
+ ],
+ "forward_axis": "+Z",
+ "meshes": [
+  "monster_boss"
+ ],
+ "analysis": {
+  "feet": [
+   {
+    "front": true,
+    "left": true,
+    "centre": [
+     12.42,
+     1.69,
+     16.07
+    ],
+    "min": [
+     8.76,
+     0.98,
+     11.13
+    ],
+    "max": [
+     16.08,
+     2.4,
+     21.0
+    ]
+   },
+   {
+    "front": true,
+    "left": false,
+    "centre": [
+     -12.87,
+     1.77,
+     20.07
+    ],
+    "min": [
+     -16.65,
+     1.14,
+     15.09
+    ],
+    "max": [
+     -9.1,
+     2.4,
+     25.05
+    ]
+   },
+   {
+    "front": false,
+    "left": true,
+    "centre": [
+     12.46,
+     1.19,
+     -9.03
+    ],
+    "min": [
+     9.0,
+     0.0,
+     -13.44
+    ],
+    "max": [
+     15.92,
+     2.39,
+     -4.62
+    ]
+   },
+   {
+    "front": false,
+    "left": false,
+    "centre": [
+     -13.48,
+     1.2,
+     -7.07
+    ],
+    "min": [
+     -17.16,
+     0.01,
+     -11.52
+    ],
+    "max": [
+     -9.81,
+     2.4,
+     -2.61
+    ]
+   }
+  ],
+  "profile_z": [
+   {
+    "z": -33.6,
+    "y_min": 25.27,
+    "y_max": 32.69,
+    "x_abs_max": 16.01,
+    "belly_y_min": 32.11,
+    "spine_y_max": 32.41
+   },
+   {
+    "z": -30.68,
+    "y_min": 12.21,
+    "y_max": 35.3,
+    "x_abs_max": 18.41,
+    "belly_y_min": 28.17,
+    "spine_y_max": 33.18
+   },
+   {
+    "z": -27.76,
+    "y_min": 9.62,
+    "y_max": 37.7,
+    "x_abs_max": 18.25,
+    "belly_y_min": 29.04,
+    "spine_y_max": 37.24
+   },
+   {
+    "z": -24.84,
+    "y_min": 9.63,
+    "y_max": 31.91,
+    "x_abs_max": 16.33,
+    "belly_y_min": 10.28,
+    "spine_y_max": 31.91
+   },
+   {
+    "z": -21.92,
+    "y_min": 9.29,
+    "y_max": 17.13,
+    "x_abs_max": 14.41,
+    "belly_y_min": 9.64,
+    "spine_y_max": 17.13
+   },
+   {
+    "z": -18.99,
+    "y_min": 10.22,
+    "y_max": 23.11,
+    "x_abs_max": 12.89,
+    "belly_y_min": 10.66,
+    "spine_y_max": 23.11
+   },
+   {
+    "z": -16.07,
+    "y_min": 10.75,
+    "y_max": 26.08,
+    "x_abs_max": 11.4,
+    "belly_y_min": 10.75,
+    "spine_y_max": 26.08
+   },
+   {
+    "z": -13.15,
+    "y_min": 0.47,
+    "y_max": 27.59,
+    "x_abs_max": 14.76,
+    "belly_y_min": 11.85,
+    "spine_y_max": 27.59
+   },
+   {
+    "z": -10.23,
+    "y_min": 0.22,
+    "y_max": 31.3,
+    "x_abs_max": 16.31,
+    "belly_y_min": 1.31,
+    "spine_y_max": 31.3
+   },
+   {
+    "z": -7.31,
+    "y_min": 0.08,
+    "y_max": 32.78,
+    "x_abs_max": 17.03,
+    "belly_y_min": 0.64,
+    "spine_y_max": 32.78
+   },
+   {
+    "z": -4.38,
+    "y_min": 0.0,
+    "y_max": 29.53,
+    "x_abs_max": 17.16,
+    "belly_y_min": 8.27,
+    "spine_y_max": 29.53
+   },
+   {
+    "z": -1.46,
+    "y_min": 0.1,
+    "y_max": 28.58,
+    "x_abs_max": 15.38,
+    "belly_y_min": 9.21,
+    "spine_y_max": 28.58
+   },
+   {
+    "z": 1.46,
+    "y_min": 9.14,
+    "y_max": 40.17,
+    "x_abs_max": 12.09,
+    "belly_y_min": 9.14,
+    "spine_y_max": 40.17
+   },
+   {
+    "z": 4.38,
+    "y_min": 8.14,
+    "y_max": 38.76,
+    "x_abs_max": 12.89,
+    "belly_y_min": 8.14,
+    "spine_y_max": 38.76
+   },
+   {
+    "z": 7.31,
+    "y_min": 7.28,
+    "y_max": 38.27,
+    "x_abs_max": 15.16,
+    "belly_y_min": 7.28,
+    "spine_y_max": 38.27
+   },
+   {
+    "z": 10.23,
+    "y_min": 1.26,
+    "y_max": 37.64,
+    "x_abs_max": 16.38,
+    "belly_y_min": 7.18,
+    "spine_y_max": 37.64
+   },
+   {
+    "z": 13.15,
+    "y_min": 1.24,
+    "y_max": 32.64,
+    "x_abs_max": 17.3,
+    "belly_y_min": 3.53,
+    "spine_y_max": 32.64
+   },
+   {
+    "z": 16.07,
+    "y_min": 1.09,
+    "y_max": 31.55,
+    "x_abs_max": 18.41,
+    "belly_y_min": 1.65,
+    "spine_y_max": 31.55
+   },
+   {
+    "z": 18.99,
+    "y_min": 0.98,
+    "y_max": 30.53,
+    "x_abs_max": 16.7,
+    "belly_y_min": 3.19,
+    "spine_y_max": 30.53
+   },
+   {
+    "z": 21.92,
+    "y_min": 1.1,
+    "y_max": 28.82,
+    "x_abs_max": 16.73,
+    "belly_y_min": 2.21,
+    "spine_y_max": 28.82
+   },
+   {
+    "z": 24.84,
+    "y_min": 1.17,
+    "y_max": 35.87,
+    "x_abs_max": 16.45,
+    "belly_y_min": 17.39,
+    "spine_y_max": 35.87
+   },
+   {
+    "z": 27.76,
+    "y_min": 17.33,
+    "y_max": 36.3,
+    "x_abs_max": 8.71,
+    "belly_y_min": 17.33,
+    "spine_y_max": 36.3
+   },
+   {
+    "z": 30.68,
+    "y_min": 15.94,
+    "y_max": 35.73,
+    "x_abs_max": 8.08,
+    "belly_y_min": 15.94,
+    "spine_y_max": 35.73
+   },
+   {
+    "z": 33.6,
+    "y_min": 16.11,
+    "y_max": 23.28,
+    "x_abs_max": 5.06,
+    "belly_y_min": 16.11,
+    "spine_y_max": 23.28
+   }
+  ],
+  "glow_tris": 4182,
+  "glow_blobs": [
+   {
+    "area_m2": 892.12,
+    "centre": [
+     0.53,
+     24.07,
+     1.33
+    ],
+    "normal": [
+     0.14,
+     0.87,
+     0.47
+    ],
+    "cells": 449
+   }
+  ]
+ },
+ "review_sheet": ".work/round7/monsters/boss-sheet.png (row 1: concept picture, full-detail reference; rows 2-3: the exported GLB)"
+}

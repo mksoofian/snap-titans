@@ -518,8 +518,15 @@ export function grayEmissiveMap(): THREE.Texture | null {
 export const glbEmissiveMap = (): THREE.Texture | null => GLB?.emap ?? null;
 
 let wreckMat: THREE.MeshToonMaterial | null = null;
-/** the shared dark, cooled material of every wreck */
-export function wreckMaterial(): THREE.MeshToonMaterial {
+const wreckByMap = new Map<THREE.Texture, THREE.MeshToonMaterial>();
+/** the shared dark, cooled material of every wreck. round 7: `map` = a monster kind model's own texture (one material
+ *  per texture, shared by its wrecks) */
+export function wreckMaterial(map?: THREE.Texture | null): THREE.MeshToonMaterial {
+  if (map && map !== GLB?.map) {
+    let m = wreckByMap.get(map);
+    if (!m) { m = new THREE.MeshToonMaterial({ color: 0x5a5652, map, gradientMap: rampTexture(), side: THREE.DoubleSide }); wreckByMap.set(map, m); }
+    return m;
+  }
   if (wreckMat) return wreckMat;
   wreckMat = GLB
     ? new THREE.MeshToonMaterial({ color: 0x4a4642, map: GLB.map, gradientMap: rampTexture(), side: THREE.DoubleSide })

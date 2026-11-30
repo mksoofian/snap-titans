@@ -1,0 +1,438 @@
+{
+ "kind": "stomper",
+ "file": "monster-stomper.glb",
+ "source": "art/concept/monsters/tripo/stomper_full_meshopt.glb",
+ "units": "metres",
+ "axes": "glTF: +z forward (the head), +y up, +x = the monster's LEFT (Ridgeback rig frame)",
+ "origin": "ground (lowest vertex y = 0) under the centre of the XZ bounding box",
+ "length_rule": "z extent = Ridgeback 35.0 m x kind size 1.4 = 49.0 m",
+ "scale_from_tripo": 49.9528,
+ "yaw_deg_from_tripo": -90,
+ "prep_tris": 399041,
+ "bake": {
+  "method": "Cycles EMIT, selected (pre-simplified 400k Tripo mesh, its UVs + texture) to active, two reaches (scaled with the kind's size); misses and gutters filled from neighbouring texels (16 px dilation + push-pull)",
+  "texels_hit_near": 2012053,
+  "texels_hit_far_only": 134513,
+  "atlas_used_frac": 0.512
+ },
+ "glow_frac_of_used": 0.036,
+ "bytes": 1348024,
+ "material": {
+  "name": "monster_stomper",
+  "atlas_px": 2048,
+  "format": "JPEG q84",
+  "emissive": "same atlas masked to the glow texels",
+  "roughness": 0.8,
+  "metalness": 0.0
+ },
+ "triangles": 15925,
+ "bounds_min_gl": [
+  -12.942,
+  0.0,
+  -24.516
+ ],
+ "bounds_max_gl": [
+  12.942,
+  28.465,
+  24.516
+ ],
+ "size_m": [
+  25.884,
+  28.465,
+  49.031
+ ],
+ "forward_axis": "+Z",
+ "meshes": [
+  "monster_stomper"
+ ],
+ "analysis": {
+  "feet": [
+   {
+    "front": true,
+    "left": true,
+    "centre": [
+     9.57,
+     0.85,
+     10.84
+    ],
+    "min": [
+     6.2,
+     0.0,
+     7.48
+    ],
+    "max": [
+     12.94,
+     1.7,
+     14.2
+    ]
+   },
+   {
+    "front": true,
+    "left": false,
+    "centre": [
+     -9.61,
+     0.97,
+     11.5
+    ],
+    "min": [
+     -12.94,
+     0.23,
+     8.07
+    ],
+    "max": [
+     -6.28,
+     1.7,
+     14.93
+    ]
+   },
+   {
+    "front": false,
+    "left": true,
+    "centre": [
+     7.11,
+     0.95,
+     -4.24
+    ],
+    "min": [
+     4.48,
+     0.22,
+     -6.98
+    ],
+    "max": [
+     9.74,
+     1.67,
+     -1.5
+    ]
+   },
+   {
+    "front": false,
+    "left": false,
+    "centre": [
+     -7.82,
+     0.9,
+     -3.37
+    ],
+    "min": [
+     -10.43,
+     0.12,
+     -6.08
+    ],
+    "max": [
+     -5.2,
+     1.69,
+     -0.65
+    ]
+   }
+  ],
+  "profile_z": [
+   {
+    "z": -23.49,
+    "y_min": 20.96,
+    "y_max": 28.47,
+    "x_abs_max": 4.27,
+    "belly_y_min": 20.96,
+    "spine_y_max": 28.47
+   },
+   {
+    "z": -21.45,
+    "y_min": 13.65,
+    "y_max": 28.05,
+    "x_abs_max": 4.56,
+    "belly_y_min": 13.65,
+    "spine_y_max": 28.05
+   },
+   {
+    "z": -19.41,
+    "y_min": 12.18,
+    "y_max": 27.62,
+    "x_abs_max": 4.95,
+    "belly_y_min": 12.18,
+    "spine_y_max": 27.62
+   },
+   {
+    "z": -17.37,
+    "y_min": 10.89,
+    "y_max": 27.5,
+    "x_abs_max": 3.09,
+    "belly_y_min": 10.89,
+    "spine_y_max": 27.5
+   },
+   {
+    "z": -15.32,
+    "y_min": 10.38,
+    "y_max": 16.91,
+    "x_abs_max": 2.88,
+    "belly_y_min": 10.38,
+    "spine_y_max": 16.91
+   },
+   {
+    "z": -13.28,
+    "y_min": 9.97,
+    "y_max": 16.39,
+    "x_abs_max": 3.25,
+    "belly_y_min": 9.97,
+    "spine_y_max": 16.39
+   },
+   {
+    "z": -11.24,
+    "y_min": 9.62,
+    "y_max": 16.63,
+    "x_abs_max": 3.58,
+    "belly_y_min": 9.62,
+    "spine_y_max": 16.63
+   },
+   {
+    "z": -9.19,
+    "y_min": 11.37,
+    "y_max": 17.16,
+    "x_abs_max": 4.88,
+    "belly_y_min": 11.37,
+    "spine_y_max": 17.16
+   },
+   {
+    "z": -7.15,
+    "y_min": 0.56,
+    "y_max": 18.11,
+    "x_abs_max": 8.61,
+    "belly_y_min": 0.58,
+    "spine_y_max": 18.11
+   },
+   {
+    "z": -5.11,
+    "y_min": 0.17,
+    "y_max": 20.58,
+    "x_abs_max": 10.17,
+    "belly_y_min": 0.31,
+    "spine_y_max": 20.58
+   },
+   {
+    "z": -3.06,
+    "y_min": 0.12,
+    "y_max": 21.75,
+    "x_abs_max": 10.43,
+    "belly_y_min": 0.18,
+    "spine_y_max": 21.75
+   },
+   {
+    "z": -1.02,
+    "y_min": 0.26,
+    "y_max": 23.81,
+    "x_abs_max": 10.42,
+    "belly_y_min": 0.32,
+    "spine_y_max": 23.81
+   },
+   {
+    "z": 1.02,
+    "y_min": 4.53,
+    "y_max": 24.97,
+    "x_abs_max": 9.87,
+    "belly_y_min": 5.57,
+    "spine_y_max": 24.97
+   },
+   {
+    "z": 3.06,
+    "y_min": 5.38,
+    "y_max": 25.47,
+    "x_abs_max": 9.24,
+    "belly_y_min": 5.38,
+    "spine_y_max": 25.47
+   },
+   {
+    "z": 5.11,
+    "y_min": 5.08,
+    "y_max": 25.61,
+    "x_abs_max": 9.46,
+    "belly_y_min": 5.08,
+    "spine_y_max": 25.61
+   },
+   {
+    "z": 7.15,
+    "y_min": 0.53,
+    "y_max": 26.15,
+    "x_abs_max": 12.09,
+    "belly_y_min": 4.77,
+    "spine_y_max": 26.15
+   },
+   {
+    "z": 9.19,
+    "y_min": 0.28,
+    "y_max": 26.06,
+    "x_abs_max": 12.57,
+    "belly_y_min": 3.81,
+    "spine_y_max": 26.06
+   },
+   {
+    "z": 11.24,
+    "y_min": 0.16,
+    "y_max": 25.51,
+    "x_abs_max": 12.94,
+    "belly_y_min": 0.49,
+    "spine_y_max": 25.51
+   },
+   {
+    "z": 13.28,
+    "y_min": 0.0,
+    "y_max": 24.49,
+    "x_abs_max": 12.69,
+    "belly_y_min": 8.19,
+    "spine_y_max": 24.49
+   },
+   {
+    "z": 15.32,
+    "y_min": 0.28,
+    "y_max": 22.82,
+    "x_abs_max": 10.45,
+    "belly_y_min": 11.2,
+    "spine_y_max": 22.82
+   },
+   {
+    "z": 17.37,
+    "y_min": 10.71,
+    "y_max": 20.16,
+    "x_abs_max": 4.55,
+    "belly_y_min": 10.71,
+    "spine_y_max": 20.16
+   },
+   {
+    "z": 19.41,
+    "y_min": 10.07,
+    "y_max": 19.04,
+    "x_abs_max": 3.42,
+    "belly_y_min": 10.07,
+    "spine_y_max": 19.04
+   },
+   {
+    "z": 21.45,
+    "y_min": 9.91,
+    "y_max": 17.61,
+    "x_abs_max": 2.95,
+    "belly_y_min": 9.91,
+    "spine_y_max": 17.61
+   },
+   {
+    "z": 23.49,
+    "y_min": 13.28,
+    "y_max": 20.12,
+    "x_abs_max": 1.77,
+    "belly_y_min": 13.28,
+    "spine_y_max": 20.12
+   }
+  ],
+  "glow_tris": 1845,
+  "glow_blobs": [
+   {
+    "area_m2": 52.41,
+    "centre": [
+     -1.42,
+     8.04,
+     10.63
+    ],
+    "normal": [
+     0.15,
+     -0.63,
+     0.76
+    ],
+    "cells": 92
+   },
+   {
+    "area_m2": 24.54,
+    "centre": [
+     -0.96,
+     22.38,
+     8.87
+    ],
+    "normal": [
+     -0.06,
+     0.87,
+     0.49
+    ],
+    "cells": 32
+   },
+   {
+    "area_m2": 15.16,
+    "centre": [
+     -0.09,
+     20.17,
+     -0.06
+    ],
+    "normal": [
+     0.0,
+     0.7,
+     -0.71
+    ],
+    "cells": 24
+   },
+   {
+    "area_m2": 13.87,
+    "centre": [
+     1.14,
+     15.39,
+     -19.09
+    ],
+    "normal": [
+     -0.19,
+     -0.79,
+     -0.58
+    ],
+    "cells": 21
+   },
+   {
+    "area_m2": 11.37,
+    "centre": [
+     -0.9,
+     12.37,
+     -10.9
+    ],
+    "normal": [
+     -0.37,
+     -0.48,
+     -0.79
+    ],
+    "cells": 10
+   },
+   {
+    "area_m2": 2.9,
+    "centre": [
+     7.15,
+     5.8,
+     -2.75
+    ],
+    "normal": [
+     0.67,
+     -0.73,
+     -0.12
+    ],
+    "cells": 4
+   },
+   {
+    "area_m2": 2.11,
+    "centre": [
+     -8.76,
+     6.07,
+     -2.11
+    ],
+    "normal": [
+     -0.87,
+     -0.37,
+     -0.33
+    ],
+    "cells": 5
+   },
+   {
+    "area_m2": 1.44,
+    "centre": [
+     2.73,
+     15.55,
+     18.0
+    ],
+    "normal": [
+     0.86,
+     -0.49,
+     -0.14
+    ],
+    "cells": 3
+   }
+  ]
+ },
+ "review_sheet": ".work/round7/monsters/stomper-sheet.png (row 1: concept picture, full-detail reference; rows 2-3: the exported GLB)"
+}

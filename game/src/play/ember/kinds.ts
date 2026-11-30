@@ -88,6 +88,83 @@ export const KINDS: Record<MonsterKind, KindSpec> = {
 export const isKind = (s: string | null | undefined): s is MonsterKind => !!s && (KIND_LIST as readonly string[]).includes(s);
 
 // ---------------------------------------------------------------------------------------------------------------
+// Round 7 (TEEN): each kind's own model, public/assets/play/teen/monster-<kind>.glb (tools/blender/teen_monsters.py).
+// Its one mesh is split at load (ember/kindModels.ts) by triangle centroid into the Ridgeback's rig parts, with the
+// regions and pivots below, so the same animations drive it. ALL numbers are in the GLB's own metres (glTF frame:
+// +z the head, +y up, +x the monster's LEFT, origin on the ground under the centre); the loader divides by the kind's
+// size (the root scale) to get the rig frame. Measured on .work/round7/monsters/grid-<kind>-{side,front,top}.png
+// (gridded ortho renders of the exported file) and the leg pieces (.work/round7/monsters/scripts/legs.mjs).
+// Rules, first match wins: leg i: centroid below legs[i].top inside its x / z box; ridge section s: |x| < ridge.x,
+// z between ridge.z[s] and ridge.z[s+1], above a height that runs linearly from ridge.y[s][0] (front) to [1] (back);
+// head: z > head.z and y > head.y (and, with yMax, y < yMax unless z > zAll); tail: z < tail.z and y > tail.y; else body.
+// ---------------------------------------------------------------------------------------------------------------
+export interface KindModel {
+  file: string;
+  /** hide colour (multiplies the texture) */
+  hide: number;
+  /** order as the rig: front +x (left), front -x, back +x, back -x. box [x0, x1, z0, z1], top = the cut height */
+  legs: { box: [number, number, number, number]; top: number; piv: V3 }[];
+  head: { z: number; y: number; yMax?: number; zAll?: number; piv: V3 };
+  tail: { z: number; y: number; piv: V3 };
+  /** three liftable / tearable sections (fins, crystals, shell plates), front to back */
+  ridge: { x: number; z: [number, number, number, number]; y: [[number, number], [number, number], [number, number]]; piv: [V3, V3, V3] };
+  body: V3;
+  /** the code-built core (glow, petals, light): at the model's chest glow, turned so its up axis is the chest's normal
+   *  (Euler degrees), and scaled (the petals and socket are built for the Ridgeback's back hatch) */
+  core: { at: V3; rot: V3; scale: number };
+}
+export const KIND_MODELS: Partial<Record<MonsterKind, KindModel>> = {
+  dasher: { // 21.0 m long, 14.7 m high (horns), 9.9 m wide
+    file: 'monster-dasher.glb', hide: 0xffffff,
+    legs: [
+      { box: [1.0, 5.0, 2.4, 8.2], top: 5.3, piv: [2.5, 5.3, 5.2] }, { box: [-5.0, -1.0, 2.4, 8.2], top: 5.3, piv: [-2.6, 5.3, 5.2] },
+      { box: [0.6, 5.5, -5.0, 0.6], top: 6.0, piv: [2.8, 6.0, -2.2] }, { box: [-5.5, -0.6, -5.0, 0.6], top: 6.0, piv: [-2.7, 6.0, -2.3] },
+    ],
+    head: { z: 6.4, y: 8.8, piv: [0, 10, 6.4] },
+    tail: { z: -4.8, y: 4.5, piv: [0, 8.6, -4.6] },
+    ridge: { x: 1.3, z: [4.2, 1.9, -0.4, -2.8], y: [[10.8, 10.8], [10.6, 10.4], [10.1, 9.8]], piv: [[0, 10.8, 3], [0, 10.5, 0.7], [0, 10, -1.6]] },
+    body: [0, 7.5, 0],
+    core: { at: [0, 7.1, 6.9], rot: [90, 0, 0], scale: 0.6 },
+  },
+  stomper: { // 49.0 m long, 28.5 m high (club), 25.9 m wide
+    file: 'monster-stomper.glb', hide: 0xffffff,
+    legs: [
+      { box: [5, 14, 6.5, 15.5], top: 9, piv: [9.6, 9, 10.9] }, { box: [-14, -5, 6.5, 15.5], top: 9, piv: [-9.6, 9, 11.3] },
+      { box: [4, 11, -7.5, 1.2], top: 7.5, piv: [7.1, 7.5, -3.2] }, { box: [-11, -4, -7.5, 1.2], top: 7.5, piv: [-7.7, 7.5, -2.7] },
+    ],
+    head: { z: 14, y: 9.5, yMax: 19.5, zAll: 19, piv: [0, 13, 14] },
+    tail: { z: -9.5, y: 6, piv: [0, 13, -9.5] },
+    ridge: { x: 6, z: [14, 5, -1, -9], y: [[21.5, 22.6], [22.6, 21], [21, 14.5]], piv: [[0, 23, 9.5], [0, 24, 2], [0, 20, -5]] },
+    body: [0, 12, 0],
+    core: { at: [0, 8.3, 13.4], rot: [105, 0, 0], scale: 0.7 },
+  },
+  spitter: { // 35.0 m long, 24.0 m high (crystals), 20.1 m wide
+    file: 'monster-spitter.glb', hide: 0xffffff,
+    legs: [
+      { box: [4, 10.5, 4.5, 12], top: 5.5, piv: [7.2, 5.5, 8.2] }, { box: [-10.5, -4, 4.5, 12], top: 5.5, piv: [-7.1, 5.5, 8.5] },
+      { box: [4.2, 10.5, -6.5, 1.5], top: 6, piv: [7.2, 6, -2.2] }, { box: [-10.5, -4.2, -6.5, 1.5], top: 6, piv: [-7.5, 6, -3.2] },
+    ],
+    head: { z: 10.2, y: 6.5, piv: [0, 12, 10] },
+    tail: { z: -7.2, y: 3, piv: [0, 9.5, -7] },
+    ridge: { x: 4, z: [5.5, 0.2, -4, -7.2], y: [[18.3, 18.3], [15.8, 15.5], [13.8, 13.2]], piv: [[0, 18.5, 2.5], [0, 16, -1.8], [0, 13.8, -5.6]] },
+    body: [0, 9, 0],
+    core: { at: [-0.5, 7, 10.7], rot: [100, 0, 0], scale: 0.6 },
+  },
+  boss: { // King Crag: 70.1 m long, 40.2 m high (crystals), 36.8 m wide
+    file: 'monster-boss.glb', hide: 0xffffff,
+    legs: [
+      { box: [6, 18, 7, 26.5], top: 12, piv: [12.3, 12, 14.8] }, { box: [-22, -6, 7, 26.5], top: 12, piv: [-12.9, 12, 18.3] },
+      { box: [6, 18.5, -16, 0], top: 12, piv: [12.2, 12, -8.2] }, { box: [-18.5, -6, -16, 0], top: 12, piv: [-13.2, 12, -7.3] },
+    ],
+    head: { z: 21, y: 14, piv: [0, 24, 20] },
+    tail: { z: -18, y: 7, piv: [0, 16, -18] },
+    ridge: { x: 8, z: [12, -3, -12, -20], y: [[32.3, 32], [30, 24.8], [24.5, 21.5]], piv: [[0, 32, 5], [0, 28, -7.5], [0, 23, -16]] },
+    body: [0, 16, 0],
+    core: { at: [0, 11.7, 18.7], rot: [100, 0, 0], scale: 0.6 },
+  },
+};
+
+// ---------------------------------------------------------------------------------------------------------------
 // Extras: small code-built pieces, merged per rig part (part-local coordinates, i.e. relative to the part pivot of
 // model.ts PIV: body (0,4,0), head (0,4.2,10.6), tail (0,3.6,-14.6)). `solid` uses one shared vertex-coloured toon
 // material; `glow` meshes take the slot's crack material (the kind's glow colour, breathing with it).
